@@ -3,6 +3,7 @@ import 'package:laoo_service/service_feature.dart';
 
 import '../../../../core/auth/app_auth_controller.dart';
 import '../../../../core/api/api_client.dart';
+import '../../../../core/api/api_exception.dart';
 import '../../../support/presentation/widgets/support_workspace_shell.dart';
 import '../../../partner/pages/partner_company_page.dart';
 import '../../../company/item/pages/item_page.dart';
@@ -86,10 +87,157 @@ class _AuthenticatedHomePageState extends State<AuthenticatedHomePage> {
         : WorkspaceMenuScope.company;
 
     return SupportWorkspaceShell(
-      pageTitle: 'หน้าหลัก',
+      pageTitle: appAuthController.isCompanyUser ? 'MyTask' : 'หน้าหลัก',
       activeMenu: 'home',
       menuScope: scope,
-      child: const _DashboardContent(),
+      child: appAuthController.isCompanyUser
+          ? const _MyTaskContent()
+          : const _DashboardContent(),
+    );
+  }
+}
+
+class _MyTaskContent extends StatefulWidget {
+  const _MyTaskContent();
+
+  @override
+  State<_MyTaskContent> createState() => _MyTaskContentState();
+}
+
+class _MyTaskContentState extends State<_MyTaskContent> {
+  final _api = ApiClient();
+  List<Map<String, dynamic>> _announcements = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final response = await _api.get(
+        '/api/company/intranet/home',
+        query: {'type': 'ANNOUNCEMENT'},
+      );
+      if (response is! Map || response['items'] is! List) {
+        throw const FormatException();
+      }
+      final items = (response['items'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (mounted) setState(() => _announcements = items);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = e.isForbidden
+              ? 'ไม่มีสิทธิ์ดูประกาศ กรุณาติดต่อผู้ดูแลระบบ'
+              : 'โหลดประกาศไม่สำเร็จ กรุณาลองอีกครั้ง',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'โหลดประกาศไม่สำเร็จ กรุณาลองอีกครั้ง');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(10),
+      children: [
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(Icons.task_alt, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Text('MyTask', style: theme.textTheme.titleLarge),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.campaign_outlined,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text('ประกาศ', style: theme.textTheme.titleMedium),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (_error != null) ...[
+                  Text(_error!),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('ลองอีกครั้ง'),
+                    ),
+                  ),
+                ] else if (_announcements.isEmpty)
+                  const Text('ไม่มีประกาศสำหรับคุณ')
+                else
+                  for (final item in _announcements) ...[
+                    const Divider(thickness: .6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${item['title'] ?? '-'}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if ('${item['body'] ?? item['summary'] ?? ''}'
+                              .trim()
+                              .isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text('${item['body'] ?? item['summary']}'),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

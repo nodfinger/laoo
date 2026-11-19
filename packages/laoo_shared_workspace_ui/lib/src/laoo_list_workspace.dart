@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 @immutable
 class LaooWorkspaceUiTokens {
@@ -300,7 +301,7 @@ abstract final class LaooWorkspaceTableColumns {
 /// A full-width operational table with the row dividers and dimensions used by
 /// the Center registries. It keeps wide tables horizontally scrollable while
 /// preserving the available workspace width for normal desktop lists.
-class LaooWorkspaceDataTable extends StatelessWidget {
+class LaooWorkspaceDataTable extends StatefulWidget {
   const LaooWorkspaceDataTable({
     required this.tokens,
     required this.columns,
@@ -319,46 +320,80 @@ class LaooWorkspaceDataTable extends StatelessWidget {
   final TextStyle? dataTextStyle;
 
   @override
+  State<LaooWorkspaceDataTable> createState() => _LaooWorkspaceDataTableState();
+}
+
+class _LaooWorkspaceDataTableState extends State<LaooWorkspaceDataTable> {
+  final ScrollController _horizontalController = ScrollController();
+
+  @override
+  void dispose() {
+    _horizontalController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Theme(
-      data: Theme.of(context).copyWith(dividerColor: tokens.borderColor),
+      data: Theme.of(context).copyWith(dividerColor: widget.tokens.borderColor),
       child: Scrollbar(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: constraints.maxWidth),
-            child: SizedBox(
-              height: constraints.maxHeight,
-              child: SingleChildScrollView(
-                child: DataTable(
-                  headingRowHeight: 56,
-                  dataRowMinHeight: 48,
-                  dataRowMaxHeight: 56,
-                  horizontalMargin: 14,
-                  columnSpacing: 20,
-                  dividerThickness: .6,
-                  border: TableBorder(
-                    horizontalInside: BorderSide(
-                      color: tokens.borderColor,
-                      width: .6,
+        controller: _horizontalController,
+        thumbVisibility: true,
+        notificationPredicate: (notification) =>
+            notification.metrics.axis == Axis.horizontal,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.trackpad,
+            },
+          ),
+          child: SingleChildScrollView(
+            controller: _horizontalController,
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: SizedBox(
+                height: constraints.maxHeight,
+                child: SingleChildScrollView(
+                  child: DataTable(
+                    headingRowHeight: 56,
+                    dataRowMinHeight: 48,
+                    dataRowMaxHeight: 56,
+                    horizontalMargin: 14,
+                    columnSpacing: 20,
+                    dividerThickness: .6,
+                    border: TableBorder(
+                      horizontalInside: BorderSide(
+                        color: widget.tokens.borderColor,
+                        width: .6,
+                      ),
+                      bottom: BorderSide(
+                        color: widget.tokens.borderColor,
+                        width: .6,
+                      ),
                     ),
-                    bottom: BorderSide(color: tokens.borderColor, width: .6),
+                    headingRowColor:
+                        widget.headingRowColor ??
+                        WidgetStatePropertyAll(
+                          widget.tokens.primaryColor.withValues(alpha: .12),
+                        ),
+                    dataRowColor: WidgetStatePropertyAll(
+                      widget.tokens.surfaceColor,
+                    ),
+                    headingTextStyle:
+                        widget.headingTextStyle ??
+                        widget.tokens.tableStyle.copyWith(
+                          color: widget.tokens.primaryColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                    dataTextStyle:
+                        widget.dataTextStyle ?? widget.tokens.tableStyle,
+                    columns: widget.columns,
+                    rows: widget.rows,
                   ),
-                  headingRowColor:
-                      headingRowColor ??
-                      WidgetStatePropertyAll(
-                        tokens.primaryColor.withValues(alpha: .12),
-                      ),
-                  dataRowColor: WidgetStatePropertyAll(tokens.surfaceColor),
-                  headingTextStyle:
-                      headingTextStyle ??
-                      tokens.tableStyle.copyWith(
-                        color: tokens.primaryColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                  dataTextStyle: dataTextStyle ?? tokens.tableStyle,
-                  columns: columns,
-                  rows: rows,
                 ),
               ),
             ),
@@ -407,6 +442,8 @@ class LaooActionDialog extends StatelessWidget {
     this.width = 480,
     this.maxWidth,
     this.headerDividerGap = 0,
+    this.headerTopInset = 0,
+    this.leadingActions = const [],
     super.key,
   });
 
@@ -418,6 +455,8 @@ class LaooActionDialog extends StatelessWidget {
   final double width;
   final double? maxWidth;
   final double headerDividerGap;
+  final double headerTopInset;
+  final List<Widget> leadingActions;
 
   @override
   Widget build(BuildContext context) {
@@ -479,7 +518,9 @@ class LaooActionDialog extends StatelessWidget {
                   minHeight: tokens.popupHeaderMinHeight,
                 ),
                 child: Padding(
-                  padding: tokens.cardPadding,
+                  padding: tokens.cardPadding.add(
+                    EdgeInsets.only(top: headerTopInset),
+                  ),
                   child: Row(
                     children: [
                       Icon(icon, size: 24, color: tokens.primaryColor),
@@ -507,16 +548,73 @@ class LaooActionDialog extends StatelessWidget {
                 ),
               ),
               Divider(height: 1, color: tokens.borderColor),
-              Padding(
-                padding: tokens.cardPadding,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: actions,
-                  ),
+              SizedBox(
+                key: const ValueKey('laoo-action-dialog-footer'),
+                width: double.infinity,
+                child: Padding(
+                  padding: tokens.cardPadding,
+                  child: leadingActions.isEmpty
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: actions,
+                          ),
+                        )
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final leading = Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: leadingActions,
+                            );
+                            if (constraints.maxWidth < 460) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: leading,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: actions,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: leading,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < actions.length;
+                                      i++
+                                    ) ...[
+                                      if (i > 0) const SizedBox(width: 8),
+                                      actions[i],
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
                 ),
               ),
             ],

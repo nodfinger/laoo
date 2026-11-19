@@ -52,15 +52,17 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
     super.didUpdateWidget(old);
     if (old.requestId != widget.requestId ||
         old.itemId != widget.itemId ||
-        old.revision != widget.revision)
+        old.revision != widget.revision) {
       _stored = _load();
+    }
   }
 
   Future<List<dynamic>> _load() async {
     if (!widget.showFiles ||
         widget.requestId == null ||
-        (widget.isItem && widget.itemId == null))
+        (widget.isItem && widget.itemId == null)) {
       return [];
+    }
     final response = await widget.api.get(
       '/api/company/gate-pass/requests/${widget.requestId}/request-files',
     );
@@ -120,12 +122,14 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
                 child: FutureBuilder<Uint8List>(
                   future: content,
                   builder: (context, snapshot) {
-                    if (snapshot.hasError)
+                    if (snapshot.hasError) {
                       return const Center(
                         child: Text('เปิดไฟล์ PDF ไม่สำเร็จ'),
                       );
-                    if (!snapshot.hasData)
+                    }
+                    if (!snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
+                    }
                     return PdfPreview(
                       build: (_) async => snapshot.data!,
                       allowPrinting: false,
@@ -159,12 +163,13 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
           (f) => f.bytes != null && f.size > 0 && f.size <= 10 * 1024 * 1024,
         )
         .toList();
-    if (accepted.length != picked.files.length)
+    if (accepted.length != picked.files.length) {
       showGatePassMessage(
         context,
         message: 'เลือกได้เฉพาะไฟล์ที่มีขนาดไม่เกิน 10 MB',
         error: true,
       );
+    }
     setState(() => widget.files.addAll(accepted));
     widget.onFilesChanged?.call();
   }
@@ -298,15 +303,17 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
                                   await widget.api.delete(
                                     '/api/company/gate-pass/requests/${widget.requestId}/request-files/${file['id']}',
                                   );
-                                  if (mounted)
+                                  if (mounted) {
                                     setState(() => _stored = _load());
+                                  }
                                 } catch (_) {
-                                  if (mounted)
+                                  if (mounted) {
                                     showGatePassMessage(
                                       context,
                                       message: 'ลบไฟล์ไม่สำเร็จ',
                                       error: true,
                                     );
+                                  }
                                 }
                               }
                             : null,
@@ -316,8 +323,9 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
                               final data = await widget.api.get(
                                 '/api/company/gate-pass/requests/${widget.requestId}/request-files/${file['id']}',
                               );
-                              if (data is! Map || data['base64'] is! String)
+                              if (data is! Map || data['base64'] is! String) {
                                 throw StateError('File unavailable');
+                              }
                               return base64Decode(data['base64'] as String);
                             }
 
@@ -333,12 +341,13 @@ class _GatePassFileGroupState extends State<_GatePassFileGroup> {
                               );
                             }
                           } catch (_) {
-                            if (mounted)
+                            if (mounted) {
                               showGatePassMessage(
                                 context,
                                 message: 'เปิดไฟล์ไม่สำเร็จ',
                                 error: true,
                               );
+                            }
                           }
                         },
                       ),
@@ -437,6 +446,7 @@ class _GatePassPageState extends State<GatePassPage> {
   int _page = 1;
   bool _cards = false;
   Map<String, dynamic> _actions = const {};
+  Map<String, dynamic> _displayConfig = const {};
 
   bool get _isSettings => widget.endpoint == 'settings';
   bool get _isPurposes => widget.endpoint == 'purposes';
@@ -470,6 +480,14 @@ class _GatePassPageState extends State<GatePassPage> {
     _title = widget.title;
     _future = _load();
     _resolveTitle();
+    if (_isRequests) gatePassListDisplayRevision?.addListener(_refreshDisplay);
+  }
+
+  Future<void> _refreshDisplay() async {
+    try {
+      final config = _map(await _api.get('/api/user-list-display/38003'));
+      if (mounted) setState(() => _displayConfig = config);
+    } catch (_) { /* Keep the current display if the preference service fails. */ }
   }
 
   Future<dynamic> _load() async {
@@ -480,6 +498,7 @@ class _GatePassPageState extends State<GatePassPage> {
     final value = _map(responses.first);
     value['actions'] = _map(responses.last);
     if (_isRequests) {
+      try { _displayConfig = _map(await _api.get('/api/user-list-display/38003')); } catch (_) { _displayConfig = const {}; }
       final lookups = await Future.wait<dynamic>([
         _api.get('/api/company/gate-pass/request-departments'),
         _api.get('/api/company/gate-pass/purpose-options'),
@@ -500,10 +519,12 @@ class _GatePassPageState extends State<GatePassPage> {
         final departmentName = '${row['departmentName'] ?? ''}'.trim();
         final purposeName = '${row['purpose'] ?? ''}'.trim();
         final carrier = '${row['carrier'] ?? ''}'.trim();
-        if (department != null && departmentName.isNotEmpty)
+        if (department != null && departmentName.isNotEmpty) {
           departments[department] = departmentName;
-        if (purpose != null && purposeName.isNotEmpty)
+        }
+        if (purpose != null && purposeName.isNotEmpty) {
           purposes[purpose] = purposeName;
+        }
         if (carrier.isNotEmpty) carriers.add(carrier);
       }
       value['requestDepartments'] =
@@ -528,6 +549,7 @@ class _GatePassPageState extends State<GatePassPage> {
 
   @override
   void dispose() {
+    if (_isRequests) gatePassListDisplayRevision?.removeListener(_refreshDisplay);
     _searchController.dispose();
     disposeGatePassApiClient(_api);
     super.dispose();
@@ -592,16 +614,19 @@ class _GatePassPageState extends State<GatePassPage> {
                 if (_departmentId != null &&
                     !_requestDepartments.any(
                       (d) => '${d['id']}' == '$_departmentId',
-                    ))
+                    )) {
                   _departmentId = null;
+                }
                 if (_filterPurposeId != null &&
                     !_requestPurposes.any(
                       (p) => '${p['id']}' == '$_filterPurposeId',
-                    ))
+                    )) {
                   _filterPurposeId = null;
+                }
                 if (_filterCarrier != null &&
-                    !_returnCarriers.contains(_filterCarrier))
+                    !_returnCarriers.contains(_filterCarrier)) {
                   _filterCarrier = null;
+                }
               }
             }
             if (_isSettings) {
@@ -750,8 +775,9 @@ class _GatePassPageState extends State<GatePassPage> {
   String _formatRequestDate(Object? value, {bool time = false}) {
     final date = DateTime.tryParse(value?.toString() ?? '');
     if (date == null) return '-';
-    if (time)
+    if (time) {
       return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    }
     final year =
         {
           'B',
@@ -827,11 +853,12 @@ class _GatePassPageState extends State<GatePassPage> {
       ),
     );
     search.dispose();
-    if (selected != null && mounted)
+    if (selected != null && mounted) {
       setState(() {
         _departmentId = selected == 0 ? null : selected;
         _page = 1;
       });
+    }
   }
 
   Future<void> _chooseRequestDateRange({required bool exit}) async {
@@ -940,7 +967,7 @@ class _GatePassPageState extends State<GatePassPage> {
         ),
       ),
     );
-    if (picked != null && mounted)
+    if (picked != null && mounted) {
       setState(() {
         if (exit) {
           _exitDateRange = picked;
@@ -949,6 +976,7 @@ class _GatePassPageState extends State<GatePassPage> {
         }
         _page = 1;
       });
+    }
   }
 
   Widget _filterCard(BuildContext context) {
@@ -956,8 +984,9 @@ class _GatePassPageState extends State<GatePassPage> {
     if (_isPurposes) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final height = _searchFieldKey.currentContext?.size?.height;
-        if (mounted && height != null && height != _searchHeight)
+        if (mounted && height != null && height != _searchHeight) {
           setState(() => _searchHeight = height);
+        }
       });
     }
     final inputBorder = OutlineInputBorder(
@@ -1205,6 +1234,7 @@ class _GatePassPageState extends State<GatePassPage> {
                 _rowCard(context, rows[index], index),
           );
         }
+        if (_isRequests) return _requestDisplayTable(context, rows);
         return LaooTableCard(
           tokens: _sharedTokens(context),
           child: LaooWorkspaceDataTable(
@@ -1296,7 +1326,7 @@ class _GatePassPageState extends State<GatePassPage> {
     BuildContext context,
     Map<String, dynamic> row,
     int index,
-  ) => LaooSurfaceCard(
+  ) => _isRequests ? _requestDisplayCard(context, row) : LaooSurfaceCard(
     tokens: _sharedTokens(context),
     padding: gatePassUiTokens.cardPadding,
     child: Column(
@@ -1358,6 +1388,72 @@ class _GatePassPageState extends State<GatePassPage> {
         ],
       ],
     ),
+  );
+
+  static const _requestFieldLabels = <String, String>{
+    'number': '????????????', 'documentDate': '????????????',
+    'documentTime': '????', 'exitDate': '???????????',
+    'purpose': '????????????', 'carrier': '?????????',
+    'department': '?????????', 'requester': '?????????', 'status': '?????',
+  };
+
+  List<String> get _requestVisibleFields {
+    final requested = (_displayConfig['order'] is List)
+        ? (_displayConfig['order'] as List).whereType<String>()
+        : const <String>[];
+    final hidden = (_displayConfig['hidden'] is List)
+        ? (_displayConfig['hidden'] as List).whereType<String>().toSet()
+        : <String>{};
+    final result = <String>[];
+    for (final key in [...requested, ..._requestFieldLabels.keys]) {
+      if (_requestFieldLabels.containsKey(key) && !result.contains(key) &&
+          (key == 'number' || !hidden.contains(key))) {
+        result.add(key);
+      }
+    }
+    return result;
+  }
+
+  Widget _requestField(BuildContext context, Map<String, dynamic> row, String key) {
+    final text = switch (key) {
+      'number' => _primaryText(row),
+      'documentDate' => _formatRequestDate(row['documentDateTime']),
+      'documentTime' => _formatRequestDate(row['documentDateTime'], time: true),
+      'exitDate' => _formatRequestDate(row['plannedExitDate']),
+      'purpose' => '${row['purpose'] ?? '-'}',
+      'department' => '${row['departmentName'] ?? '-'}',
+      'requester' => '${row['requesterName'] ?? '-'}',
+      'status' => _statusText(row),
+      _ => '-',
+    };
+    return key == 'carrier' ? _requestCarrierLink(context, row) : Text(text);
+  }
+
+  Widget _requestDisplayTable(BuildContext context, List<Map<String, dynamic>> rows) {
+    final fields = _requestVisibleFields;
+    final right = _displayConfig['actionOnRight'] == true;
+    const actionHeader = DataColumn(label: Text('Action'), columnWidth: FixedColumnWidth(200));
+    DataCell action(Map<String, dynamic> row) => DataCell(Align(
+      alignment: Alignment.centerLeft, child: _rowActions(row, card: false)));
+    return LaooTableCard(tokens: _sharedTokens(context), child: LaooWorkspaceDataTable(
+      tokens: _sharedTokens(context),
+      headingRowColor: WidgetStatePropertyAll(gatePassUiTokens.primaryColor.withValues(alpha: 0.10)),
+      columns: [if (!right) actionHeader, for (final key in fields) DataColumn(label: Text(_requestFieldLabels[key]!)), if (right) actionHeader],
+      rows: [for (final row in rows) DataRow(cells: [if (!right) action(row), for (final key in fields) DataCell(_requestField(context, row, key)), if (right) action(row)])],
+    ));
+  }
+
+  Widget _requestDisplayCard(BuildContext context, Map<String, dynamic> row) => LaooSurfaceCard(
+    tokens: _sharedTokens(context), padding: gatePassUiTokens.cardPadding,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (_displayConfig['actionOnRight'] != true) _rowActions(row, card: true),
+      for (final key in _requestVisibleFields)
+        Padding(padding: const EdgeInsets.only(top: 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${_requestFieldLabels[key]}: ', style: gatePassUiTokens.inputStyle),
+          Expanded(child: _requestField(context, row, key)),
+        ])),
+      if (_displayConfig['actionOnRight'] == true) Align(alignment: Alignment.centerRight, child: _rowActions(row, card: true)),
+    ]),
   );
 
   Widget _requestCarrierLink(BuildContext context, Map<String, dynamic> row) =>
@@ -1514,7 +1610,9 @@ class _GatePassPageState extends State<GatePassPage> {
     }
   }
 
-  Future<void> _deleteRequest(Object id) async {
+  Future<void> _deleteRequest(Map<String, dynamic> row) async {
+    final id = row['id'];
+    if (id == null) return;
     final theme = Theme.of(context);
     final accepted = await showDialog<bool>(
       context: context,
@@ -1545,7 +1643,7 @@ class _GatePassPageState extends State<GatePassPage> {
               padding: gatePassUiTokens.cardPadding,
               color: theme.colorScheme.errorContainer,
               child: Text(
-                'รหัสรายการ: $id',
+                'เลขที่เอกสาร: ${_primaryText(row)}\nวันที่เอกสาร: ${_formatRequestDate(row['documentDateTime'])}',
                 style: gatePassUiTokens.inputStyle,
               ),
             ),
@@ -2017,12 +2115,13 @@ class _GatePassPageState extends State<GatePassPage> {
       for (final option in purposeOptions) {
         if (int.tryParse(option['id'].toString()) == effectivePurpose) {
           final days = int.tryParse(option['returnDays']?.toString() ?? '');
-          if (days != null && days > 0)
+          if (days != null && days > 0) {
             return DateTime(
               exitDate.year,
               exitDate.month,
               exitDate.day,
             ).add(Duration(days: days));
+          }
         }
       }
       return null;
@@ -2507,14 +2606,16 @@ class _GatePassPageState extends State<GatePassPage> {
                                                         documentDate.hour,
                                                         documentDate.minute,
                                                       );
-                                                      if (exitDateFollowsDocument)
+                                                      if (exitDateFollowsDocument) {
                                                         exitDate = DateTime(
                                                           value.year,
                                                           value.month,
                                                           value.day,
                                                         );
-                                                      if (exitDateFollowsDocument)
+                                                      }
+                                                      if (exitDateFollowsDocument) {
                                                         recalculateReturnDates();
+                                                      }
                                                     });
                                                   }
                                                 },
@@ -2544,7 +2645,7 @@ class _GatePassPageState extends State<GatePassPage> {
                                                               documentDate,
                                                             ),
                                                       );
-                                                  if (value != null)
+                                                  if (value != null) {
                                                     setDialogState(
                                                       () => documentDate =
                                                           DateTime(
@@ -2555,6 +2656,7 @@ class _GatePassPageState extends State<GatePassPage> {
                                                             value.minute,
                                                           ),
                                                     );
+                                                  }
                                                 },
                                           icon: const Icon(Icons.access_time),
                                           label: Text(
@@ -2601,7 +2703,11 @@ class _GatePassPageState extends State<GatePassPage> {
                                         ),
                                       ),
                                       SizedBox(
-                                        width: 300,
+                                        width: !_cards &&
+                                                MediaQuery.sizeOf(context).width >=
+                                                    gatePassUiTokens.compactBreakpoint
+                                            ? 104
+                                            : 300,
                                         child: _GatePassFileGroup(
                                           api: _api,
                                           requestId: currentRequestId,
@@ -2845,14 +2951,16 @@ class _GatePassPageState extends State<GatePassPage> {
                                                           value,
                                                         ) => setDialogState(() {
                                                           itemPurposeId = value;
-                                                          if (mustReturn(value))
+                                                          if (mustReturn(value)) {
                                                             returnRequired =
                                                                 true;
-                                                          if (returnRequired)
+                                                          }
+                                                          if (returnRequired) {
                                                             itemReturnDate =
                                                                 calculateReturnDate(
                                                                   value,
                                                                 );
+                                                          }
                                                         }),
                                                 ),
                                               ),
@@ -2978,12 +3086,13 @@ class _GatePassPageState extends State<GatePassPage> {
                                                                     2100,
                                                                   ),
                                                             );
-                                                        if (selected != null)
+                                                        if (selected != null) {
                                                           setDialogState(
                                                             () =>
                                                                 itemReturnDate =
                                                                     selected,
                                                           );
+                                                        }
                                                       },
                                                 icon: const Icon(
                                                   Icons.event_outlined,
@@ -3519,12 +3628,13 @@ class _GatePassPageState extends State<GatePassPage> {
       );
       await printGatePass(data, row, _requestPurposes, _requestYearFormat);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showGatePassMessage(
           context,
           message: 'พิมพ์ใบขอไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และลองอีกครั้ง',
           error: true,
         );
+      }
     }
   }
 
@@ -3668,13 +3778,13 @@ class _GatePassPageState extends State<GatePassPage> {
                         BorderSide(color: Theme.of(context).colorScheme.error),
                       ),
                     ),
-                    onPressed: () => _deleteRequest(id),
+                    onPressed: () => _deleteRequest(row),
                     icon: const Icon(Icons.delete_outline),
                     label: const Text('ลบ'),
                   )
                 : IconButton(
                     tooltip: 'ลบ',
-                    onPressed: () => _deleteRequest(id),
+                    onPressed: () => _deleteRequest(row),
                     icon: Icon(
                       Icons.delete_outline,
                       color: Theme.of(context).colorScheme.error,
@@ -3756,8 +3866,9 @@ class _GatePassPageState extends State<GatePassPage> {
           await _api.get('/api/company/gate-pass/purposes/default-return-days'),
         );
         defaultDays = (settings['defaultReturnDays'] as num?)?.toInt();
-        if (defaultDays == null)
+        if (defaultDays == null) {
           throw StateError('Missing default return days');
+        }
       } catch (_) {
         if (mounted) {
           showGatePassMessage(
@@ -4248,15 +4359,18 @@ class _GatePassPageState extends State<GatePassPage> {
   bool _matchesQuery(Map<String, dynamic> row) {
     if (_hasDocumentFilters) {
       if (_departmentId != null &&
-          int.tryParse(row['departmentId']?.toString() ?? '') != _departmentId)
+          int.tryParse(row['departmentId']?.toString() ?? '') != _departmentId) {
         return false;
+      }
       if (_filterPurposeId != null &&
-          int.tryParse(row['purposeId']?.toString() ?? '') != _filterPurposeId)
+          int.tryParse(row['purposeId']?.toString() ?? '') != _filterPurposeId) {
         return false;
+      }
       if (_isReturns &&
           _filterCarrier != null &&
-          '${row['carrier'] ?? ''}'.trim() != _filterCarrier)
+          '${row['carrier'] ?? ''}'.trim() != _filterCarrier) {
         return false;
+      }
       bool inRange(Object? raw, DateTimeRange? range) {
         if (range == null) return true;
         final parsed = DateTime.tryParse(raw?.toString() ?? '');
@@ -4271,8 +4385,9 @@ class _GatePassPageState extends State<GatePassPage> {
       }
 
       if (!inRange(row['documentDateTime'], _documentDateRange) ||
-          !inRange(row['plannedExitDate'], _exitDateRange))
+          !inRange(row['plannedExitDate'], _exitDateRange)) {
         return false;
+      }
     }
     return _appliedQuery.isEmpty ||
         _searchableText(row).contains(_appliedQuery);

@@ -1,19 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
+import 'package:laoo_intranet/intranet_feature.dart';
 
 import '../../../auth/presentation/pages/login_page.dart';
+import '../../../auth/presentation/widgets/intranet_login_form.dart';
+import '../../../../core/api/api_client.dart';
+import '../../../../app/router/route_names.dart';
 import '../../data/home_page_config.dart';
 import 'landing_page.dart';
 import 'external_home_frame.dart';
 
 class HomePageEntry extends StatefulWidget {
-  const HomePageEntry({super.key, this.service, this.openUrl});
+  const HomePageEntry({
+    super.key,
+    this.service,
+    this.openUrl,
+    this.loadIntranet,
+  });
   @visibleForTesting
   static HomePageConfigService Function() serviceFactory =
       HomePageConfigService.new;
   final HomePageConfigService? service;
   final Future<bool> Function(Uri uri)? openUrl;
+  final Future<Map<String, dynamic>> Function()? loadIntranet;
 
   @override
   State<HomePageEntry> createState() => _HomePageEntryState();
@@ -103,7 +113,7 @@ class _HomePageEntryState extends State<HomePageEntry> {
       );
     }
     if (config.mode == 4) {
-      return const Scaffold(body: Center(child: Text('Intranet')));
+      return _PublicIntranet(load: widget.loadIntranet);
     }
     if (config.message == null) return const LandingPage();
     return Column(
@@ -122,4 +132,75 @@ class _HomePageEntryState extends State<HomePageEntry> {
       ],
     );
   }
+}
+
+class _PublicIntranet extends StatefulWidget {
+  const _PublicIntranet({this.load});
+  final Future<Map<String, dynamic>> Function()? load;
+  @override
+  State<_PublicIntranet> createState() => _PublicIntranetState();
+}
+
+class _PublicIntranetState extends State<_PublicIntranet> {
+  final _api = ApiClient();
+  late final Future<Map<String, dynamic>> _data;
+  Duration? _alertDuration(Map<String, dynamic>? data) {
+    final brand = data?['brand'];
+    final seconds = brand is Map ? brand['alertSeconds'] : null;
+    return seconds is num
+        ? Duration(seconds: seconds.toInt().clamp(1, 3600))
+        : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _data = widget.load?.call() ?? _fetch();
+  }
+
+  Future<Map<String, dynamic>> _fetch() async {
+    final result = await _api.get('/api/intranet-public', authenticated: false);
+    return result is Map
+        ? Map<String, dynamic>.from(result)
+        : <String, dynamic>{};
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _data,
+    builder: (context, snapshot) => PublicIntranetView(
+      api: _api,
+      data:
+          snapshot.data ??
+          (snapshot.hasError ? const {'error': true} : const {}),
+      onLogin: () => context.go('/login'),
+      topLoginBuilder: (_) => IntranetLoginForm(
+        compact: true,
+        alertDuration: _alertDuration(snapshot.data),
+        onSuccess: (support) {
+          if (context.mounted) {
+            context.goNamed(
+              support ? RouteNames.supportHome : RouteNames.authenticatedHome,
+            );
+          }
+        },
+      ),
+      loginBuilder: (_) => IntranetLoginForm(
+        alertDuration: _alertDuration(snapshot.data),
+        onSuccess: (support) {
+          if (context.mounted) {
+            context.goNamed(
+              support ? RouteNames.supportHome : RouteNames.authenticatedHome,
+            );
+          }
+        },
+      ),
+    ),
+  );
 }

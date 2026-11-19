@@ -125,6 +125,7 @@ class HttpService {
     required List<int> bytes,
     Map<String, String>? fields,
     bool authenticated = true,
+    Duration? timeout,
   }) async {
     final request = http.MultipartRequest('POST', _buildUri(path));
     request.headers.addAll(await _headers(authenticated: authenticated));
@@ -132,7 +133,7 @@ class HttpService {
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: fileName),
     );
-    final response = await request.send().timeout(ApiConfig.requestTimeout);
+    final response = await request.send().timeout(timeout ?? ApiConfig.requestTimeout);
     return _decode(await http.Response.fromStream(response));
   }
 

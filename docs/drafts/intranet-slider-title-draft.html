@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>แบบร่างข้อความบน Slider Intranet</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7f5; color: #20312b; font: 16px/1.5 "Segoe UI", Tahoma, sans-serif; }
+    .top { min-height: 64px; padding: 10px 24px; background: #fff; border-bottom: 1px solid #e2eae5; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { color: #176c50; font-weight: 700; font-size: 18px; }
+    .top small { color: #718178; }
+    main { max-width: 1500px; padding: 18px 24px 30px; margin: auto; }
+    .welcome { background: #e4ece7; border-radius: 8px; padding: 20px 24px; margin-bottom: 16px; }
+    .welcome small { letter-spacing: .06em; }
+    .welcome h1 { font-size: 24px; margin: 3px 0; }
+    .welcome p { margin: 0; }
+    .frame { padding: 14px; background: #fff; border: 1px solid #e4ece7; border-radius: 8px; }
+    .slider { position: relative; overflow: hidden; min-height: 400px; display: flex; align-items: center; background: linear-gradient(120deg,#003c66 0%,#005b83 58%,#008c90 100%); color: #fff; }
+    .slider::before, .slider::after { content: ""; position: absolute; pointer-events: none; }
+    .slider::before { inset: 0; background: linear-gradient(125deg, #1fd183 0 7%, transparent 7% 12%, #04a9c460 12% 19%, transparent 19% 82%, #05bad578 82% 89%, #36d174 89% 100%); }
+    .slider::after { inset: 0; background: linear-gradient(90deg, rgba(0, 30, 55, .9) 0%, rgba(0, 37, 65, .7) 36%, rgba(0, 38, 64, .12) 78%); }
+    .content { position: relative; z-index: 1; width: min(680px, 75%); padding: 44px 56px 78px; }
+    .eyebrow { display: inline-block; padding: 4px 11px; border: 1px solid #ffffff80; border-radius: 4px; font-size: 12px; letter-spacing: .08em; font-weight: 700; }
+    .content h2 { margin: 14px 0 8px; font-size: clamp(25px, 3.1vw, 44px); line-height: 1.2; }
+    .content p { max-width: 580px; margin: 0; color: #f4fffc; font-size: clamp(15px, 1.35vw, 18px); }
+    .action { display: inline-flex; margin-top: 22px; min-height: 42px; padding: 0 16px; align-items: center; color: #063d32; background: #fff; border: 0; border-radius: 4px; font: inherit; font-size: 14px; font-weight: 700; }
+    .dots { position: absolute; z-index: 2; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 8px; }
+    .dot { width: 44px; height: 32px; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+    .dot::after { content: ""; display: block; width: 28px; height: 4px; border-radius: 4px; background: #ffffff80; }
+    .dot[aria-current="true"]::after { background: #fff; }
+    .note { color: #6a7d73; font-size: 13px; margin: 10px 2px 0; }
+    @media (max-width: 600px) { .top { padding: 10px 16px; } main { padding: 12px; } .welcome { padding: 16px; } .slider { min-height: 320px; } .content { width: 100%; padding: 30px 24px 70px; } .slider::after { background: linear-gradient(90deg,#002f4de8,#003c5bad); } }
+  </style>
+</head>
+<body>
+  <header class="top"><div class="brand">Royal Plus <small>Intranet</small></div><small>ติดต่อฝ่าย IT</small></header>
+  <main>
+    <section class="welcome"><small>ROYAL PLUS INTRANET</small><h1>ยินดีต้อนรับ</h1><p>ติดตามข่าวสารและข้อมูลที่เป็นประโยชน์สำหรับพนักงาน</p></section>
+    <section class="frame" aria-label="ตัวอย่าง Slider ข่าวสาร">
+      <div class="slider">
+        <div class="content" aria-live="polite"><span class="eyebrow" id="category">ข่าวสารองค์กร</span><h2 id="title">รวมข่าวสารสำคัญ<br>ไว้ในที่เดียว</h2><p id="description">ติดตามประกาศ กิจกรรม และเรื่องราวล่าสุดจาก Royal Plus ได้ที่นี่</p><button class="action" type="button">อ่านรายละเอียด &nbsp; →</button></div>
+        <div class="dots" aria-label="เลือกข่าว"><button class="dot" type="button" aria-label="ข่าวที่ 1" aria-current="true"></button><button class="dot" type="button" aria-label="ข่าวที่ 2" aria-current="false"></button><button class="dot" type="button" aria-label="ข่าวที่ 3" aria-current="false"></button></div>
+      </div>
+    </section>
+    <p class="note">แบบร่างตัวอย่าง · ข้อความและภาพประกอบใช้สำหรับแสดงตำแหน่ง</p>
+  </main>
+  <script>
+    const slides = [
+      { category: 'ข่าวสารองค์กร', title: 'รวมข่าวสารสำคัญ ไว้ในที่เดียว', description: 'ติดตามประกาศ กิจกรรม และเรื่องราวล่าสุดจาก Royal Plus ได้ที่นี่' },
+      { category: 'ข่าวเทคโนโลยี', title: 'อัปเดตการใช้งานระบบ', description: 'ข้อมูลและคำแนะนำสำหรับการใช้งานระบบภายในองค์กร' },
+      { category: 'กิจกรรม', title: 'กิจกรรมดี ๆ สำหรับทุกคน', description: 'ติดตามกำหนดการและภาพบรรยากาศกิจกรรมของเรา' },
+    ];
+    const dots = Array.from(document.querySelectorAll('.dot'));
+    function showSlide(index) {
+      document.getElementById('category').textContent = slides[index].category;
+      document.getElementById('title').textContent = slides[index].title;
+      document.getElementById('description').textContent = slides[index].description;
+      dots.forEach((dot, i) => dot.setAttribute('aria-current', String(i === index)));
+    }
+    dots.forEach((dot, index) => dot.addEventListener('click', () => showSlide(index)));
+  </script>
+</body>
+</html>

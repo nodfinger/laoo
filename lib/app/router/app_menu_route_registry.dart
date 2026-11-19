@@ -106,18 +106,25 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/my-system/sap-pms',
       scope: AppMenuScope.company,
     ),
+    '65003': AppMenuRouteSpec(
+      menuCode: '65003',
+      databaseRouteName: 'availabilitySecurityTypes',
+      goRouteName: 'availabilitySecurityTypes',
+      path: '/company/my-system/availability-security-types',
+      scope: AppMenuScope.company,
+    ),
+    '65004': AppMenuRouteSpec(
+      menuCode: '65004',
+      databaseRouteName: 'availabilitySecurity',
+      goRouteName: 'availabilitySecurity',
+      path: '/company/my-system/availability-security',
+      scope: AppMenuScope.company,
+    ),
     '66001': AppMenuRouteSpec(
       menuCode: '66001',
       databaseRouteName: 'mySystemTravel',
       goRouteName: 'mySystemTravel',
       path: '/company/my-system/travel',
-      scope: AppMenuScope.company,
-    ),
-    '66002': AppMenuRouteSpec(
-      menuCode: '66002',
-      databaseRouteName: 'mySystemPurchase',
-      goRouteName: 'mySystemPurchase',
-      path: '/company/my-system/purchase',
       scope: AppMenuScope.company,
     ),
     PurchasingMenuCodes.requests: AppMenuRouteSpec(
@@ -1015,6 +1022,20 @@ abstract final class AppMenuRouteRegistry {
       databaseRouteName: IntranetRouteNames.myIntranet,
       goRouteName: IntranetRouteNames.myIntranet,
       path: IntranetRoutePaths.myIntranet,
+      scope: AppMenuScope.company,
+    ),
+    IntranetMenuCodes.birthdayCards: AppMenuRouteSpec(
+      menuCode: IntranetMenuCodes.birthdayCards,
+      databaseRouteName: IntranetRouteNames.birthdayCards,
+      goRouteName: IntranetRouteNames.birthdayCards,
+      path: IntranetRoutePaths.birthdayCards,
+      scope: AppMenuScope.company,
+    ),
+    IntranetMenuCodes.welcomeCards: AppMenuRouteSpec(
+      menuCode: IntranetMenuCodes.welcomeCards,
+      databaseRouteName: IntranetRouteNames.welcomeCards,
+      goRouteName: IntranetRouteNames.welcomeCards,
+      path: IntranetRoutePaths.welcomeCards,
       scope: AppMenuScope.company,
     ),
     IntranetMenuCodes.annualHolidays: AppMenuRouteSpec(

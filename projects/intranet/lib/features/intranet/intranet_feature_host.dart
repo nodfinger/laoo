@@ -1,4 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'dart:typed_data';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 
@@ -17,6 +19,9 @@ Future<String> Function(String, String)? _title;
 void Function(BuildContext, {required String message, required bool error})?
 _message;
 Listenable? _displayRevision;
+ValueListenable<String>? _defaultViewMode;
+Future<dynamic> Function(String, Uint8List, String)? _upload;
+Future<List<int>> Function(String)? _videoBytes;
 
 void configureIntranetFeatureHost(
   IntranetWorkspaceShellBuilder builder, {
@@ -31,6 +36,9 @@ void configureIntranetFeatureHost(
   })?
   messagePresenter,
   Listenable? listDisplayRevision,
+  ValueListenable<String>? defaultViewMode,
+  Future<dynamic> Function(String, Uint8List, String)? upload,
+  Future<List<int>> Function(String)? videoBytes,
 }) {
   _workspaceShellBuilder = builder;
   _apiFactory = apiClientFactory;
@@ -39,9 +47,21 @@ void configureIntranetFeatureHost(
   _title = menuTitleResolver;
   _message = messagePresenter;
   _displayRevision = listDisplayRevision;
+  _defaultViewMode = defaultViewMode;
+  _upload = upload;
+  _videoBytes = videoBytes;
 }
 
+Future<List<int>> loadIntranetVideo(String path) =>
+    _videoBytes?.call(path) ??
+    (throw StateError('Intranet video is not configured.'));
+
+Future<dynamic> uploadIntranetFile(String path, Uint8List bytes, String name) =>
+    _upload?.call(path, bytes, name) ??
+    (throw StateError('Intranet upload is not configured.'));
+
 Listenable? get intranetListDisplayRevision => _displayRevision;
+String get intranetDefaultViewMode => _defaultViewMode?.value ?? 'LIST';
 
 JsonApiClient createIntranetApiClient() =>
     _apiFactory?.call() ??

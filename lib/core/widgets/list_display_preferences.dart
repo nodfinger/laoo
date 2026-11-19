@@ -46,14 +46,61 @@ const travelClaimDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'total', label: 'ยอดเบิกรวม'),
 ];
 
+const gatePassDisplayFields = <ListDisplayField>[
+  ListDisplayField(key: 'number', label: 'เลขที่เอกสาร', requiredVisible: true),
+  ListDisplayField(key: 'documentDate', label: 'วันที่เอกสาร'),
+  ListDisplayField(key: 'documentTime', label: 'เวลา'),
+  ListDisplayField(key: 'exitDate', label: 'วันที่นำออก'),
+  ListDisplayField(key: 'purpose', label: 'วัตถุประสงค์'),
+  ListDisplayField(key: 'carrier', label: 'ผู้รับมอบ'),
+  ListDisplayField(key: 'department', label: 'แผนกผู้ขอ'),
+  ListDisplayField(key: 'requester', label: 'ชื่อผู้ขอ'),
+  ListDisplayField(key: 'status', label: 'สถานะ'),
+];
+
+const intranetBirthdayCardFields = <ListDisplayField>[
+  ListDisplayField(key: 'division', label: '\u0e1d\u0e48\u0e32\u0e22'),
+  ListDisplayField(key: 'department', label: '\u0e41\u0e1c\u0e19\u0e01'),
+  ListDisplayField(key: 'position', label: 'ตำแหน่งงาน'),
+  ListDisplayField(
+    key: 'code',
+    label: '\u0e23\u0e2b\u0e31\u0e2a\u0e1e\u0e19\u0e31\u0e01\u0e07\u0e32\u0e19',
+  ),
+  ListDisplayField(
+    key: 'month',
+    label: '\u0e40\u0e14\u0e37\u0e2d\u0e19\u0e40\u0e01\u0e34\u0e14',
+  ),
+  ListDisplayField(
+    key: 'name',
+    label: '\u0e0a\u0e37\u0e48\u0e2d\u0e08\u0e23\u0e34\u0e07',
+    requiredVisible: true,
+  ),
+  ListDisplayField(
+    key: 'nickname',
+    label: '\u0e0a\u0e37\u0e48\u0e2d\u0e40\u0e25\u0e48\u0e19',
+  ),
+];
+
+const intranetWelcomeCardFields = <ListDisplayField>[
+  ListDisplayField(key: 'division', label: 'ฝ่าย'),
+  ListDisplayField(key: 'department', label: 'แผนก'),
+  ListDisplayField(key: 'position', label: 'ตำแหน่งงาน'),
+  ListDisplayField(key: 'code', label: 'รหัสพนักงาน'),
+  ListDisplayField(key: 'startDate', label: 'วันที่เริ่มงาน'),
+  ListDisplayField(key: 'name', label: 'ชื่อจริง', requiredVisible: true),
+  ListDisplayField(key: 'nickname', label: 'ชื่อเล่น'),
+];
+
 const intranetContentDisplayFields = <ListDisplayField>[
-  ListDisplayField(key: 'code', label: 'รหัส'),
+  ListDisplayField(key: 'isDisplayed', label: 'แสดง'),
+  ListDisplayField(key: 'status', label: 'สถานะ'),
   ListDisplayField(key: 'title', label: 'ชื่อเนื้อหา', requiredVisible: true),
   ListDisplayField(key: 'type', label: 'ประเภท'),
-  ListDisplayField(key: 'status', label: 'สถานะ'),
+  ListDisplayField(key: 'body', label: 'รายละเอียด'),
+  ListDisplayField(key: 'approver', label: 'ผู้อนุมัติ'),
   ListDisplayField(key: 'publishAt', label: 'วันที่เผยแพร่'),
-  ListDisplayField(key: 'updatedByName', label: 'ชื่อผู้แก้ไข'),
-  ListDisplayField(key: 'updatedAt', label: 'วันที่เวลาแก้ไขล่าสุด'),
+  ListDisplayField(key: 'updatedByName', label: 'ชื่อผู้ทำรายการล่าสุด'),
+  ListDisplayField(key: 'updatedAt', label: 'วันที่ทำรายการล่าสุด'),
 ];
 
 const purchasingRequestDisplayFields = <ListDisplayField>[
@@ -64,6 +111,18 @@ const purchasingRequestDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'requesterName', label: 'ผู้ขอ'),
   ListDisplayField(key: 'status', label: 'สถานะ'),
   ListDisplayField(key: 'responsibleName', label: 'ผู้รับผิดชอบ'),
+];
+
+const availabilitySecurityDisplayFields = <ListDisplayField>[
+  ListDisplayField(key: 'status', label: 'สถานะงาน'),
+  ListDisplayField(key: 'group', label: 'กลุ่มงาน'),
+  ListDisplayField(key: 'type', label: 'ประเภทงาน'),
+  ListDisplayField(key: 'startAt', label: 'วันที่–เวลา เริ่มงาน'),
+  ListDisplayField(key: 'endAt', label: 'วันที่–เวลา สิ้นสุด'),
+  ListDisplayField(key: 'reporter', label: 'ชื่อผู้แจ้ง'),
+  ListDisplayField(key: 'details', label: 'รายละเอียด'),
+  ListDisplayField(key: 'note', label: 'หมายเหตุ'),
+  ListDisplayField(key: 'closeNote', label: 'หมายเหตุปิดงาน'),
 ];
 
 /// Preferences contain presentation keys only; authorization stays server-side.

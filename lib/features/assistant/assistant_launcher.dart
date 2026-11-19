@@ -13,6 +13,7 @@ import '../../core/auth/app_auth_controller.dart';
 import '../profile/pages/user_profile_dialog.dart';
 import 'ai_chat_settings_card.dart';
 import 'assistant_greeting.dart';
+import 'assistant_list_options.dart';
 import 'assistant_report.dart';
 
 /// Local, session-only assistant. All data operations still use authorized APIs.
@@ -102,6 +103,34 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
   String? _guideStage;
   List<Map<String, dynamic>> _guideChoices = [];
   String _pronoun = 'ผู้ช่วย';
+
+  void _chooseParsedOption(int messageIndex, int optionIndex, String option) {
+    if (_busy) return;
+    final historical = messageIndex != _messages.length - 1;
+    final originalHelp = _messages[messageIndex].startsWith(
+      'เลือกเรื่องที่ต้องการ หรือพิมพ์สั้น ๆ ได้เลย',
+    );
+    final otherFlow =
+        _draftKey != null ||
+        _waitingForSerial ||
+        _pendingCapabilityQuestion != null ||
+        _travelSummaryStage != null;
+    if (historical && (otherFlow || (_guideStage != null && !originalHelp))) {
+      setState(
+        () => _messages.add(
+          'กรุณาจบหรือยกเลิกขั้นตอนปัจจุบันก่อนเลือกจากรายการก่อนหน้า',
+        ),
+      );
+      return;
+    }
+    if (historical && originalHelp) {
+      _showSmartHelp();
+      _text.text = '${optionIndex + 1}';
+    } else {
+      _text.text = option;
+    }
+    _send();
+  }
 
   void _showSmartHelp() {
     const options = [
@@ -2121,6 +2150,9 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                     _pendingCapabilityQuestion != null ||
                                     _travelSummaryStage != null) &&
                                 index == _choiceMessageIndex;
+                            final parsedList = !isUser && !isChoiceMessage
+                                ? assistantListOptions(_messages[index])
+                                : (text: _messages[index], options: <String>[]);
                             final messageText = isChoiceMessage
                                 ? _messages[index]
                                       .split('\n')
@@ -2129,7 +2161,7 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                             !RegExp(r'^\d+\. ').hasMatch(line),
                                       )
                                       .join('\n')
-                                : _messages[index];
+                                : parsedList.text;
                             const cancelPrompt = 'พิมพ์ ยกเลิก';
                             final cancelPosition = messageText.indexOf(
                               cancelPrompt,
@@ -2144,195 +2176,281 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                 cancelPosition >= 0;
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: Column(
                                 children: [
-                                  if (isUser
-                                      ? _showUserImage
-                                      : _showAiImage) ...[
-                                    CircleAvatar(
-                                      radius: 16,
-                                      backgroundImage: isUser
-                                          ? (userProfileAvatarNotifier.value ==
-                                                    null
-                                                ? null
-                                                : MemoryImage(
-                                                    userProfileAvatarNotifier
-                                                        .value!,
-                                                  ))
-                                          : ((agentImage ?? _aiImage) == null
-                                                ? null
-                                                : MemoryImage(
-                                                    (agentImage ?? _aiImage)!,
-                                                  )),
-                                      child:
-                                          (isUser
-                                                  ? userProfileAvatarNotifier
-                                                        .value
-                                                  : (agentImage ?? _aiImage)) ==
-                                              null
-                                          ? Icon(
-                                              isUser
-                                                  ? Icons.person_outline
-                                                  : Icons.smart_toy_outlined,
-                                              size: 18,
-                                            )
-                                          : null,
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (canCancel)
-                                          Text.rich(
-                                            TextSpan(
-                                              children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (isUser
+                                          ? _showUserImage
+                                          : _showAiImage) ...[
+                                        CircleAvatar(
+                                          radius: 16,
+                                          backgroundImage: isUser
+                                              ? (userProfileAvatarNotifier
+                                                            .value ==
+                                                        null
+                                                    ? null
+                                                    : MemoryImage(
+                                                        userProfileAvatarNotifier
+                                                            .value!,
+                                                      ))
+                                              : ((agentImage ?? _aiImage) ==
+                                                        null
+                                                    ? null
+                                                    : MemoryImage(
+                                                        (agentImage ??
+                                                            _aiImage)!,
+                                                      )),
+                                          child:
+                                              (isUser
+                                                      ? userProfileAvatarNotifier
+                                                            .value
+                                                      : (agentImage ??
+                                                            _aiImage)) ==
+                                                  null
+                                              ? Icon(
+                                                  isUser
+                                                      ? Icons.person_outline
+                                                      : Icons
+                                                            .smart_toy_outlined,
+                                                  size: 18,
+                                                )
+                                              : null,
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            if (canCancel)
+                                              Text.rich(
                                                 TextSpan(
-                                                  text: messageText.substring(
-                                                    0,
-                                                    cancelPosition,
-                                                  ),
-                                                ),
-                                                WidgetSpan(
-                                                  alignment:
-                                                      PlaceholderAlignment
-                                                          .middle,
-                                                  child: InkWell(
-                                                    onTap: _busy
-                                                        ? null
-                                                        : () {
-                                                            _text.text =
-                                                                'ยกเลิก';
-                                                            _send();
-                                                          },
-                                                    child: Text(
-                                                      'ยกเลิก',
-                                                      style: TextStyle(
-                                                        color: primary,
-                                                        decoration:
-                                                            TextDecoration
-                                                                .underline,
+                                                  children: [
+                                                    TextSpan(
+                                                      text: messageText
+                                                          .substring(
+                                                            0,
+                                                            cancelPosition,
+                                                          ),
+                                                    ),
+                                                    WidgetSpan(
+                                                      alignment:
+                                                          PlaceholderAlignment
+                                                              .middle,
+                                                      child: InkWell(
+                                                        onTap: _busy
+                                                            ? null
+                                                            : () {
+                                                                _text.text =
+                                                                    'ยกเลิก';
+                                                                _send();
+                                                              },
+                                                        child: Text(
+                                                          'ยกเลิก',
+                                                          style: TextStyle(
+                                                            color: primary,
+                                                            decoration:
+                                                                TextDecoration
+                                                                    .underline,
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
+                                                    TextSpan(
+                                                      text: messageText
+                                                          .substring(
+                                                            cancelPosition +
+                                                                cancelPrompt
+                                                                    .length,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            else
+                                              SelectableText(
+                                                messageText,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodyLarge
+                                                    ?.copyWith(
+                                                      color: isUser
+                                                          ? primary
+                                                          : workspaceThemeController
+                                                                .value
+                                                                .textPrimary,
+                                                      fontWeight: isUser
+                                                          ? FontWeight.w600
+                                                          : FontWeight.normal,
+                                                    ),
+                                              ),
+                                            if (_menuGuideResults.containsKey(
+                                              index,
+                                            ))
+                                              for (final entry
+                                                  in _menuGuideResults[index]!
+                                                      .asMap()
+                                                      .entries)
+                                                Align(
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: TextButton.icon(
+                                                    onPressed: () =>
+                                                        _openGuidedMenu(
+                                                          entry.value,
+                                                        ),
+                                                    icon: const Icon(
+                                                      Icons.open_in_new,
+                                                      size: 18,
+                                                    ),
+                                                    label: Text(
+                                                      '${entry.key + 1}. ${entry.value['projectName']} → ${entry.value['groupName']} → ${entry.value['menuName']} (เข้าได้ · ${entry.value['canCreate'] == true ? 'เพิ่มข้อมูลได้' : 'เพิ่มข้อมูลไม่ได้'})',
+                                                    ),
                                                   ),
                                                 ),
-                                                TextSpan(
-                                                  text: messageText.substring(
-                                                    cancelPosition +
-                                                        cancelPrompt.length,
+                                            if (!isUser &&
+                                                index == 0 &&
+                                                _messages.length == 1)
+                                              Wrap(
+                                                spacing: 4,
+                                                children: [
+                                                  for (final prompt in const [
+                                                    'เริ่มใช้',
+                                                    'หาเมนู',
+                                                    'เช็คสิทธิ์',
+                                                    'ช่วยด้วย',
+                                                  ])
+                                                    ActionChip(
+                                                      label: Text(prompt),
+                                                      onPressed: _busy
+                                                          ? null
+                                                          : () {
+                                                              _text.text =
+                                                                  prompt;
+                                                              _send();
+                                                            },
+                                                    ),
+                                                ],
+                                              ),
+                                            if (_favoritePrompts.containsKey(
+                                              index,
+                                            ))
+                                              Wrap(
+                                                children: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _answerFavoritePrompt(
+                                                          index,
+                                                          true,
+                                                        ),
+                                                    child: const Text(
+                                                      'เก็บคำสั่ง',
+                                                    ),
                                                   ),
-                                                ),
-                                              ],
-                                            ),
-                                          )
-                                        else
-                                          SelectableText(
-                                            messageText,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodyLarge
-                                                ?.copyWith(
-                                                  color: isUser
-                                                      ? primary
-                                                      : workspaceThemeController
-                                                            .value
-                                                            .textPrimary,
-                                                  fontWeight: isUser
-                                                      ? FontWeight.w600
-                                                      : FontWeight.normal,
-                                                ),
-                                          ),
-                                        if (_menuGuideResults.containsKey(
-                                          index,
-                                        ))
-                                          for (final entry
-                                              in _menuGuideResults[index]!
-                                                  .asMap()
-                                                  .entries)
-                                            Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: TextButton.icon(
-                                                onPressed: () =>
-                                                    _openGuidedMenu(
-                                                      entry.value,
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _answerFavoritePrompt(
+                                                          index,
+                                                          false,
+                                                        ),
+                                                    child: const Text(
+                                                      'ไม่เก็บ',
                                                     ),
-                                                icon: const Icon(
-                                                  Icons.open_in_new,
-                                                  size: 18,
-                                                ),
-                                                label: Text(
-                                                  '${entry.key + 1}. ${entry.value['projectName']} → ${entry.value['groupName']} → ${entry.value['menuName']} (เข้าได้ · ${entry.value['canCreate'] == true ? 'เพิ่มข้อมูลได้' : 'เพิ่มข้อมูลไม่ได้'})',
-                                                ),
+                                                  ),
+                                                ],
                                               ),
-                                            ),
-                                        if (!isUser &&
-                                            index == 0 &&
-                                            _messages.length == 1)
-                                          Wrap(
-                                            spacing: 4,
-                                            children: [
-                                              for (final prompt in const [
-                                                'เริ่มใช้',
-                                                'หาเมนู',
-                                                'เช็คสิทธิ์',
-                                                'ช่วยด้วย',
-                                              ])
-                                                ActionChip(
-                                                  label: Text(prompt),
-                                                  onPressed: _busy
-                                                      ? null
-                                                      : () {
-                                                          _text.text = prompt;
-                                                          _send();
-                                                        },
-                                                ),
-                                            ],
-                                          ),
-                                        if (_favoritePrompts.containsKey(index))
-                                          Wrap(
-                                            children: [
-                                              TextButton(
-                                                onPressed: () =>
-                                                    _answerFavoritePrompt(
-                                                      index,
-                                                      true,
+                                            if (parsedList.options.isNotEmpty)
+                                              Wrap(
+                                                spacing: 4,
+                                                runSpacing: 0,
+                                                children: [
+                                                  for (final entry
+                                                      in parsedList.options
+                                                          .asMap()
+                                                          .entries)
+                                                    TextButton(
+                                                      style: TextButton.styleFrom(
+                                                        visualDensity:
+                                                            VisualDensity
+                                                                .compact,
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 8,
+                                                              vertical: 2,
+                                                            ),
+                                                      ),
+                                                      onPressed: _busy
+                                                          ? null
+                                                          : () {
+                                                              _chooseParsedOption(
+                                                                index,
+                                                                entry.key,
+                                                                entry.value,
+                                                              );
+                                                            },
+                                                      child: Text(entry.value),
                                                     ),
-                                                child: const Text('เก็บคำสั่ง'),
+                                                ],
                                               ),
-                                              TextButton(
-                                                onPressed: () =>
-                                                    _answerFavoritePrompt(
-                                                      index,
-                                                      false,
+                                            if (isChoiceMessage)
+                                              Wrap(
+                                                spacing: 4,
+                                                runSpacing: 0,
+                                                children: [
+                                                  for (
+                                                    var option = 0;
+                                                    option <
+                                                        _choiceOptions.length;
+                                                    option++
+                                                  )
+                                                    TextButton(
+                                                      style: TextButton.styleFrom(
+                                                        visualDensity:
+                                                            VisualDensity
+                                                                .compact,
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 8,
+                                                              vertical: 2,
+                                                            ),
+                                                      ),
+                                                      onPressed: _busy
+                                                          ? null
+                                                          : () {
+                                                              _text.text =
+                                                                  '${option + 1}';
+                                                              _send();
+                                                            },
+                                                      child: Text(
+                                                        '${option + 1}. ${_choiceLabel(_choiceOptions[option])}',
+                                                      ),
                                                     ),
-                                                child: const Text('ไม่เก็บ'),
+                                                ],
                                               ),
-                                            ],
-                                          ),
-                                        if (isChoiceMessage)
-                                          for (
-                                            var option = 0;
-                                            option < _choiceOptions.length;
-                                            option++
-                                          )
-                                            TextButton(
-                                              onPressed: _busy
-                                                  ? null
-                                                  : () {
-                                                      _text.text =
-                                                          '${option + 1}';
-                                                      _send();
-                                                    },
-                                              child: Text(
-                                                '${option + 1}. ${_choiceLabel(_choiceOptions[option])}',
-                                              ),
-                                            ),
-                                      ],
-                                    ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                  if (!isUser &&
+                                      (index == _messages.length - 1 ||
+                                          _userMessageIndices.contains(
+                                            index + 1,
+                                          )))
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Divider(
+                                        height: 1,
+                                        thickness: 0.6,
+                                        color: Theme.of(
+                                          context,
+                                        ).dividerColor.withValues(alpha: 0.5),
+                                      ),
+                                    ),
                                 ],
                               ),
                             );

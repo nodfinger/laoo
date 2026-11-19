@@ -26,6 +26,7 @@ class EmployeeListController extends ChangeNotifier {
   int? departmentId;
   int? companyId;
   bool? isActive;
+  int? birthMonth;
   bool serviceEntitled = false;
   bool _disposed = false;
 
@@ -62,6 +63,7 @@ class EmployeeListController extends ChangeNotifier {
         divisionId: divisionId,
         departmentId: departmentId,
         isActive: isActive,
+        birthMonth: birthMonth,
         companyId: companyId,
         page: page,
         pageSize: pageSize,
@@ -83,12 +85,14 @@ class EmployeeListController extends ChangeNotifier {
     int? department,
     int? company,
     bool? active,
+    int? month,
   }) {
     search = searchText.trim();
     divisionId = division;
     departmentId = department;
     companyId = company;
     isActive = active;
+    birthMonth = month;
     page = 1;
     return load();
   }

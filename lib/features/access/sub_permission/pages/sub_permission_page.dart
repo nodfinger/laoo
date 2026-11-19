@@ -97,9 +97,18 @@ class _SubPermissionPageState extends State<SubPermissionPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ...groups.entries.map(
-                        (group) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                      LayoutBuilder(builder: (context, constraints) {
+                        const gap = 8.0;
+                        final columns = constraints.maxWidth >= 1050
+                            ? 3
+                            : constraints.maxWidth >= 700 ? 2 : 1;
+                        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+                        return Wrap(
+                          spacing: gap,
+                          runSpacing: gap,
+                          children: groups.entries.map((group) => SizedBox(
+                          key: ValueKey(group.key),
+                          width: width,
                           child: Card(
                             margin: EdgeInsets.zero,
                             color: Colors.white,
@@ -138,8 +147,9 @@ class _SubPermissionPageState extends State<SubPermissionPage> {
                                   .toList(),
                             ),
                           ),
-                        ),
-                      ),
+                        )).toList(),
+                        );
+                      }),
                     ],
                   ),
           );

@@ -146,8 +146,9 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
   Future<void> _loadYearFormat() async {
     try {
       final data = await _client.get('/api/system/company-setup/runtime');
-      if (mounted && data is Map)
+      if (mounted && data is Map) {
         setState(() => _yearFormat = '${data['yearFormat'] ?? 'AD'}');
+      }
     } catch (_) {
       /* Use the default year format. */
     }
@@ -180,12 +181,13 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
         );
       });
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'โหลดคำขอจัดซื้อไม่สำเร็จ: $error',
           error: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -203,12 +205,13 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
       final detail = await _repo.get(id);
       if (mounted) _openEditor(detail);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'โหลดรายละเอียดคำขอไม่สำเร็จ',
           error: true,
         );
+      }
     }
   }
 
@@ -321,12 +324,13 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
       if (_rows.length == 1 && _page > 1) _page--;
       await _load();
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'ลบคำขอจัดซื้อไม่สำเร็จ: $error',
           error: true,
         );
+      }
     }
   }
 
@@ -441,8 +445,9 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                                   _searchKey.currentContext?.size?.height;
                               if (mounted &&
                                   height != null &&
-                                  height != _searchHeight)
+                                  height != _searchHeight) {
                                 setState(() => _searchHeight = height);
+                              }
                             });
                             return Wrap(
                               spacing: 8,
@@ -736,7 +741,7 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
   ) => SizedBox(
     width: 190,
     child: DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: [
@@ -791,8 +796,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     if (RegExp(
       r'^(javascript|data|file|mailto):',
       caseSensitive: false,
-    ).hasMatch(text))
+    ).hasMatch(text)) {
       return null;
+    }
     final withScheme =
         RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false).hasMatch(text)
         ? text
@@ -801,8 +807,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty ||
-        withScheme.length > 2048)
+        withScheme.length > 2048) {
       return null;
+    }
     return withScheme;
   }
 
@@ -828,8 +835,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       return;
     }
     try {
-      if (await launchUrl(Uri.parse(normalized), webOnlyWindowName: '_blank'))
+      if (await launchUrl(Uri.parse(normalized), webOnlyWindowName: '_blank')) {
         return;
+      }
     } catch (_) {
       // Show the same message when the browser cannot open the link.
     }
@@ -867,15 +875,17 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       final setup = await widget.repository.api.get(
         '/api/system/company-setup/runtime',
       );
-      if (mounted && setup is Map)
+      if (mounted && setup is Map) {
         setState(() => _yearFormat = setup['yearFormat']?.toString() ?? 'AD');
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'ไม่สามารถโหลดรูปแบบวันที่ของบริษัท',
           error: true,
         );
+      }
     }
   }
 
@@ -1129,7 +1139,7 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
         }
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: !documentSaved
@@ -1137,6 +1147,7 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
               : 'บันทึกใบขอแล้ว แต่ขั้นตอนถัดไปไม่สำเร็จ กรุณาตรวจไฟล์แนบและสิทธิ์ก่อนลองอีกครั้ง: $error',
           error: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1153,8 +1164,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       detail['_pending'] as List? ?? const [],
     );
     for (final file in result.files) {
-      if (file.bytes != null)
+      if (file.bytes != null) {
         pending.add({'name': file.name, 'bytes': file.bytes});
+      }
     }
     setState(() => detail['_pending'] = pending);
   }
@@ -1247,10 +1259,11 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                           ),
                           onTap: () async {
                             final date = await _pickDate(_requestDate.text);
-                            if (date != null && mounted)
+                            if (date != null && mounted) {
                               setState(
                                 () => _requestDate.text = _isoDate(date),
                               );
+                            }
                           },
                           validator: (_) => _validDate(_requestDate.text)
                               ? null
@@ -1536,10 +1549,11 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                               final date = await _pickDate(
                                 '${d['neededDate'] ?? ''}',
                               );
-                              if (date != null && mounted)
+                              if (date != null && mounted) {
                                 setState(
                                   () => d['neededDate'] = _isoDate(date),
                                 );
+                              }
                             },
                             validator: (_) {
                               final value = '${d['neededDate'] ?? ''}';
@@ -1552,7 +1566,7 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                         SizedBox(
                           width: width,
                           child: DropdownButtonFormField<int>(
-                            value: (d['urgencyLevel'] as num?)?.toInt() ?? 0,
+                            initialValue: (d['urgencyLevel'] as num?)?.toInt() ?? 0,
                             decoration: const InputDecoration(
                               labelText: 'ระดับความต้องการ',
                             ),
@@ -1813,12 +1827,13 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
         ),
       );
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'ไม่สามารถเปิดไฟล์แนบได้',
           error: true,
         );
+      }
     }
   }
 
@@ -1915,18 +1930,20 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
           '/api/purchasing/requests/$requestId/attachments/$attachmentId',
         );
         if (!mounted) return;
-        if (response is Map && response['attachmentCleanupFailed'] == true)
+        if (response is Map && response['attachmentCleanupFailed'] == true) {
           showPurchasingMessage(
             context,
             message:
                 'ลบข้อมูลแนบแล้ว แต่ลบไฟล์จากเครื่องจัดเก็บไม่สำเร็จ กรุณาติดต่อผู้ดูแลระบบ',
             error: true,
           );
+        }
       }
       if (!mounted) return;
       setState(() {
-        if (saved)
+        if (saved) {
           _savedImagePreviews.remove((file['attachmentId'] as num).toInt());
+        }
         final key = saved ? 'attachments' : '_pending';
         final files = List<Map<String, dynamic>>.from(
           detail[key] as List? ?? const [],
@@ -1939,12 +1956,13 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
         detail[key] = files;
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showPurchasingMessage(
           context,
           message: 'ลบไฟล์แนบไม่สำเร็จ',
           error: true,
         );
+      }
     }
   }
 
@@ -1982,15 +2000,17 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                         ? FutureBuilder<Uint8List>(
                             future: _savedImageBytes(file),
                             builder: (context, snapshot) {
-                              if (snapshot.hasError)
+                              if (snapshot.hasError) {
                                 return Icon(
                                   Icons.broken_image_outlined,
                                   color: Theme.of(context).colorScheme.error,
                                 );
-                              if (!snapshot.hasData)
+                              }
+                              if (!snapshot.hasData) {
                                 return const Center(
                                   child: CircularProgressIndicator(),
                                 );
+                              }
                               return Image.memory(
                                 snapshot.data!,
                                 fit: BoxFit.contain,

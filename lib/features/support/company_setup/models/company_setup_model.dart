@@ -9,6 +9,9 @@ class CompanySetupModel {
     this.telephone,
     this.taxId,
     this.customerEmail,
+    this.websiteUrl,
+    this.facebookUrl,
+    this.youtubeUrl,
     required this.name,
     required this.titleHeader,
     this.runItem,
@@ -76,6 +79,9 @@ class CompanySetupModel {
   final String? telephone;
   final String? taxId;
   final String? customerEmail;
+  final String? websiteUrl;
+  final String? facebookUrl;
+  final String? youtubeUrl;
   final String name;
   final String titleHeader;
   final String? runItem;
@@ -140,6 +146,9 @@ class CompanySetupModel {
       telephone: json['telephone']?.toString(),
       taxId: json['taxID']?.toString() ?? json['taxId']?.toString(),
       customerEmail: json['customerEmail']?.toString(),
+      websiteUrl: json['websiteUrl']?.toString(),
+      facebookUrl: json['facebookUrl']?.toString(),
+      youtubeUrl: json['youtubeUrl']?.toString(),
       name: json['name']?.toString() ?? '',
       titleHeader: json['titleHeader']?.toString() ?? '',
       runItem: json['runItem']?.toString(),
@@ -190,6 +199,9 @@ class CompanySetupUpdateInput {
     this.telephone,
     this.taxId,
     this.customerEmail,
+    this.websiteUrl,
+    this.facebookUrl,
+    this.youtubeUrl,
     required this.name,
     required this.titleHeader,
     this.runItem,
@@ -226,6 +238,9 @@ class CompanySetupUpdateInput {
   final String? telephone;
   final String? taxId;
   final String? customerEmail;
+  final String? websiteUrl;
+  final String? facebookUrl;
+  final String? youtubeUrl;
   final String name;
   final String titleHeader;
   final String? runItem;
@@ -262,6 +277,9 @@ class CompanySetupUpdateInput {
     'telephone': telephone,
     'taxID': taxId,
     'customerEmail': customerEmail,
+    'websiteUrl': websiteUrl,
+    'facebookUrl': facebookUrl,
+    'youtubeUrl': youtubeUrl,
     'name': name,
     'titleHeader': titleHeader,
     'runItem': runItem,

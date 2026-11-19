@@ -22,7 +22,8 @@ class EmployeeRecord {
   String get positionCode => (_values['positionCode'] ?? '').toString();
   String get email => (_values['email'] ?? '').toString();
   String get telephone => (_values['telephone'] ?? '').toString();
-  String get internalTelephone => (_values['internalTelephone'] ?? '').toString();
+  String get internalTelephone =>
+      (_values['internalTelephone'] ?? '').toString();
   bool get hasImage => _asBool(_values['hasImage']);
   bool get notifyByEmail => _asBool(_values['notifyByEmail']);
   bool get notifyInSystem => _asBool(_values['notifyInSystem']);
@@ -42,6 +43,13 @@ class EmployeeRecord {
   String get carOilType2 => (_values['carOilType2'] ?? '').toString();
   DateTime? get startWorkDate {
     final value = _values['startWorkDate'];
+    return value is DateTime
+        ? value
+        : DateTime.tryParse(value?.toString() ?? '');
+  }
+
+  DateTime? get birthDate {
+    final value = _values['birthDate'];
     return value is DateTime
         ? value
         : DateTime.tryParse(value?.toString() ?? '');

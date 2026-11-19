@@ -61,6 +61,7 @@ class ApiClient implements JsonApiClient {
     required List<int> bytes,
     Map<String, String>? fields,
     bool authenticated = true,
+    Duration? timeout,
   }) {
     final resolvedFileName = fileName ?? filename;
     if (resolvedFileName == null || resolvedFileName.isEmpty) {
@@ -72,6 +73,7 @@ class ApiClient implements JsonApiClient {
       bytes: bytes,
       fields: fields,
       authenticated: authenticated,
+      timeout: timeout,
     );
   }
 

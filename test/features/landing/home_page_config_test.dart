@@ -174,11 +174,38 @@ void main() {
       MaterialApp(
         home: HomePageEntry(
           service: HomePageConfigService(fetch: () async => {'defaultMode': 4}),
+          loadIntranet: () async => {},
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Intranet'), findsOneWidget);
+  });
+
+  testWidgets('intranet home opens login from its button', (tester) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => HomePageEntry(
+            service: HomePageConfigService(
+              fetch: () async => {'defaultMode': 4},
+            ),
+            loadIntranet: () async => {},
+          ),
+        ),
+        GoRoute(
+          path: '/login',
+          builder: (_, _) => const Scaffold(body: Text('login destination')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เข้าสู่ระบบ'));
+    await tester.pumpAndSettle();
+    expect(find.text('login destination'), findsOneWidget);
   });
 
   testWidgets('login mode renders login page', (tester) async {

@@ -1,13 +1,28 @@
 // ignore_for_file: prefer_interpolation_to_compose_strings, curly_braces_in_flow_control_structures
 
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
+import 'package:laoo_shared_admin_ui/laoo_shared_admin_ui.dart'
+    show FilterHeightSync, filterActionHeightStyle;
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'intranet_feature_host.dart';
+import 'intranet_greeting_ratio.dart';
+import 'intranet_public_editor.dart';
+import 'intranet_template_setup.dart';
+import 'inline_video_stub.dart' if (dart.library.html) 'inline_video_web.dart';
+import 'video_open_stub.dart' if (dart.library.html) 'video_open_web.dart';
 
 part 'intranet_content_view.dart';
 part 'intranet_home_views.dart';
+part 'intranet_birthday_layout.dart';
+part 'intranet_holidays.dart';
+part 'intranet_birthday_cards.dart';
 
 class IntranetPage extends StatefulWidget {
   const IntranetPage({required this.menuCode, required this.title, super.key});
@@ -19,27 +34,101 @@ class IntranetPage extends StatefulWidget {
 }
 
 class _IntranetPageState extends State<IntranetPage> {
+  final publicEditorKey = GlobalKey<IntranetPublicEditorState>();
+  final publicEditorActions = ValueNotifier<(bool, bool, bool)>((
+    false,
+    false,
+    false,
+  ));
+  void updateHolidayView(VoidCallback callback) => setState(callback);
   late final JsonApiClient api = createIntranetApiClient();
   late Future<Map<String, dynamic>> future;
   final search = TextEditingController();
   final days = TextEditingController();
+  static const contentTypes = [
+    'ANNOUNCEMENT',
+    'DOCUMENT',
+    'NEWS',
+    'ACTIVITY',
+    'VIDEO',
+  ];
+  final contentPublishDays = {
+    for (final code in contentTypes) code: TextEditingController(),
+  };
+  final contentRecentLimits = {
+    for (final code in contentTypes) code: TextEditingController(),
+  };
+  final birthdayDays = TextEditingController();
+  final birthdayBefore = TextEditingController();
+  final birthdayAfter = TextEditingController();
+  String birthdayDisplayMode = 'DAYS';
+  String birthdayCardDisplayMode = 'AUTO', welcomeCardDisplayMode = 'AUTO';
+  final newEmployeeDays = TextEditingController();
+  final newsImageMax = TextEditingController();
+  final newsSliderSeconds = TextEditingController();
+  final videoSliderSeconds = TextEditingController(text: '5');
+  final activityImageMax = TextEditingController();
+  final activityCardWidth = TextEditingController();
+  final activityCardHeight = TextEditingController();
+  String activityTitlePosition = 'TOP';
+  final videoMax = TextEditingController();
+  List<Map<String, dynamic>> otherServices = [];
+  int nextServiceDraftKey = 0;
+  final Map<String, TextEditingController> greetingTextFields = {};
+  final Map<String, Uint8List> greetingImages = {};
+  final Map<String, String> greetingImageTypes = {};
+  final Map<String, String> greetingImageNames = {};
   String title = '';
   String status = '';
+  String displayedFilter = '';
+  String contentTypeFilter = '';
+  String approvalSearch = '';
+  String approvalStatus = 'PENDING_APPROVAL';
   String type = '';
   int page = 1;
   bool cards = false;
+  String holidayBranch = '';
+  String birthdayMonthFilter = '';
+  late String welcomeMonthFilter = '${DateTime.now().month}';
+  late int welcomeYearFilter = DateTime.now().year;
+  String birthdayDivision = '';
+  String birthdayDepartment = '';
+  List<String> contentFieldOrder = const [];
+  Set<String> hiddenContentFields = const {};
+  bool contentActionOnRight = false;
   bool settingsReady = false;
-  bool enabled = true;
-  bool requireApproval = true;
-  bool allowSelfApproval = false;
-  int? defaultApprover;
+  bool showCentralMenus = false;
+  final Map<String, bool> contentApproval = {};
+  final Map<String, int?> contentDefaultApprovers = {};
+  bool birthdayEnabled = false;
+  bool birthdayAllowLike = true;
+  bool birthdayAllowMessage = true;
+  bool birthdayAllowImage = true;
+  bool newEmployeeWelcomeEnabled = false;
+  bool newEmployeeWelcomeAllowLike = true;
+  bool newEmployeeWelcomeAllowMessage = true;
+  bool newEmployeeWelcomeAllowImage = true;
+  bool annualHolidayEnabled = false;
+  bool otherServicesEnabled = false;
+  bool newsEnabled = false;
+  String newsDisplayMode = 'CARD';
+  String videoDisplayMode = 'SLIDER';
+  bool videoEnabled = false;
+  bool activityPhotosEnabled = false;
   static const pageSize = 10;
 
   @override
   void initState() {
     super.initState();
+    cards = intranetDefaultViewMode.toUpperCase() == 'CARD';
     title = widget.title;
     future = _load();
+    if (widget.menuCode == '43002' ||
+        widget.menuCode == '43007' ||
+        widget.menuCode == '43008') {
+      intranetListDisplayRevision?.addListener(_loadContentDisplayPreferences);
+      _loadContentDisplayPreferences();
+    }
     resolveIntranetMenuTitle(widget.menuCode, title).then((value) {
       if (mounted) setState(() => title = value);
     });
@@ -56,18 +145,59 @@ class _IntranetPageState extends State<IntranetPage> {
     dynamic data;
     if (widget.menuCode == '43001') {
       data = await api.get(base + '/settings');
+    } else if (widget.menuCode == '43007' || widget.menuCode == '43008') {
+      data = await api.get(
+        base +
+            (widget.menuCode == '43008'
+                ? '/welcome-cards?'
+                : '/birthday-cards?') +
+            Uri(
+              queryParameters: {
+                'page': '$page',
+                'pageSize': '$pageSize',
+                if (search.text.trim().isNotEmpty) 'search': search.text.trim(),
+                if (widget.menuCode == '43008') 'month': welcomeMonthFilter,
+                if (widget.menuCode == '43008') 'year': '$welcomeYearFilter',
+                if (widget.menuCode == '43007' &&
+                    birthdayMonthFilter.isNotEmpty)
+                  'month': birthdayMonthFilter,
+                if (birthdayDivision.isNotEmpty) 'divisionId': birthdayDivision,
+                if (birthdayDepartment.isNotEmpty)
+                  'departmentId': birthdayDepartment,
+              },
+            ).query,
+      );
+    } else if (widget.menuCode == '43006') {
+      data = await api.get(
+        base +
+            '/annual-holidays?' +
+            Uri(
+              queryParameters: {
+                'page': '$page',
+                'pageSize': '$pageSize',
+                if (search.text.trim().isNotEmpty) 'search': search.text.trim(),
+                if (holidayBranch.isNotEmpty) 'branchId': holidayBranch,
+              },
+            ).query,
+      );
     } else if (widget.menuCode == '43002') {
       final query = Uri(
         queryParameters: {
           if (search.text.trim().isNotEmpty) 'search': search.text.trim(),
           if (status.isNotEmpty) 'status': status,
+          if (displayedFilter.isNotEmpty) 'displayed': displayedFilter,
+          if (contentTypeFilter.isNotEmpty) 'type': contentTypeFilter,
           'page': page.toString(),
           'pageSize': pageSize.toString(),
         },
       ).query;
       data = await api.get(base + '/contents?' + query);
     } else if (widget.menuCode == '43003') {
-      data = await api.get(base + '/approvals');
+      data = await api.get(
+        base +
+            '/approvals?' +
+            Uri(queryParameters: {'status': approvalStatus}).query,
+      );
     } else if (widget.menuCode == '43004') {
       final query = Uri(
         queryParameters: {
@@ -82,7 +212,31 @@ class _IntranetPageState extends State<IntranetPage> {
     return {'data': data, 'actions': actions, 'options': options};
   }
 
-  void reload() => setState(() => future = _load());
+  void reload() {
+    setState(() {
+      future = _load();
+    });
+  }
+
+  Future<void> _loadContentDisplayPreferences() async {
+    try {
+      final result = await api.get('/api/user-list-display/${widget.menuCode}');
+      if (!mounted || result is! Map) return;
+      setState(() {
+        contentFieldOrder =
+            (result['order'] is List ? result['order'] as List : const [])
+                .whereType<String>()
+                .toList();
+        hiddenContentFields =
+            (result['hidden'] is List ? result['hidden'] as List : const [])
+                .whereType<String>()
+                .toSet();
+        contentActionOnRight = result['actionOnRight'] == true;
+      });
+    } catch (_) {
+      // Use the default layout if preferences cannot be loaded.
+    }
+  }
 
   Future<void> run(Future<dynamic> Function() action, String message) async {
     try {
@@ -98,8 +252,36 @@ class _IntranetPageState extends State<IntranetPage> {
 
   @override
   void dispose() {
+    publicEditorActions.dispose();
+    if (widget.menuCode == '43002' ||
+        widget.menuCode == '43007' ||
+        widget.menuCode == '43008') {
+      intranetListDisplayRevision?.removeListener(
+        _loadContentDisplayPreferences,
+      );
+    }
     search.dispose();
     days.dispose();
+    for (final controller in contentPublishDays.values) {
+      controller.dispose();
+    }
+    for (final controller in contentRecentLimits.values) {
+      controller.dispose();
+    }
+    birthdayDays.dispose();
+    birthdayBefore.dispose();
+    birthdayAfter.dispose();
+    newEmployeeDays.dispose();
+    newsImageMax.dispose();
+    newsSliderSeconds.dispose();
+    videoSliderSeconds.dispose();
+    activityImageMax.dispose();
+    activityCardWidth.dispose();
+    activityCardHeight.dispose();
+    videoMax.dispose();
+    for (final controller in greetingTextFields.values) {
+      controller.dispose();
+    }
     disposeIntranetApiClient(api);
     super.dispose();
   }
@@ -127,6 +309,9 @@ class _IntranetPageState extends State<IntranetPage> {
             return settingsView(data, actions, options);
           if (widget.menuCode == '43002')
             return contentsView(data, actions, options);
+          if (widget.menuCode == '43006') return holidaysView(data, actions);
+          if (widget.menuCode == '43007' || widget.menuCode == '43008')
+            return birthdayCardsView(data, actions);
           if (widget.menuCode == '43003')
             return approvalsView(rowsOf(result['data']), actions);
           if (widget.menuCode == '43004') return homeView(data);
@@ -188,6 +373,15 @@ class _IntranetPageState extends State<IntranetPage> {
     );
     return InputDecoration(
       labelText: label,
+      labelStyle: intranetUiTokens.inputStyle,
+      floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+        return intranetUiTokens.inputStyle.copyWith(
+          fontSize: (intranetUiTokens.tableStyle.fontSize ?? 14) / .75,
+          color: states.contains(WidgetState.disabled)
+              ? Theme.of(context).disabledColor
+              : intranetUiTokens.primaryColor,
+        );
+      }),
       prefixIcon: icon == null ? null : Icon(icon),
       border: border,
       enabledBorder: border,
@@ -231,6 +425,8 @@ class _IntranetPageState extends State<IntranetPage> {
         'ANNOUNCEMENT': 'ประกาศ',
         'ACTIVITY': 'กิจกรรม',
         'DOCUMENT': 'เอกสาร',
+        'HOLIDAY': 'วันหยุดประจำปี',
+        'VIDEO': 'Video',
       }[value] ??
       value;
 }

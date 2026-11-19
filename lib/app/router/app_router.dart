@@ -75,6 +75,8 @@ import '../../features/my_system/my_system_placeholder_page.dart';
 import '../../features/my_system/travel_expense_settings_page.dart';
 import '../../features/my_system/travel_claim_page.dart';
 import '../../features/my_system/travel_route_rates_page.dart';
+import '../../features/my_system/availability_security_types_page.dart';
+import '../../features/my_system/availability_security_page.dart';
 import '../../features/assistant/ai_system_settings_page.dart';
 import '../../features/assistant/ai_agents_page.dart';
 import '../../features/access/menu_permission/pages/menu_permission_page.dart';
@@ -556,15 +558,19 @@ final List<GoRoute> _placeholderRoutes = [
         const MySystemPlaceholderPage(menuCode: '65002'),
   ),
   GoRoute(
+    path: '/company/my-system/availability-security-types',
+    name: 'availabilitySecurityTypes',
+    builder: (context, state) => const AvailabilitySecurityTypesPage(),
+  ),
+  GoRoute(
+    path: '/company/my-system/availability-security',
+    name: 'availabilitySecurity',
+    builder: (context, state) => const AvailabilitySecurityPage(),
+  ),
+  GoRoute(
     path: '/company/my-system/travel',
     name: 'mySystemTravel',
     builder: (context, state) => const TravelClaimPage(),
-  ),
-  GoRoute(
-    path: '/company/my-system/purchase',
-    name: 'mySystemPurchase',
-    builder: (context, state) =>
-        const MySystemPlaceholderPage(menuCode: '66002'),
   ),
   GoRoute(
     path: '/company/my-system/legal-document-request',
