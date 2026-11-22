@@ -56,16 +56,27 @@ $templateSlotScript
 const data=${_json(widget.data)}, bindings=${_json(widget.bindings)}, visible=new Set(${_json(widget.visible.toList())});
 const sources={NEWS:'news',ANNOUNCEMENT:'announcements',DOCUMENT:'documents',ACTIVITY:'activities',HOLIDAYS:'holidays',SERVICES:'services',VIDEO:'videos',BIRTHDAY:'celebrations',WELCOME:'celebrations'};
 const branding=data.templateBrand || {};
-function setLogo(element,value) {
+function setLogo(element,value,isFooter) {
   if (!element || !value || typeof value!=='string') return;
   const format=value.startsWith('/9j/')?'jpeg':value.startsWith('UklGR')?'webp':'png';
   const img=element.tagName==='IMG' ? element : document.createElement('img');
   img.src='data:image/'+format+';base64,'+value;
   img.alt='';
-  img.style.cssText='width:100%;height:100%;object-fit:contain';
+  img.style.cssText='display:block;width:auto;height:auto;max-width:none;max-height:none;object-fit:initial';
+  img.style.setProperty('border','none','important');
+  img.style.setProperty('box-shadow','none','important');
+  const width=Number(isFooter ? branding.footerLogoWidth : branding.logoWidth), height=Number(isFooter ? branding.footerLogoHeight : branding.logoHeight);
+  if (width>=1 && width<=1000) img.style.width=width+'px';
+  if (height>=1 && height<=1000) img.style.height=height+'px';
+  if (width || height) img.style.objectFit='contain';
   if (img !== element) {
     element.replaceChildren(img);
     element.style.background='transparent';
+    element.style.width='auto';
+    element.style.height='auto';
+    element.style.setProperty('border','none','important');
+    element.style.setProperty('box-shadow','none','important');
+    element.style.setProperty('padding','0','important');
   }
 }
 for (const zone of document.querySelectorAll('header,footer')) {
@@ -75,13 +86,22 @@ for (const zone of document.querySelectorAll('header,footer')) {
     !Array.from(el.children).some(child=>child.textContent.trim().replace(/[ ]+/g,'').toUpperCase()==='PORTALOS'));
   let logo=zone.querySelector('[data-intranet-brand-logo]');
   if (!logo && name && zone.tagName==='HEADER') logo=name.previousElementSibling;
-  if (name && branding.text) name.textContent=branding.text;
-  if (!logo && name && zone.tagName==='FOOTER' && branding.logoBase64) {
+  if (!logo && name) {
     logo=document.createElement('span');
-    logo.style.cssText='display:inline-block;width:40px;height:40px;vertical-align:middle;margin-right:8px';
+    logo.style.cssText='display:inline-flex;align-items:center;justify-content:center;vertical-align:middle';
     name.before(logo);
   }
-  setLogo(logo,branding.logoBase64);
+  if (branding.logoBase64) {
+    setLogo(logo,branding.logoBase64,zone.tagName==='FOOTER');
+    if (name && name !== logo) name.style.display='none';
+  } else {
+    if (logo) { logo.textContent=Array.from(String(branding.text || '').trim())[0]?.toLocaleUpperCase() || ''; logo.style.cssText+=';display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px'; }
+    if (name && name !== logo) name.style.display='none';
+  }
+  if (zone.tagName==='FOOTER') {
+    const footerText=zone.querySelector('[data-intranet-footer-text]') || zone.querySelector('p');
+    if (footerText) { const value=String(branding.footerText || '').trim(); footerText.textContent=value; footerText.style.display=value?'':'none'; }
+  }
 }
 // Reuse the template's footer buttons while replacing its sample social links.
 for (const footer of document.querySelectorAll('footer')) {
@@ -155,6 +175,37 @@ for (const type of visible) {
   el = el || defaultSlot(type);
   if (el) targets.set(type, el);
 }
+if (!data.birthdayPopup) {
+  let login=regionFor('LOGIN') || targets.get('LOGIN');
+  if (!login) {
+    let header=document.querySelector('header,nav');
+    if (!header) {
+      header=document.createElement('header');
+      header.style.cssText='display:flex;justify-content:flex-end;padding:12px 16px';
+      document.body.prepend(header);
+    }
+    login=document.createElement('button'); login.type='button'; login.textContent='เข้าสู่ระบบ';
+    const example=header.querySelector('button,a') || document.querySelector('button');
+    if (example) login.className=example.className;
+    else login.style.cssText='padding:8px 16px;cursor:pointer';
+    header.appendChild(login);
+  }
+  if (login) {
+    targets.set('LOGIN',login);
+    login.style.removeProperty('display');
+    login.addEventListener('click',event=>{
+      event.preventDefault(); event.stopImmediatePropagation();
+      window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:'LOGIN'}),'*');
+    },true);
+  }
+}
+if (data.birthdayPopup) {
+  for (const element of document.querySelectorAll('header,footer,nav')) element.style.setProperty('display','none','important');
+  document.body.style.margin='0';
+  const selected=targets.get('BIRTHDAY');
+  const section=selected?.closest('section');
+  if (section) section.style.setProperty('padding','12px','important');
+}
 const navigationLabels = {
   NEWS:'ข่าวสาร', ANNOUNCEMENT:'ประกาศ', DOCUMENT:'เอกสาร',
   ACTIVITY:'กิจกรรม', HOLIDAYS:'วันหยุด', SERVICES:'บริการอื่น',
@@ -168,7 +219,8 @@ for (const [type, target] of targets) {
 const nav = document.querySelector('header nav, body > nav, nav');
 if (nav) {
   const oldLinks = Array.from(nav.querySelectorAll('a[href^="#"]')).filter(
-    link => !/เข้าสู่ระบบ|login|sign in/i.test(link.textContent));
+    link => !/เข้าสู่ระบบ|เข้าใช้งาน|login|sign in|โหมดมืด|โหมดสว่าง|dark mode|light mode|theme/i.test(
+      [link.textContent,link.id,link.getAttribute('aria-label'),link.getAttribute('onclick')].join(' ')));
   if (oldLinks.length) {
     const example = oldLinks[0];
     const fragment = document.createDocumentFragment();
@@ -199,6 +251,7 @@ function hideUnused(el) {
   el.style.setProperty('display','none','important');
 }
 for (const type of [...Object.keys(slotHints),'LOGIN']) {
+  if (type==='LOGIN' && targets.has('LOGIN')) continue;
   if (visible.has(type)) continue;
   hideUnused(regionFor(type));
   if (bindings[type]) hideUnused(document.querySelector(bindings[type]));
@@ -375,10 +428,14 @@ function renderMediaRegion(target,items,type) {
   for (const unused of cards.slice(items.length)) unused.remove();
   return true;
 }
+let birthdayPopupCard=null;
 function showTemplateItems(target, items, type) {
   if (type === 'BIRTHDAY') {
     let scope = target;
     while (scope && !scope.matches('body')) {
+      for (const button of scope.querySelectorAll('button,a')) {
+        if (/ส่งคำอวยพร|send.*wish/i.test(button.textContent)) button.remove();
+      }
       const caption = Array.from(scope.querySelectorAll('[data-intranet-birthday-caption], .inline-block'))
         .find(el => el.hasAttribute('data-intranet-birthday-caption') || /happy[ ]+birthday/i.test(el.textContent));
       const heading = Array.from(scope.querySelectorAll('h1,h2,h3'))
@@ -414,6 +471,15 @@ function showTemplateItems(target, items, type) {
   let list = target.matches(selector) ? target : target.querySelector(selector);
   if (!list) list = target.closest(selector);
   if (!list) return false;
+  if (type === 'BIRTHDAY' && data.birthdayPopup) {
+    birthdayPopupCard=list.closest('[class~="bg-primary"], [data-intranet-birthday-card]') || list.parentElement;
+    list.style.setProperty('display','grid','important');
+    list.style.setProperty('grid-template-columns','repeat(4,minmax(0,1fr))','important');
+    list.style.setProperty('gap','8px','important');
+    const css=document.createElement('style');
+    css.textContent='@media(max-width:600px){[data-intranet-birthday-popup-grid]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}';
+    document.head.appendChild(css); list.setAttribute('data-intranet-birthday-popup-grid','');
+  }
   const original = Array.from(list.children);
   const examples = type === 'HOLIDAYS'
     ? original.filter(el => el.matches('li'))
@@ -439,7 +505,7 @@ function showTemplateItems(target, items, type) {
       }
       Array.from(entry.children).slice(1).forEach(el => el.remove());
     } else {
-      if (type === 'BIRTHDAY') { entry.style.height='auto'; entry.style.minHeight='0'; }
+      if (type === 'BIRTHDAY') { entry.style.height='auto'; entry.style.minHeight='0'; if (data.birthdayPopup) { entry.style.padding='10px'; entry.style.fontSize='14px'; } }
       const name = entry.querySelector('h3,h4,.font-bold');
       if (name) name.textContent = (item.templateName || item.name || item.code || '') + (type === 'BIRTHDAY' && (item.templateNickname || item.nickname) ? ' ('+(item.templateNickname || item.nickname)+')' : '');
       const details = entry.querySelector('p,.text-xs,.text-sm');
@@ -469,26 +535,59 @@ function showTemplateItems(target, items, type) {
       if (imageSlot && photo) {
         const avatar=fillMedia(imageSlot, {imageBase64: photo, title: item.name}, type);
         if (type === 'BIRTHDAY') avatar.style.cssText += ';display:block;width:80px;height:80px;max-width:80px;max-height:80px;object-fit:contain;margin:0 auto 8px';
-      } else if (imageSlot) { imageSlot.removeAttribute('src'); imageSlot.alt = ''; }
-      if (type === 'BIRTHDAY' && (item.allowLike || item.allowMessage || item.allowImage)) {
-        const button=document.createElement('button'); button.type='button'; button.textContent='ส่งคำอวยพร';
-        button.style.cssText='display:block;margin:8px auto 0;padding:6px 12px;border:1px solid currentColor;border-radius:6px;cursor:pointer';
-        button.addEventListener('click',event=>{event.stopPropagation();window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:'BIRTHDAY_GREETING',itemId:{companyId:item.companyId,employeeId:item.employeeId,eventDate:item.eventDate}}),'*')});
-        entry.appendChild(button);
+      } else if (imageSlot) { imageSlot.removeAttribute('src'); imageSlot.alt = ''; imageSlot.style.visibility='hidden'; }
+      if (type === 'WELCOME' && !(item.allowLike || item.allowMessage || item.allowImage)) {
+        for (const button of entry.querySelectorAll('button,a')) if (/ส่งข้อความต้อนรับ|welcome message/i.test(button.textContent)) button.remove();
       }
-      entry.addEventListener('click', () => window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:type}),'*'));
+      if ((type === 'BIRTHDAY' || type === 'WELCOME') && (item.allowLike || item.allowMessage || item.allowImage)) {
+        let button=type === 'WELCOME' ? Array.from(entry.querySelectorAll('button,a')).find(el=>/ส่งข้อความต้อนรับ|welcome message/i.test(el.textContent)) : null;
+        if (!button) { button=document.createElement('button'); button.type='button'; entry.appendChild(button); }
+        button.textContent=type === 'WELCOME' ? 'ส่งข้อความต้อนรับ' : 'ส่งคำอวยพร';
+        button.style.cssText='display:block;margin:8px auto 0;padding:6px 12px;border:1px solid currentColor;border-radius:6px;cursor:pointer';
+        button.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:type === 'WELCOME' ? 'WELCOME_GREETING' : 'BIRTHDAY_GREETING',itemId:{companyId:item.companyId,employeeId:item.employeeId,eventDate:item.eventDate}}),'*')},true);
+      }
+      if (type !== 'WELCOME') entry.addEventListener('click', () => window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:type}),'*'));
     }
     list.insertBefore(entry, marker);
   }
   marker.remove();
   for (const el of extra) {
+    if (type === 'BIRTHDAY' && data.birthdayPopup) { el.remove(); continue; }
     el.addEventListener('click', () => window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:type}),'*'));
   }
   return true;
 }
+function showTemplateServices(target,items) {
+  let list=target.matches('[class*="grid"]') ? target : target.querySelector('[class*="grid"]');
+  if (!list) list=target.closest('[class*="grid"]');
+  if (!list && target.matches('a')) list=target.parentElement;
+  if (!list) return false;
+  const cards=Array.from(list.children).filter(el=>el.matches('a,button') || el.querySelector('a'));
+  if (!cards.length) return false;
+  const prototypes=cards.map(card=>card.cloneNode(true));
+  const marker=document.createComment('intranet-services'); list.insertBefore(marker,cards[0]); cards.forEach(card=>card.remove());
+  items.forEach((item,index)=>{
+    const card=prototypes[index % prototypes.length].cloneNode(true);
+    card.removeAttribute('id'); card.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+    const label=card.querySelector('[data-intranet-service-name],h3,h4,span,p') || card;
+    label.textContent=item.name || '';
+    const anchor=card.matches('a') ? card : card.querySelector('a');
+    let raw=String(item.link || '').trim(); if (/^www[.]/i.test(raw)) raw='https://'+raw;
+    let href=null; try { const url=new URL(raw); if (['http:','https:'].includes(url.protocol) && url.hostname) href=url.href; } catch (_) {}
+    if (anchor) { if (href) { anchor.href=href; anchor.target='_blank'; anchor.rel='noopener noreferrer'; } else { anchor.removeAttribute('href'); anchor.setAttribute('aria-disabled','true'); } }
+    list.insertBefore(card,marker);
+  });
+  marker.remove(); return true;
+}
 for(const [type,target] of targets){
  let items=Array.isArray(data[sources[type]])?data[sources[type]]:[];
  if(type==='BIRTHDAY'||type==='WELCOME')items=items.filter(x=>x.type===type);
+ if(type==='BIRTHDAY') {
+   const now=new Date();
+   const today=(now.getMonth()+1)*100+now.getDate();
+   const day=item=>{const parts=String(item.eventDate || '').split('-');return parts.length===3 ? Number(parts[1])*100+Number(parts[2]) : 0;};
+   items.sort((a,b)=>{const x=day(a),y=day(b);return (x>=today?0:1)-(y>=today?0:1) || x-y;});
+ }
  if(type==='VIDEO') {
    const counts=new Map();
    items=items.filter(item=>{
@@ -498,8 +597,14 @@ for(const [type,target] of targets){
      return count < Math.max(1,Number(item.displayLimit)||3);
    });
  }
+ if (!items.length && type!=='LOGIN') {
+   let area=target.closest('section,article') || target;
+   if ([...targets.entries()].some(([other,el])=>other!==type && area.contains(el))) area=target;
+   area.style.setProperty('display','none','important');
+   continue;
+ }
  const tag=target.tagName.toLowerCase();
- if(type==='LOGIN'&&(tag==='button'||tag==='a')){target.textContent='เข้าสู่ระบบ';target.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:type}),'*')},true);continue}
+ if(type==='LOGIN'&&(tag==='button'||tag==='a'||tag==='input')){continue}
  if(type==='LOGIN'){target.replaceChildren();action(target,type,'เข้าสู่ระบบ');continue}
  const first=items[0];
  if (type==='NEWS') {
@@ -512,6 +617,7 @@ for(const [type,target] of targets){
    if (address) address.textContent='ข่าวสาร';
  }
  if (['BIRTHDAY','WELCOME','HOLIDAYS'].includes(type) && showTemplateItems(target,items,type)) continue;
+ if (type==='SERVICES' && showTemplateServices(target,items)) continue;
  if (type==='VIDEO') {
    const region=target.closest('section,article') || target;
    const more=Array.from(region.querySelectorAll('button,a')).find(el =>
@@ -545,9 +651,13 @@ for(const [type,target] of targets){
    if (renderVideoSlider(target,sliderItems.length ? sliderItems : items)) continue;
  }
  if (type==='ACTIVITY') {
-   const region=target.closest('section,article') || target;
-   const gallery=Array.from(region.querySelectorAll('button,a')).find(el =>
-     /แกลเลอร[ี่ี].*ทั้งหมด|gallery.*all|all.*gallery/i.test(el.textContent));
+   let region=target;
+   let gallery=null;
+   while (region && region !== document.body && !gallery) {
+     gallery=Array.from(region.querySelectorAll('button,a')).find(el =>
+       /แกล.*ทั้งหมด|gallery.*all|all.*gallery/i.test(el.textContent));
+     region=region.parentElement;
+   }
    if (gallery) gallery.addEventListener('click',event=>{
      event.preventDefault();
      event.stopImmediatePropagation();
@@ -671,6 +781,14 @@ for(const [type,target] of targets){
  if(items.length===0)text(target,'ยังไม่มีข้อมูล');
  if(items.length>0)action(target,type,'ดูเพิ่มเติม');
 }
+if (data.birthdayPopup && birthdayPopupCard) {
+  birthdayPopupCard.style.setProperty('width','100%','important');
+  birthdayPopupCard.style.setProperty('max-width','none','important');
+  birthdayPopupCard.style.setProperty('box-sizing','border-box','important');
+  birthdayPopupCard.style.setProperty('margin','0','important');
+  document.body.replaceChildren(birthdayPopupCard);
+  document.body.style.cssText='margin:0;padding:12px;box-sizing:border-box;background:white';
+}
 })();</script>''';
     _frame=html.IFrameElement()
       ..setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox')
@@ -685,7 +803,11 @@ for(const [type,target] of targets){
       if(!(source?.strictEquals(frameWindow).toDart ?? false) || event.data is! String)return;
       try {
         final value=jsonDecode(event.data as String);
-        if(value is Map && value['kind']=='intranet-template-action' && value['section'] is String && widget.visible.contains(value['section'])) {
+        if(value is Map && value['kind']=='intranet-template-action' && value['section'] is String &&
+            (widget.visible.contains(value['section']) ||
+             (value['section'] == 'BIRTHDAY_GREETING' && widget.visible.contains('BIRTHDAY')) ||
+             (value['section'] == 'WELCOME_GREETING' && widget.visible.contains('WELCOME')) ||
+             (value['section'] == 'LOGIN' && !widget.data.containsKey('birthdayPopup')))) {
           if (_disabledPointerEvents.isNotEmpty) return;
           _setTemplateInteractive(false);
           try {

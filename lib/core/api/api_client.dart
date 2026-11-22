@@ -6,6 +6,8 @@ class ApiClient implements JsonApiClient {
 
   final HttpService _http;
 
+  Stream<String> notificationStream() => _http.notificationStream();
+
   @override
   Future<dynamic> get(
     String path, {

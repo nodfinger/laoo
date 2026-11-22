@@ -5,6 +5,8 @@ import 'package:laoo_intranet/features/intranet/intranet_public_editor.dart';
 import 'package:laoo_intranet/features/intranet/public_intranet_view.dart';
 
 class FakeApi implements JsonApiClient {
+  Map<String, dynamic>? priorPublished;
+  List<Map<String, int>> templates = [];
   Map<String, dynamic>? saved;
   bool published = false;
   final List<String> updates = [];
@@ -16,8 +18,8 @@ class FakeApi implements JsonApiClient {
   }) async {
     if (path.endsWith('/admin')) {
       return {
-        'draft': null,
-        'published': null,
+        'draft': saved,
+        'published': priorPublished,
         'news': [
           {
             'id': 1,
@@ -39,6 +41,7 @@ class FakeApi implements JsonApiClient {
         'holidayEdit': true,
       };
     }
+    if (path.endsWith('/templates')) return templates;
     return {'layout': null, 'news': <Object>[], 'holidays': <Object>[]};
   }
 
@@ -62,6 +65,7 @@ class FakeApi implements JsonApiClient {
     bool authenticated = true,
   }) async {
     if (path.endsWith('/publish')) published = true;
+    if (path.contains('/templates/revisions/')) return {'html': '<main></main>'};
     return null;
   }
 
@@ -75,6 +79,39 @@ class FakeApi implements JsonApiClient {
 }
 
 void main() {
+  testWidgets('HTML slots restore their own checked sections and marker positions', (tester) async {
+    final api = FakeApi()
+      ..templates = [{'slot': 1, 'revisionId': 4}, {'slot': 2, 'revisionId': 5}]
+      ..priorPublished = {
+        'templateMode': 'HTML',
+        'templateSelection': {'revisionId': 4, 'visibleSections': ['NEWS'], 'bindings': {'NEWS': 'html>body>main'}},
+      }
+      ..saved = {'templateMode': 'CUSTOM', 'blocks': []};
+    final key = GlobalKey<IntranetPublicEditorState>();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: IntranetPublicEditor(key: key, api: api, canEdit: true))));
+    await tester.pumpAndSettle();
+    tester.widget<DropdownButtonFormField<String>>(find.byType(DropdownButtonFormField<String>).first).onChanged!('HTML');
+    await tester.pumpAndSettle();
+    final state = key.currentState!;
+    expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'ข่าวสาร')).selected, isTrue);
+    expect(state.referenceBindings, {'NEWS': 'html>body>main'});
+    void switchSlot(int slot) => tester.widget<DropdownButtonFormField<int>>(find.byType(DropdownButtonFormField<int>).first).onChanged!(slot);
+    switchSlot(2);
+    await tester.pumpAndSettle();
+    expect(state.referenceSections, isEmpty);
+    switchSlot(1);
+    await tester.pumpAndSettle();
+    expect(state.referenceSections, {'NEWS'});
+    expect(state.referenceBindings['NEWS'], 'html>body>main');
+    await state.save();
+    await tester.pumpAndSettle();
+    expect(api.saved?['templateSelections']['1']['visibleSections'], ['NEWS']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: IntranetPublicEditor(key: key, api: api, canEdit: true))));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'ข่าวสาร')).selected, isTrue);
+    expect(key.currentState!.referenceBindings, {'NEWS': 'html>body>main'});
+  });
   testWidgets('no published layout shows development message and login', (
     tester,
   ) async {

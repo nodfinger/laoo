@@ -3,7 +3,8 @@ namespace Laoo.Shared.Contracts;
 /// <summary>Row-level access is an additional restriction; callers must still
 /// check company, project, package and menu/action permissions separately.</summary>
 public sealed record MenuDataAccessRule(
-    string Scope, bool AllowDepartmentHead, bool AllowDivisionManager, bool AllowStaff = true);
+    string Scope, bool AllowDepartmentHead, bool AllowDivisionManager, bool AllowStaff = true,
+    bool ExcludeSupervisorOwned = false);
 
 public sealed record MenuDataAccessContext(
     bool IsCompanyAdmin,
@@ -14,7 +15,7 @@ public sealed record MenuDataAccessContext(
     long? ActorDivisionId,
     long? OwnerDivisionId,
     bool IsOwnerDepartmentHead,
-    bool IsOwnerDivisionManager);
+    bool IsOwnerDivisionManager, bool OwnerIsSupervisor = false);
 
 public static class MenuDataAccessPolicy
 {
@@ -31,10 +32,12 @@ public static class MenuDataAccessPolicy
         var sameDivision = context.ActorDivisionId is > 0 &&
             context.ActorDivisionId == context.OwnerDivisionId;
         if (rule.Scope == "SELF") return false;
-        if (rule.AllowDepartmentHead && context.IsOwnerDepartmentHead && context.OwnerDepartmentId is > 0)
+        if (rule.Scope != "DIVISION" && rule.AllowDepartmentHead && context.IsOwnerDepartmentHead && context.OwnerDepartmentId is > 0)
             return true;
-        if (rule.Scope != "DEPARTMENT" && rule.AllowDivisionManager && context.IsOwnerDivisionManager && context.OwnerDivisionId is > 0)
+        if (rule.AllowDivisionManager && context.IsOwnerDivisionManager && context.OwnerDivisionId is > 0)
             return true;
+        if (context.IsOwnerDepartmentHead || context.IsOwnerDivisionManager || !rule.AllowStaff) return false;
+        if (rule.ExcludeSupervisorOwned && context.OwnerIsSupervisor) return false;
 
         return rule.Scope switch
         {

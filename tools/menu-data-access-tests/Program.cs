@@ -6,7 +6,19 @@ void Expect(bool actual, bool expected, string description)
 {
     if (actual != expected) throw new Exception(description);
 }
+var endingExamples=new Dictionary<int,string>{{1,"ผู้จัดทำ"},{2,"ผู้รับทราบ"},{3,"ผู้ตรวจสอบ"}};
+Expect(ApprovalEndingResolver.Resolve(2,2,"ผู้อนุมัติ",endingExamples)=="ผู้อนุมัติ",true,"last actual step uses fixed ending when the sequence is shorter");
+Expect(ApprovalEndingResolver.Resolve(1,2,"ผู้อนุมัติ",endingExamples)=="ผู้จัดทำ",true,"earlier steps retain their configured ending");
+Expect(ApprovalEndingResolver.Resolve(2,2,"",endingExamples)=="ผู้รับทราบ",true,"empty fixed ending preserves the ordinal ending");
+Expect(ApprovalEndingResolver.Resolve(1,1,"ผู้อนุมัติ",endingExamples)=="ผู้อนุมัติ",true,"single-step sequence uses fixed ending");
 var self = new MenuDataAccessRule("SELF", true, true, false);
+var restrictedStaff = new MenuDataAccessRule("DEPARTMENT", true, true, true, true);
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff, other), true, "staff can access an ordinary peer");
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff, other with { OwnerIsSupervisor = true }), false, "staff cannot access supervisor-owned data");
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff with { ExcludeSupervisorOwned = false }, other with { OwnerIsSupervisor = true }), true, "supervisor owner remains accessible when exclusion is off");
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff with { Scope = "DIVISION" }, other with { OwnerIsSupervisor = true }), false, "division exclusion also applies");
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff, other with { OwnerIsSupervisor = true, IsOwnerDepartmentHead = true }), true, "authorized head access is preserved");
+Expect(MenuDataAccessPolicy.Allows(restrictedStaff, own with { OwnerIsSupervisor = true }), true, "owner access is preserved");
 Expect(MenuDataAccessPolicy.Allows(self, own), true, "owner must be allowed");
 Expect(MenuDataAccessPolicy.Allows(self, other), false, "peer must be denied in self scope");
 Expect(MenuDataAccessPolicy.Allows(self, other with { IsOwnerDepartmentHead = true }), false, "self scope excludes head");
@@ -16,13 +28,13 @@ Expect(MenuDataAccessPolicy.Allows(self, other with { IsOwnerDepartmentHead = tr
 Expect(MenuDataAccessPolicy.Allows(self, other with { IsOwnerDivisionManager = true, OwnerDivisionId = null }), false, "manager without owner division must be denied");
 Expect(MenuDataAccessPolicy.Allows(self with { AllowStaff = true }, other), false, "self scope excludes staff");
 Expect(MenuDataAccessPolicy.Allows(self with { AllowStaff = true }, other with { OwnerDepartmentId = 11 }), false, "self staff must be in owner's department");
-Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT" }, other), true, "department staff automatically allowed");
+Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT" }, other), false, "department staff can be disabled");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT", AllowStaff = true }, other), true, "department peer");
-Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT", AllowDivisionManager = true }, other with { IsOwnerDivisionManager = true, ActorDepartmentId = 11 }), false, "department excludes manager from another department");
+Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT", AllowDivisionManager = true }, other with { IsOwnerDivisionManager = true, ActorDepartmentId = 11 }), true, "explicit manager access follows the assigned division");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION", AllowDivisionManager = true }, other with { IsOwnerDivisionManager = true }), true, "division permits manager");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT" }, other with { OwnerDepartmentId = null }), false, "missing department must not match");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DEPARTMENT" }, other with { OwnerDepartmentId = 11 }), false, "different department must not match");
-Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION" }, other), true, "division staff automatically allowed");
+Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION" }, other), false, "division staff can be disabled");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION", AllowStaff = true }, other), true, "division peer");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION" }, other with { OwnerDivisionId = null }), false, "missing division must not match");
 Expect(MenuDataAccessPolicy.Allows(self with { Scope = "DIVISION" }, other with { OwnerDivisionId = 21 }), false, "different division must not match");

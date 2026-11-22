@@ -16,7 +16,13 @@ public sealed class PasswordService
     public string HashPassword(string username, string password)
     {
         var identity = new PasswordIdentity(NormalizeUsername(username));
-        return _hasher.HashPassword(identity, password);
+        return _hasher.HashPassword(identity, NormalizeLegacyPassword(password));
+    }
+
+    public bool IsNormalizedPassword(string username, string passwordHash, string suppliedPassword)
+    {
+        var identity = new PasswordIdentity(NormalizeUsername(username));
+        return IsSuccessful(_hasher.VerifyHashedPassword(identity, passwordHash, NormalizeLegacyPassword(suppliedPassword)));
     }
 
     public bool VerifyPassword(

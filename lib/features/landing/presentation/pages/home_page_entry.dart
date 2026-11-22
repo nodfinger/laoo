@@ -69,7 +69,7 @@ class _HomePageEntryState extends State<HomePageEntry> {
   Widget build(BuildContext context) {
     final config = _config;
     if (config == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const _HomeLoadingPage();
     }
     if (config.mode == 1) {
       return LoginPage(homePageConfig: config, openUrl: widget.openUrl);
@@ -134,6 +134,35 @@ class _HomePageEntryState extends State<HomePageEntry> {
   }
 }
 
+class _HomeLoadingPage extends StatelessWidget {
+  const _HomeLoadingPage();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    backgroundColor: Colors.white,
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 64,
+            height: 64,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(child: CircularProgressIndicator(strokeWidth: 4)),
+                Icon(Icons.access_time, size: 32, color: Color(0xFF147955)),
+              ],
+            ),
+          ),
+          SizedBox(height: 20),
+          Text('โปรดรอสักครู่', style: TextStyle(fontSize: 20, color: Color(0xFF20312B))),
+        ],
+      ),
+    ),
+  );
+}
+
 class _PublicIntranet extends StatefulWidget {
   const _PublicIntranet({this.load});
   final Future<Map<String, dynamic>> Function()? load;
@@ -174,7 +203,9 @@ class _PublicIntranetState extends State<_PublicIntranet> {
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
     future: _data,
-    builder: (context, snapshot) => PublicIntranetView(
+    builder: (context, snapshot) => snapshot.connectionState != ConnectionState.done
+        ? const _HomeLoadingPage()
+        : PublicIntranetView(
       api: _api,
       data:
           snapshot.data ??

@@ -47,7 +47,8 @@ SELECT PK.PackageID packageId,PK.ProjectID projectId,PK.PackageCode packageCode,
  JSON_QUERY((SELECT F.FeatureCode featureCode,CAST(CASE WHEN PF.PackageFeatureID IS NULL THEN 0 ELSE 1 END AS bit) isEnabled
   FROM (SELECT DISTINCT M.FeatureCode FROM dbo.TDADMainMenu M
         JOIN dbo.TDADProjectMenu PM ON PM.MenuCode=M.MenuCode AND PM.ProjectID=PK.ProjectID AND PM.IsActive=1
-        WHERE M.IsActive=1 AND NULLIF(LTRIM(RTRIM(M.FeatureCode)),N'') IS NOT NULL) F
+        WHERE M.IsActive=1 AND NULLIF(LTRIM(RTRIM(M.FeatureCode)),N'') IS NOT NULL
+        UNION SELECT N'NOTIFICATION_SYSTEM' WHERE EXISTS(SELECT 1 FROM dbo.TDADProject P JOIN dbo.TDADFeature NF ON NF.FeatureCode=N'NOTIFICATION_SYSTEM' AND NF.IsActive=1 WHERE P.ProjectID=PK.ProjectID AND P.ProjectCode=N'LAOO_NOTIFICATION' AND P.IsActive=1)) F
   LEFT JOIN dbo.TDADProjectPackageFeature PF ON PF.PackageID=PK.PackageID AND PF.FeatureCode=F.FeatureCode AND PF.IsEnabled=1
   ORDER BY F.FeatureCode FOR JSON PATH)) features,
  JSON_QUERY((SELECT QuotaCode quotaCode,QuotaNameTH quotaNameTh,LimitValue limitValue,UnitCode unitCode
@@ -68,11 +69,11 @@ FROM dbo.TDADProjectPackage PK WHERE PK.PackageID=@ID FOR JSON PATH,WITHOUT_ARRA
         await using var db = await Open(token);
         if (!await SupportAllowed(db, "VIEW", token)) return Forbid();
         const string sql = """
-SELECT DISTINCT M.FeatureCode featureCode,CAST(0 AS bit) isEnabled
-FROM dbo.TDADMainMenu M JOIN dbo.TDADProjectMenu PM ON PM.MenuCode=M.MenuCode
-WHERE PM.ProjectID=@Project AND PM.IsActive=1 AND M.IsActive=1
- AND NULLIF(LTRIM(RTRIM(M.FeatureCode)),N'') IS NOT NULL
-ORDER BY M.FeatureCode FOR JSON PATH;
+SELECT F.FeatureCode featureCode,CAST(0 AS bit) isEnabled FROM (
+ SELECT DISTINCT M.FeatureCode FROM dbo.TDADMainMenu M JOIN dbo.TDADProjectMenu PM ON PM.MenuCode=M.MenuCode
+ WHERE PM.ProjectID=@Project AND PM.IsActive=1 AND M.IsActive=1 AND NULLIF(LTRIM(RTRIM(M.FeatureCode)),N'') IS NOT NULL
+ UNION SELECT N'NOTIFICATION_SYSTEM' WHERE EXISTS(SELECT 1 FROM dbo.TDADProject P JOIN dbo.TDADFeature NF ON NF.FeatureCode=N'NOTIFICATION_SYSTEM' AND NF.IsActive=1 WHERE P.ProjectID=@Project AND P.ProjectCode=N'LAOO_NOTIFICATION' AND P.IsActive=1)
+) F ORDER BY F.FeatureCode FOR JSON PATH;
 """;
         await using var cmd = new SqlCommand(sql, db);
         Add(cmd, "@Project", SqlDbType.BigInt, projectId);

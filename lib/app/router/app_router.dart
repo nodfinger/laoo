@@ -2,6 +2,8 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/support/document_number_format/document_number_format_page.dart';
+import '../../features/my_system/notification_settings_page.dart';
+import '../../features/my_system/external_services_page.dart';
 import '../../features/company/vendor/data/vendor_api.dart';
 import '../../core/navigation/navigation_menu_repository.dart';
 import '../../features/company/vendor/pages/vendor_page.dart';
@@ -304,6 +306,16 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const ApprovalAssignmentPage(),
     ),
     GoRoute(
+      path: '/company/notification-settings',
+      name: 'companyNotificationSettings',
+      builder: (context, state) => const NotificationSettingsPage(),
+    ),
+    GoRoute(
+      path: '/company/external-services',
+      name: 'companyExternalServices',
+      builder: (context, state) => const ExternalServicesPage(),
+    ),
+    GoRoute(
       path: '/company/approval-settings',
       name: 'companyApprovalSettings',
       builder: (context, state) =>
@@ -570,7 +582,7 @@ final List<GoRoute> _placeholderRoutes = [
   GoRoute(
     path: '/company/my-system/travel',
     name: 'mySystemTravel',
-    builder: (context, state) => const TravelClaimPage(),
+    builder: (context, state) => TravelClaimPage(initialClaimId: int.tryParse(state.uri.queryParameters['claimId'] ?? ''), initialNotificationId: int.tryParse(state.uri.queryParameters['notificationId'] ?? '')),
   ),
   GoRoute(
     path: '/company/my-system/legal-document-request',

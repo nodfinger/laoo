@@ -38,12 +38,19 @@ const masterDataDisplayFields = <ListDisplayField>[
 
 const travelClaimDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'number', label: 'เลขที่เอกสาร', requiredVisible: true),
+  ListDisplayField(key: 'status', label: 'สถานะ'),
   ListDisplayField(key: 'date', label: 'วันที่ทำรายการ'),
+  ListDisplayField(key: 'travelDates', label: 'วันที่เดินทาง'),
   ListDisplayField(key: 'department', label: 'แผนก'),
+  ListDisplayField(key: 'division', label: 'ฝ่าย', defaultVisible: false),
   ListDisplayField(key: 'claimant', label: 'ชื่อผู้ทำรายการ'),
-  ListDisplayField(key: 'origin', label: 'ต้นทาง'),
-  ListDisplayField(key: 'destination', label: 'ปลายทาง'),
-  ListDisplayField(key: 'total', label: 'ยอดเบิกรวม'),
+  ListDisplayField(key: 'submittedOnBehalf', label: 'ส่งอนุมัติแทน'),
+  ListDisplayField(key: 'origin', label: 'ต้นทาง-ปลายทาง'),
+  ListDisplayField(key: 'purpose', label: 'วัตถุประสงค์'),
+  ListDisplayField(key: 'workPlace', label: 'สถานที่ปฏิบัติงาน'),
+  ListDisplayField(key: 'lastSavedAt', label: 'วันที่-เวลาบันทึกล่าสุด'),
+  ListDisplayField(key: 'lastSavedBy', label: 'ผู้บันทึกล่าสุด'),
+  ListDisplayField(key: 'total', label: 'รวมเงินทั้งสิ้น'),
 ];
 
 const gatePassDisplayFields = <ListDisplayField>[
@@ -166,7 +173,7 @@ class ListDisplayPreferences {
     }
     if (identical(registered, travelClaimDisplayFields) && order.isNotEmpty) {
       var anchor = result.indexWhere((field) => field.key == 'date');
-      for (final key in ['department', 'claimant']) {
+      for (final key in ['travelDates', 'department', 'claimant']) {
         final existing = result.indexWhere((field) => field.key == key);
         if (existing < 0) continue;
         if (!order.contains(key) && anchor >= 0) {

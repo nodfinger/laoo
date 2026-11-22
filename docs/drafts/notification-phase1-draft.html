@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตัวอย่างระบบแจ้งเตือน</title>
+  <style>
+    :root { --primary:#0793a3; --ink:#202e31; --muted:#687c80; --line:#dbe5e5; --bg:#f5f7f8; --soft:#e9f7f8; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Tahoma,Arial,sans-serif; }
+    button,input,select { font:inherit; } button { cursor:pointer; }
+    button:focus-visible,input:focus-visible,select:focus-visible { outline:3px solid #8adbe1; outline-offset:2px; }
+    button:disabled,input:disabled,select:disabled { opacity:.48; cursor:not-allowed; }
+    h1,h2,h3,p { margin:0; } h1 { font-size:24px; } h2 { font-size:18px; } h3 { font-size:16px; }
+    .shell { min-height:100vh; display:grid; grid-template-columns:220px minmax(0,1fr); }
+    .side { padding:22px 12px; background:white; border-right:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:10px; padding:0 10px 27px; color:var(--primary); font-weight:700; }
+    .brand-mark { display:grid; place-items:center; width:40px; height:40px; border-radius:8px; background:var(--primary); color:white; font-size:20px; }
+    .nav { width:100%; text-align:left; padding:12px; border:0; border-radius:5px; background:transparent; color:#49666a; }
+    .nav.active { background:var(--soft); color:var(--primary); font-weight:700; }
+    .main { min-width:0; } .topbar { min-height:68px; padding:12px 26px; background:white; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:15px; flex-wrap:wrap; }
+    .top-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+    .pack { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:14px; }
+    select,input[type=number],input[type=time],input[type=search] { min-height:42px; border:1px solid #c8d6d7; border-radius:4px; background:white; padding:8px 10px; color:var(--ink); }
+    .icon-button { position:relative; width:42px; height:42px; border:1px solid var(--line); border-radius:4px; background:white; color:var(--primary); font-size:20px; }
+    .count { position:absolute; top:-5px; right:-5px; min-width:20px; padding:0 5px; border-radius:20px; color:white; background:#d95050; font-size:12px; }
+    .content { max-width:1500px; margin:auto; padding:24px; }
+    .card { background:white; border:1px solid #edf1f1; border-radius:5px; min-width:0; }
+    .welcome { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:20px; flex-wrap:wrap; }
+    .person { display:flex; align-items:center; gap:14px; } .avatar { width:52px; height:52px; display:grid; place-items:center; background:#def4f5; color:var(--primary); border-radius:50%; font-size:22px; }
+    .muted { color:var(--muted); font-size:14px; } .button { min-height:42px; border:1px solid #aebfc0; border-radius:4px; padding:8px 14px; color:var(--primary); background:white; }
+    .button.primary { background:var(--primary); border-color:var(--primary); color:white; } .button.small { min-height:34px; padding:5px 10px; font-size:14px; }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:16px; align-items:start; }
+    .card-head { padding:16px 18px; border-bottom:.6px solid #ccd9d9; display:flex; align-items:center; gap:12px; }
+    .bubble { width:42px; height:42px; display:grid; place-items:center; border-radius:50%; color:var(--primary); background:#ddf6f8; font-size:20px; }
+    .card-body { padding:16px 18px; } .stack { display:grid; gap:10px; } .line { padding:10px 0; border-bottom:.6px solid var(--line); }
+    .entry { display:flex; justify-content:space-between; align-items:start; gap:12px; } .entry strong { display:block; } .pill { white-space:nowrap; border-radius:4px; color:#057985; background:var(--soft); padding:3px 8px; font-size:12px; }
+    .shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .shortcut { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid var(--line); border-radius:4px; background:#fff; color:var(--ink); text-align:left; }
+    .shortcut span { color:var(--primary); font-size:21px; }
+    .section-title { padding:20px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; }
+    .toolbar { display:flex; flex-wrap:wrap; gap:10px; padding:16px 20px; border-top:.6px solid var(--line); }
+    .toolbar input { flex:1 1 250px; min-width:0; } .hint { margin:14px 0; padding:12px 14px; border-left:3px solid var(--primary); background:var(--soft); font-size:14px; }
+    .settings { display:grid; grid-template-columns:minmax(220px,300px) minmax(0,1fr); gap:16px; }
+    .menu-list { padding:8px; } .menu-button { display:flex; width:100%; justify-content:space-between; align-items:center; gap:8px; background:white; border:0; border-radius:4px; padding:12px; text-align:left; color:var(--ink); }
+    .menu-button.active { background:var(--soft); color:var(--primary); font-weight:bold; }
+    .menu-meta { padding:18px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:.6px solid var(--line); }
+    .switch { display:inline-flex; align-items:center; gap:8px; } .switch input { accent-color:var(--primary); width:19px; height:19px; }
+    .event { padding:18px; border-bottom:.6px solid var(--line); } .event:last-child { border-bottom:0; }
+    .event-top { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; }
+    .modes { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+    .modes label { display:flex; gap:6px; align-items:center; } input[type=checkbox] { accent-color:var(--primary); }
+    .schedule { display:flex; gap:12px; margin-top:12px; flex-wrap:wrap; align-items:end; } .field { display:grid; gap:4px; color:var(--muted); font-size:13px; } .field input { width:145px; }
+    .locked { color:#9b5b22; background:#fff5e9; padding:3px 8px; border-radius:4px; font-size:13px; }
+    .toast { position:fixed; top:16px; right:16px; background:#196f65; color:white; border-radius:4px; padding:10px 16px; box-shadow:0 4px 18px #0002; }
+    .ai { position:fixed; right:24px; bottom:24px; } .ai-panel { position:fixed; right:24px; bottom:78px; width:min(350px,calc(100vw - 32px)); padding:18px; box-shadow:0 8px 28px #0002; }
+    [hidden] { display:none !important; }
+    @media (max-width:850px) { .shell { grid-template-columns:1fr; } .side { display:flex; align-items:center; gap:4px; padding:8px; overflow:auto; } .brand { padding:0 8px 0 0; white-space:nowrap; } .brand-mark { width:34px; height:34px; } .nav { width:auto; white-space:nowrap; } .content { padding:14px; } .settings { grid-template-columns:1fr; } .menu-list { display:flex; overflow:auto; } .menu-button { width:auto; min-width:max-content; } }
+    @media (max-width:560px) { .grid { grid-template-columns:1fr; } .topbar { padding:10px 14px; } .top-actions { width:100%; justify-content:space-between; } .pack { flex:1; } .pack select { min-width:0; width:100%; } .ai { right:12px; bottom:12px; } }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><div class="brand-mark">R</div><span>Laoo Platform</span></div>
+    <button class="nav active" data-view="home">⌂ &nbsp; หน้าหลักของฉัน</button>
+    <button class="nav" data-view="settings">⚙ &nbsp; กำหนดแจ้งเตือน</button>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <strong id="page-title">หน้าหลักของฉัน</strong>
+      <div class="top-actions">
+        <label class="pack">ตัวอย่างแพ็กเกจ
+          <select id="package"><option value="free">แพ็กเกจฟรี</option><option value="paid">ซื้อ Project แจ้งเตือน</option></select>
+        </label>
+        <button class="icon-button" id="bell" aria-label="ดูแจ้งเตือน">♧<span class="count" data-count>0</span></button>
+        <span class="muted">ผู้ใช้งานตัวอย่าง</span>
+      </div>
+    </header>
+    <div class="content">
+      <section id="home">
+        <div class="card welcome">
+          <div class="person"><div class="avatar">☺</div><div><h1>หน้าหลักของฉัน</h1><p class="muted">ยินดีต้อนรับ สมชาย ใจดี</p></div></div>
+          <button class="button" type="button" id="customize">☷ &nbsp; จัดหน้าของฉัน</button>
+        </div>
+        <div class="grid">
+          <section class="card"><div class="card-head"><div class="bubble">☆</div><div><h2>เมนูลัดของฉัน</h2><p class="muted">เมนูที่เลือกใช้</p></div></div><div class="card-body shortcuts">
+            <button class="shortcut" type="button" data-demo><span>▤</span>เบิกค่าเดินทาง</button><button class="shortcut" type="button" data-demo><span>▣</span>ห้องประชุม</button>
+            <button class="shortcut" type="button" data-demo><span>☑</span>งานของฉัน</button><button class="shortcut" type="button" data-view="settings"><span>⚙</span>กำหนดแจ้งเตือน</button>
+          </div></section>
+          <section class="card"><div class="card-head"><div class="bubble">♧</div><div><h2>แจ้งเตือนของฉัน</h2><p class="muted">รายการใหม่สำหรับคุณ</p></div></div><div class="card-body"><div id="notifications" class="stack"></div><button class="button small" id="all-notifications">ดูแจ้งเตือนทั้งหมด</button></div></section>
+          <section class="card"><div class="card-head"><div class="bubble">✓</div><div><h2>งานของฉัน</h2><p class="muted">งาน Project และงานส่วนตัว</p></div></div><div class="card-body"><div class="line"><label><input type="checkbox"> ติดตามใบเสนอราคา</label><p class="muted">ครบกำหนด 25/11/2026</p></div><button class="button small" type="button" data-demo>＋ เพิ่มงานส่วนตัว</button></div></section>
+          <section class="card" id="approval-card"><div class="card-head"><div class="bubble">▤</div><div><h2>การอนุมัติของฉัน</h2><p class="muted">เอกสารที่ส่งถึงคุณ</p></div></div><div class="card-body"><div class="entry"><div><strong>ใบเบิก OI26110003</strong><span class="muted">รอพิจารณา · 1,000 บาท</span></div><span class="pill">รออนุมัติ</span></div></div></section>
+        </div>
+      </section>
+      <section id="settings" hidden>
+        <div class="card"><div class="section-title"><div><h1>กำหนดแจ้งเตือน</h1><p class="muted">เลือกเมนูและเหตุการณ์ที่บริษัทต้องการรับแจ้งเตือน</p></div><span class="pill" id="package-label"></span></div>
+          <div class="toolbar"><input type="search" id="search" placeholder="ค้นหาระบบ เมนู หรือเหตุการณ์"><button class="button" id="clear-search">ล้าง Filter</button></div></div>
+        <div class="hint" id="package-hint"></div>
+        <div class="settings">
+          <div class="card menu-list" id="menu-list" aria-label="เลือกเมนู"></div>
+          <section class="card"><div class="menu-meta"><div><h2 id="menu-title"></h2><p class="muted" id="menu-description"></p></div><label class="switch"><span>แจ้งเตือนเมนูนี้</span><input type="checkbox" id="menu-enabled"></label></div><div id="events"></div></section>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="ai-panel card" id="ai-panel" hidden><div class="entry"><strong>AI Chat</strong><button class="button small" id="close-ai">ปิด</button></div><p class="muted">แจ้งเตือนใหม่ของคุณ</p><div id="ai-items"></div></div>
+<button class="icon-button ai" id="ai" aria-label="เปิด AI Chat">✦<span class="count" data-count>0</span></button>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+  const data = [
+    {id:'tasks', name:'งานของฉัน', system:'ระบบของฉัน', free:true, enabled:true, events:[
+      {id:'due', name:'งานใกล้ครบกำหนด', free:true, enabled:true, realtime:true, scheduled:true, days:1, time:'09:00', title:'งานใกล้ครบกำหนด', message:'ติดตามใบเสนอราคา · ครบกำหนด 25/11/2026'},
+    ]},
+    {id:'travel', name:'เบิกค่าเดินทาง', system:'ระบบของฉัน', free:true, enabled:true, events:[
+      {id:'approval', name:'เอกสารรออนุมัติ', free:true, enabled:true, realtime:true, scheduled:false, days:1, time:'09:00', title:'ใบเบิกรออนุมัติ', message:'OI26110003 · สมชาย ใจดี'},
+      {id:'result', name:'ผลการอนุมัติ', free:false, enabled:false, realtime:true, scheduled:false, days:1, time:'09:00', title:'ผลการอนุมัติ', message:'ใบเบิก OI26110003 ได้รับการอนุมัติ'},
+    ]},
+    {id:'meeting', name:'ห้องประชุม', system:'ระบบห้องประชุม', free:false, enabled:true, events:[
+      {id:'invite', name:'เชิญประชุม', free:false, enabled:true, realtime:true, scheduled:true, days:1, time:'09:00', title:'เชิญประชุม', message:'ประชุมทีม · 26/11/2026 10:00 น.'},
+    ]},
+    {id:'news', name:'ประกาศ Intranet', system:'ระบบ Intranet', free:true, enabled:true, events:[
+      {id:'announce', name:'ประกาศใหม่', free:true, enabled:true, realtime:true, scheduled:false, days:1, time:'09:00', title:'ประกาศใหม่', message:'ข่าวสารจากฝ่ายบุคคล'},
+    ]},
+  ];
+  const $ = id => document.getElementById(id);
+  let selected = 'tasks';
+  let toastTimer;
+  const available = item => $('package').value === 'paid' || item.free;
+  function notify(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 2500); }
+  function view(name) { $('home').hidden = name !== 'home'; $('settings').hidden = name !== 'settings'; $('page-title').textContent = name === 'home' ? 'หน้าหลักของฉัน' : 'กำหนดแจ้งเตือน'; document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === name)); window.scrollTo(0,0); }
+  function activeEvents() { return data.filter(m => available(m) && m.enabled).flatMap(m => m.events.filter(e => available(e) && e.enabled).map(e => ({...e, menu:m.name}))); }
+  function renderHome() {
+    const events = activeEvents();
+    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = events.length; el.hidden = events.length === 0; });
+    $('notifications').innerHTML = events.length ? events.map(e => '<div class="line entry"><div><strong>'+e.title+'</strong><span class="muted">'+e.message+'</span></div><span class="pill">'+e.menu+'</span></div>').join('') : '<p class="muted">ไม่มีแจ้งเตือนใหม่</p>';
+    $('ai-items').innerHTML = events.length ? events.map(e => '<div class="line"><strong>'+e.title+'</strong><div class="muted">'+e.message+'</div></div>').join('') : '<p class="muted">ไม่มีแจ้งเตือนใหม่</p>';
+  }
+  function renderSettings() {
+    const paid = $('package').value === 'paid';
+    $('package-label').textContent = paid ? 'Project แจ้งเตือน' : 'แพ็กเกจฟรี';
+    $('package-hint').textContent = paid ? 'ตัวอย่างสิทธิ์เมื่อซื้อ Project แจ้งเตือน สามารถตั้งค่าเหตุการณ์ตามแพ็กเกจ' : 'ตัวอย่างรายการฟรีที่แพ็กเกจกลางอนุญาต ผู้ดูแลบริษัทเปิด–ปิดได้';
+    const term = $('search').value.trim().toLowerCase();
+    const matches = data.filter(m => (m.name+' '+m.system+' '+m.events.map(e => e.name).join(' ')).toLowerCase().includes(term));
+    $('menu-list').innerHTML = matches.length ? matches.map(m => '<button class="menu-button '+(m.id === selected ? 'active':'')+'" data-menu="'+m.id+'"><span>'+m.name+'</span><span class="'+(available(m)?'pill':'locked')+'">'+(available(m)?(m.enabled?'เปิด':'ปิด'):'นอกแพ็กเกจ')+'</span></button>').join('') : '<p class="muted">ไม่พบเมนู</p>';
+    const menu = data.find(m => m.id === selected);
+    $('menu-title').textContent = menu.name; $('menu-description').textContent = menu.system;
+    $('menu-enabled').checked = menu.enabled; $('menu-enabled').disabled = !available(menu);
+    $('events').innerHTML = menu.events.map(e => {
+      const allowed = available(menu) && available(e); const disabled = !allowed || !menu.enabled; const optionsDisabled = disabled || !e.enabled;
+      return '<article class="event"><div class="event-top"><div><h3>'+e.name+'</h3><span class="muted">'+(e.free?'สิทธิ์พื้นฐานตัวอย่าง':'Project แจ้งเตือน')+'</span></div>'+(allowed?'<label class="switch">เปิดเหตุการณ์ <input type="checkbox" data-event="'+e.id+'" data-field="enabled" '+(e.enabled?'checked':'')+' '+(disabled?'disabled':'')+'></label>':'<span class="locked">นอกแพ็กเกจ</span>')+'</div>'+
+        '<div class="modes"><label><input type="checkbox" data-event="'+e.id+'" data-field="realtime" '+(e.realtime?'checked':'')+' '+(optionsDisabled?'disabled':'')+'> Realtime</label><label><input type="checkbox" data-event="'+e.id+'" data-field="scheduled" '+(e.scheduled?'checked':'')+' '+(optionsDisabled?'disabled':'')+'> ตามช่วงเวลา</label></div>'+
+        (e.scheduled?'<div class="schedule"><label class="field">แจ้งล่วงหน้า (วัน)<input type="number" min="0" max="365" value="'+e.days+'" data-event="'+e.id+'" data-field="days" '+(optionsDisabled?'disabled':'')+'></label><label class="field">เวลาแจ้ง<input type="time" value="'+e.time+'" data-event="'+e.id+'" data-field="time" '+(optionsDisabled?'disabled':'')+'></label></div>':'')+'</article>';
+    }).join('');
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button'); if (!button) return;
+    if (button.dataset.view) view(button.dataset.view);
+    if (button.dataset.menu) { selected = button.dataset.menu; renderSettings(); }
+    if (button.hasAttribute('data-demo')) notify('ตัวอย่างหน้าจอ');
+  });
+  $('events').addEventListener('change', event => {
+    const input=event.target; const menu=data.find(m => m.id===selected); const item=menu.events.find(e => e.id===input.dataset.event); if(!item) return;
+    const field=input.dataset.field; const previous=item[field]; item[field]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;
+    if ((field==='realtime'||field==='scheduled') && item.enabled && !item.realtime && !item.scheduled) { item[field]=previous; notify('เลือกวิธีแจ้งเตือนอย่างน้อยหนึ่งแบบ'); }
+    if (field==='enabled' && item.enabled && !item.realtime && !item.scheduled) item.realtime=true;
+    if (field==='days' && (!Number.isInteger(item.days)||item.days<0||item.days>365)) { item.days=previous; notify('ระบุจำนวนวันระหว่าง 0–365'); }
+    if (field==='time' && !item.time) { item.time=previous; notify('กรุณาระบุเวลา'); }
+    renderSettings(); renderHome();
+  });
+  $('menu-enabled').addEventListener('change', e => { data.find(m => m.id===selected).enabled=e.target.checked; renderSettings(); renderHome(); });
+  $('package').addEventListener('change', () => { renderSettings(); renderHome(); });
+  $('search').addEventListener('input', renderSettings);
+  $('clear-search').addEventListener('click', () => { $('search').value=''; renderSettings(); });
+  $('ai').addEventListener('click', () => $('ai-panel').hidden=!$('ai-panel').hidden);
+  $('close-ai').addEventListener('click', () => $('ai-panel').hidden=true);
+  $('bell').addEventListener('click', () => { view('home'); $('notifications').scrollIntoView({behavior:'smooth',block:'center'}); });
+  $('all-notifications').addEventListener('click', () => notify('แสดงรายการแจ้งเตือนตัวอย่างทั้งหมด'));
+  $('customize').addEventListener('click', () => notify('ตัวอย่างการจัดหน้าหลัก'));
+  renderSettings(); renderHome();
+</script>
+</body>
+</html>

@@ -30,7 +30,7 @@ public sealed partial class IntranetController
         byte[]? image = null;
         if (!string.IsNullOrEmpty(input.ImageData))
         {
-            if (input.Type is not ("NEWS" or "ACTIVITY" or "VIDEO") || input.ImageData.Length > 13981016) return Bad("รูปภาพไม่ถูกต้อง", "แนบรูปได้เฉพาะข่าว กิจกรรม หรือคลิป ขนาดไม่เกินค่าที่กำหนด");
+            if (input.Type is not ("NEWS" or "ANNOUNCEMENT" or "ACTIVITY" or "VIDEO") || input.ImageData.Length > 13981016) return Bad("รูปภาพไม่ถูกต้อง", "กรุณาเลือกรูปภาพขนาดไม่เกินค่าที่กำหนด");
             try { image = Convert.FromBase64String(input.ImageData); } catch (FormatException) { return Bad("รูปภาพไม่ถูกต้อง", "กรุณาเลือกไฟล์รูปภาพใหม่"); }
             await using var limit = new SqlCommand("SELECT CASE WHEN @type=N'NEWS' THEN NewsImageMaxMb ELSE ActivityImageMaxMb END FROM dbo.TDSTCompanySetupSystemIntranet WHERE CompanyID=@co", c);
             P(limit,"@type",SqlDbType.NVarChar,input.Type,20); P(limit,"@co",SqlDbType.BigInt,company);

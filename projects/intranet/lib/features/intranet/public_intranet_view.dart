@@ -294,22 +294,53 @@ class PublicIntranetView extends StatelessWidget {
         ..['templateBrand'] = {
           'text': title,
           'logoBase64': settings?['logoBase64'] ?? brand['logoBase64'],
+          'logoWidth': settings?['logoWidth'],
+          'logoHeight': settings?['logoHeight'],
+          'footerLogoWidth': settings?['footerLogoWidth'],
+          'footerLogoHeight': settings?['footerLogoHeight'],
+          'footerText': settings?['topText'],
           'websiteUrl': brand['websiteUrl'],
           'facebookUrl': brand['facebookUrl'],
           'youtubeUrl': brand['youtubeUrl'],
         };
+      Future<void> openEmployeeGreeting(BuildContext context, Object? itemId, String eventType) async {
+        if (itemId is! Map || api == null || preview) return;
+        final matching = celebrations.where((item) => item['type'] == eventType && '${item['employeeId']}' == '${itemId['employeeId']}' && '${item['companyId']}' == '${itemId['companyId']}' && '${item['eventDate']}' == '${itemId['eventDate']}');
+        if (matching.isNotEmpty) {
+          await showDialog<void>(context: context, builder: (dialog) => Dialog(
+            child: _PublicGreetingActions(api: api!, item: matching.first, openMessages: true),
+          ));
+        }
+      }
       return Scaffold(body: IntranetTemplateRuntime(
         html: templateHtml, data: publicData, bindings: bindings, visible: visible,
         onAction: (type, itemId) async {
           if (type == 'LOGIN') { onLogin?.call(); return; }
           if (type == 'VIDEO') { await _showPublicVideos(context, videos, preview); return; }
-          if (type == 'BIRTHDAY_GREETING' && itemId is Map && api != null && !preview) {
-            final matching = celebrations.where((item) => item['type'] == 'BIRTHDAY' && '${item['employeeId']}' == '${itemId['employeeId']}' && '${item['companyId']}' == '${itemId['companyId']}' && '${item['eventDate']}' == '${itemId['eventDate']}');
-            if (matching.isNotEmpty) {
-              await showDialog<void>(context: context, builder: (dialog) => Dialog(
-                child: _PublicGreetingActions(api: api!, item: matching.first, openMessages: true),
-              ));
-            }
+          if (type == 'BIRTHDAY_GREETING' || type == 'WELCOME_GREETING') {
+            await openEmployeeGreeting(context, itemId, type == 'WELCOME_GREETING' ? 'WELCOME' : 'BIRTHDAY');
+            return;
+          }
+          if (type == 'WELCOME') return;
+          if (type == 'BIRTHDAY') {
+            await showDialog<void>(context: context, builder: (dialog) => Dialog(
+              child: SizedBox(width: 1100, height: 700, child: Column(children: [
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Row(children: [
+                  const Expanded(child: Text('วันเกิดทั้งหมด')),
+                  IconButton(onPressed: () => Navigator.pop(dialog), icon: const Icon(Icons.close), tooltip: 'ปิด'),
+                ])),
+                const Divider(height: 1),
+                Expanded(child: IntranetTemplateRuntime(
+                  html: templateHtml,
+                  data: {...publicData, 'birthdayPopup': true},
+                  bindings: bindings,
+                  visible: const {'BIRTHDAY'},
+                  onAction: (action, id) async {
+                    if (action == 'BIRTHDAY_GREETING') await openEmployeeGreeting(dialog, id, 'BIRTHDAY');
+                  },
+                )),
+              ])),
+            ));
             return;
           }
           if (type == 'NEWS' && itemId != null) {
@@ -366,6 +397,8 @@ class PublicIntranetView extends StatelessWidget {
       return _ReferenceIntranetPage(
         title: title == null || title.isEmpty ? 'Intranet' : title,
         logo: logo,
+        logoWidth: (settings?['logoWidth'] as num?)?.toDouble(),
+        logoHeight: (settings?['logoHeight'] as num?)?.toDouble(),
         blocks: blocks,
         blockBuilder: block,
         login: onLogin,
@@ -392,8 +425,8 @@ class PublicIntranetView extends StatelessWidget {
                     if (logo != null)
                       Image.memory(
                         logo,
-                        width: 40,
-                        height: 40,
+                        width: (settings?['logoWidth'] as num?)?.toDouble() ?? 40,
+                        height: (settings?['logoHeight'] as num?)?.toDouble() ?? 40,
                         fit: BoxFit.contain,
                         semanticLabel: 'โลโก้บริษัท',
                         errorBuilder: (_, _, _) =>
@@ -534,11 +567,12 @@ class PublicIntranetView extends StatelessWidget {
 
 /// Flutter implementation of the first uploaded visual reference.
 class _ReferenceIntranetPage extends StatelessWidget {
-  const _ReferenceIntranetPage({required this.title, required this.logo,
+  const _ReferenceIntranetPage({required this.title, required this.logo, this.logoWidth, this.logoHeight,
     required this.blocks, required this.blockBuilder, required this.login,
     required this.loginBuilder, required this.preview});
   final String title;
   final Uint8List? logo;
+  final double? logoWidth, logoHeight;
   final List<Map<String, dynamic>> blocks;
   final Widget Function(Map<String, dynamic>) blockBuilder;
   final VoidCallback? login;
@@ -604,7 +638,7 @@ class _ReferenceIntranetPage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: yellow,
         title: Row(children: [
-          if (logo != null) Image.memory(logo!, width: 36, height: 36, fit: BoxFit.contain)
+          if (logo != null) Image.memory(logo!, width: logoWidth ?? 36, height: logoHeight ?? 36, fit: BoxFit.contain)
           else const Icon(Icons.business_outlined, color: ink),
           const SizedBox(width: 10),
           Expanded(child: Text(title, overflow: TextOverflow.ellipsis, style: const TextStyle(color: ink, fontWeight: FontWeight.w800))),
@@ -1955,12 +1989,12 @@ class _PublicGreetingActionsState extends State<_PublicGreetingActions> {
           }
 
           return AlertDialog(
-            title: const Column(
+            title: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('ข้อความ'),
-                SizedBox(height: 10),
-                Divider(height: 1),
+                Text('ข้อความ${('${widget.item['templateName'] ?? widget.item['name'] ?? ''}').trim().isEmpty ? '' : ' - ${widget.item['templateName'] ?? widget.item['name']}'}'),
+                const SizedBox(height: 10),
+                const Divider(height: 1),
               ],
             ),
             content: SizedBox(
@@ -2091,6 +2125,7 @@ class _PublicGreetingActionsState extends State<_PublicGreetingActions> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             textStyle: const TextStyle(fontSize: 14),
                             iconSize: 18,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                           ),
                         ),
                         child: Wrap(
@@ -2267,12 +2302,14 @@ class _PublicGreetingActionsState extends State<_PublicGreetingActions> {
                 children: [
                   OutlinedButton(
                     onPressed: sending ? null : () => Navigator.pop(dialog),
+                    style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4))),
                     child: const Text('ปิด'),
                   ),
                   if (widget.item['allowMessage'] == true ||
                       widget.item['allowImage'] == true) ...[
                     const SizedBox(width: 8),
                     FilledButton(
+                      style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4))),
                       onPressed: sending
                           ? null
                           : () async {

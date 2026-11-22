@@ -94,7 +94,7 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _loadRows() async {
+  Future<void> _loadRows({bool preserveFilters = false}) async {
     final id = _selectedGroup;
     if (id == null) {
       setState(() {
@@ -110,11 +110,25 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         setState(() {
           _rows = rows;
           _savedRows = List.of(rows);
-          _selectedSystemLevel = null;
-          _selectedMenuGroup = null;
-          _collapsedMenuGroups
-            ..clear()
-            ..addAll(rows.map((row) => row.groupKey));
+          if (!preserveFilters) {
+            _selectedSystemLevel = null;
+            _selectedMenuGroup = null;
+            _collapsedMenuGroups
+              ..clear()
+              ..addAll(rows.map((row) => row.groupKey));
+          } else {
+            if (_selectedSystemLevel != null &&
+                !rows.any((row) => _systemKey(row) == _selectedSystemLevel)) {
+              _selectedSystemLevel = null;
+            }
+            if (_selectedMenuGroup != null &&
+                !rows.any((row) => row.groupKey == _selectedMenuGroup &&
+                    (_selectedSystemLevel == null || _systemKey(row) == _selectedSystemLevel))) {
+              _selectedMenuGroup = null;
+            }
+            final groupKeys = rows.map((row) => row.groupKey).toSet();
+            _collapsedMenuGroups.retainAll(groupKeys);
+          }
         });
       }
     } catch (e) {
@@ -651,7 +665,7 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         menuCode: group ? null : row.menuCode,
         grant: grant,
       );
-      await _loadRows();
+      await _loadRows(preserveFilters: true);
       if (mounted) {
         _show(
           grant

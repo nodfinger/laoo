@@ -3215,12 +3215,26 @@ class _ContentDialogState extends State<_ContentDialog> {
                 FutureBuilder<dynamic>(
                   future: editorVideo,
                   builder: (context, snapshot) {
-                    if (!snapshot.hasData) return const SizedBox.shrink();
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Padding(padding: EdgeInsets.only(top: 12), child: Text('กำลังโหลดคลิป MP4 เดิม'));
+                    }
                     final url = _IntranetPageState.mapOf(snapshot.data)['url'];
                     if (url is! String || url.isEmpty) {
-                      return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Row(children: [
+                          const Expanded(child: Text('ไม่สามารถโหลดคลิป MP4 เดิมได้')),
+                          TextButton(onPressed: () => setState(() {
+                            final records = _IntranetPageState.rowsOf(widget.detail?['header']);
+                            final contentId = savedContentId ?? (records.isEmpty ? 0 : _IntranetPageState.idOf(records.first));
+                            editorVideo = widget.api.post('/api/company/intranet/contents/$contentId/editor-video-playback');
+                          }), child: const Text('ลองอีกครั้ง')),
+                        ]),
+                      );
                     }
-                    return Padding(
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Padding(padding: EdgeInsets.only(top: 12), child: Text('คลิป MP4 เดิม')),
+                    Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Card(
                         clipBehavior: Clip.antiAlias,
@@ -3245,7 +3259,8 @@ class _ContentDialogState extends State<_ContentDialog> {
                                 ),
                         ),
                       ),
-                    );
+                    ),
+                    ]);
                   },
                 ),
               SizedBox(height: intranetUiTokens.popupFieldSpacing),
@@ -3348,7 +3363,7 @@ class _ContentDialogState extends State<_ContentDialog> {
                     : 'รายละเอียด',
               ),
             ),
-            if (type == 'NEWS' || type == 'ACTIVITY' || type == 'VIDEO') ...[
+            if (type == 'NEWS' || type == 'ANNOUNCEMENT' || type == 'ACTIVITY' || type == 'VIDEO') ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: () async {
@@ -3360,7 +3375,7 @@ class _ContentDialogState extends State<_ContentDialog> {
                   if (!mounted || picked == null) return;
                   final bytes = picked.files.single.bytes;
                   final max = _IntranetPageState.intOf(
-                    features[type == 'NEWS'
+                    features[type == 'NEWS' || type == 'ANNOUNCEMENT'
                         ? 'newsImageMaxMb'
                         : 'activityImageMaxMb'],
                   );
@@ -3855,7 +3870,7 @@ class _ContentDialogState extends State<_ContentDialog> {
       'body': body.text.trim(),
       'sourceUrl': url.text.trim(),
       'imageData':
-          contentImage == null || (type != 'NEWS' && type != 'ACTIVITY' && type != 'VIDEO')
+          contentImage == null || (type != 'NEWS' && type != 'ANNOUNCEMENT' && type != 'ACTIVITY' && type != 'VIDEO')
           ? null
           : base64Encode(contentImage!),
       'targetMode': target,

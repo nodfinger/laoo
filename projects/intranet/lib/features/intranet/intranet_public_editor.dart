@@ -31,6 +31,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
   int referenceSlot = 1;
   final Map<int, int> availableReferences = {};
   Map<String, String> referenceBindings = {};
+  final Map<int, Map<String, dynamic>> templateSelections = {};
   int? referenceRevision;
   int? latestReferenceRevision;
   final Map<int, Future<dynamic>> _templateHtml = {};
@@ -83,9 +84,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
     final file = result.files.single;
     final bytes = file.bytes;
     if (bytes == null || bytes.length > 1024 * 1024) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('เลือกรูปโลโก้ขนาดไม่เกิน 1 MB')),
-      );
+      showIntranetMessage(context, message: 'เลือกรูปโลโก้ขนาดไม่เกิน 1 MB', error: true);
       return;
     }
     setState(() {
@@ -112,6 +111,14 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
           label: const Text('นำรูปออก'),
         ),
       ],
+      for (final field in const [('logoWidth', 'โลโก้ด้านบน กว้าง (px)'), ('logoHeight', 'โลโก้ด้านบน สูง (px)'), ('footerLogoWidth', 'โลโก้ด้านล่าง กว้าง (px)'), ('footerLogoHeight', 'โลโก้ด้านล่าง สูง (px)')])
+        SizedBox(width: 180, child: TextFormField(
+          initialValue: pageSettings[field.$1]?.toString() ?? '',
+          enabled: widget.canEdit && !saving,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: field.$2, helperText: '1–1000 · ว่าง = อัตโนมัติ'),
+          onChanged: (value) { pageSettings[field.$1] = value.trim().isEmpty ? null : int.tryParse(value) ?? 0; setState(() => dirty = true); },
+        )),
       SizedBox(
         width: 280,
         child: TextFormField(
@@ -151,6 +158,30 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
     }
   }
   Future<void> refreshTemplates() => _refreshReference();
+  Map<String, dynamic> get _currentHtmlSelection => {
+    'revisionId': referenceRevision,
+    'slot': referenceSlot,
+    'visibleSections': referenceSections.toList(),
+    'bindings': Map<String, String>.from(referenceBindings),
+  };
+
+  void _rememberHtmlSelection() {
+    if (useHtmlTemplate && referenceRevision != null) {
+      templateSelections[referenceSlot] = _currentHtmlSelection;
+    }
+  }
+
+  void _restoreHtmlSlot(int slot) {
+    final saved = templateSelections[slot];
+    referenceSlot = slot;
+    latestReferenceRevision = availableReferences[slot];
+    referenceRevision = (saved?['revisionId'] as num?)?.toInt() ?? latestReferenceRevision;
+    referenceBindings = Map<String, String>.from(map(saved?['bindings']));
+    final visible = saved?['visibleSections'];
+    referenceSections
+      ..clear()
+      ..addAll(visible is List ? visible.whereType<String>() : referenceBindings.keys);
+  }
   Future<void> _load() async {
     try {
       final value = map(await widget.api.get('/api/intranet-public/admin'));
@@ -168,6 +199,29 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
             if (item['slot'] is num && item['revisionId'] is num) availableReferences[(item['slot'] as num).toInt()] = (item['revisionId'] as num).toInt();
           }
         }
+        templateSelections.clear();
+        for (final source in [published, draft]) {
+          for (final entry in map(source['templateSelections']).entries) {
+            final slot = int.tryParse(entry.key);
+            if (slot != null && slot >= 1 && slot <= 10) templateSelections[slot] = map(entry.value);
+          }
+          final prior = map(source['templateSelection']);
+          if (source['templateMode'] == 'HTML' && prior['revisionId'] is num) {
+            final slot = (prior['slot'] as num?)?.toInt() ?? 1;
+            final existing = templateSelections[slot] ?? const {};
+            final sameRevision = existing['revisionId'] == prior['revisionId'];
+            final savedTypes = rows(source['blocks']).map((block) => block['type']).whereType<String>().toList();
+            final bindings = prior['bindings'] ?? (sameRevision ? existing['bindings'] : null);
+            templateSelections[slot] = {
+              ...prior,
+              'slot': slot,
+              'bindings': bindings,
+              'visibleSections': prior['visibleSections'] ??
+                  (sameRevision ? existing['visibleSections'] : null) ??
+                  (source['blocks'] is List ? savedTypes : map(bindings).keys.toList()),
+            };
+          }
+        }
         final selection = map(current['templateSelection']);
         useReferenceTemplate = (current['templateMode'] == 'TEMPLATE' || current['templateMode'] == 'HTML') && selection['revisionId'] is num;
         useHtmlTemplate = current['templateMode'] == 'HTML';
@@ -181,6 +235,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
             referenceSections.addAll(rows(current['blocks']).map((b) => b['type']).whereType<String>());
           }
         }
+        if (useHtmlTemplate) _restoreHtmlSlot(referenceSlot);
         final defaults = defaultPageSettings();
         final savedSettings = map(current['settings']);
         pageSettings = {...defaults, ...savedSettings};
@@ -232,6 +287,10 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
     'templateMode': useReferenceTemplate ? (useHtmlTemplate ? 'HTML' : 'TEMPLATE') : 'CUSTOM',
     if (useReferenceTemplate) 'customBlocks': blocks,
     if (useReferenceTemplate && referenceRevision != null) 'templateSelection': {'revisionId': referenceRevision, 'visibleSections': referenceSections.toList(), 'slot': referenceSlot, if (useHtmlTemplate || referenceBindings.isNotEmpty) 'bindings': referenceBindings},
+    'templateSelections': {
+      for (final entry in templateSelections.entries) '${entry.key}': entry.value,
+      if (useHtmlTemplate && referenceRevision != null) '$referenceSlot': _currentHtmlSelection,
+    },
   };
   bool _canUseHtmlTemplate() {
     if (!useReferenceTemplate || !useHtmlTemplate) return true;
@@ -239,7 +298,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
       showIntranetMessage(context, message: 'ยังไม่ได้เลือกข้อมูลที่จะแสดง กรุณากดกำหนดตำแหน่งข้อมูลและเลือกประเภทที่ต้องการ', error: true);
       return false;
     }
-    final missing = referenceSections.where((type) => !referenceBindings.containsKey(type)).map((type) => referenceSectionLabels[type] ?? type).toList();
+    final missing = referenceSections.where((type) => type != 'LOGIN' && !referenceBindings.containsKey(type)).map((type) => referenceSectionLabels[type] ?? type).toList();
     if (missing.isEmpty) return true;
     showIntranetMessage(context, message: 'กรุณากำหนดตำแหน่ง: ${missing.join(', ')}', error: true);
     return false;
@@ -431,9 +490,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               if (RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(controller.text)) {
                 Navigator.pop(context, controller.text.toUpperCase());
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('กรุณาระบุสีในรูปแบบ #RRGGBB')),
-                );
+                showIntranetMessage(context, message: 'กรุณาระบุสีในรูปแบบ #RRGGBB', error: true);
               }
             },
             child: const Text('เลือก'),
@@ -467,6 +524,13 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
       return;
     }
     if (!_canUseHtmlTemplate()) return;
+    for (final key in ['logoWidth', 'logoHeight', 'footerLogoWidth', 'footerLogoHeight']) {
+      final value = pageSettings[key];
+      if (value != null && (value is! int || value < 1 || value > 1000)) {
+        showIntranetMessage(context, message: 'ขนาดโลโก้ต้องอยู่ระหว่าง 1–1000 px', error: true);
+        return;
+      }
+    }
     final topBarHeight = pageSettings['topBarHeight'];
     if (topBarHeight is! int || topBarHeight < 56 || topBarHeight > 240) {
       showIntranetMessage(
@@ -1180,6 +1244,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
               SizedBox(width: constraints.maxWidth < 260 ? constraints.maxWidth : 260, child: DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: !useReferenceTemplate ? 'CUSTOM' : useHtmlTemplate ? 'HTML' : 'TEMPLATE',
                 decoration: const InputDecoration(labelText: 'รูปแบบหน้าแรก'),
                 items: [
@@ -1189,7 +1254,8 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                     const DropdownMenuItem(value: 'TEMPLATE', enabled: false, child: Text('ต้นแบบ Flutter (รูปแบบเดิม)')),
                 ],
                 onChanged: widget.canEdit && !saving ? (value) => setState(() {
-                  if (value == 'HTML' && !useHtmlTemplate && referenceBindings.isEmpty) referenceSections.clear();
+                  _rememberHtmlSelection();
+                  if (value == 'HTML') _restoreHtmlSlot(referenceSlot);
                   useReferenceTemplate = value != 'CUSTOM';
                   useHtmlTemplate = value == 'HTML';
                   if (useReferenceTemplate) referenceRevision ??= latestReferenceRevision;
@@ -1200,6 +1266,7 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               if (useReferenceTemplate) ...[
                 if (useHtmlTemplate) ...[
                   SizedBox(width: constraints.maxWidth < 190 ? constraints.maxWidth : 190, child: DropdownButtonFormField<int>(
+                    isExpanded: true,
                     initialValue: referenceSlot,
                     decoration: const InputDecoration(labelText: 'ต้นแบบ'),
                     items: [for (var slot = 1; slot <= 10; slot++)
@@ -1207,11 +1274,8 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                     onChanged: widget.canEdit && !saving ? (slot) {
                       if (slot == null) return;
                       setState(() {
-                        referenceSlot = slot;
-                        referenceRevision = availableReferences[slot];
-                        latestReferenceRevision = referenceRevision;
-                        referenceBindings = {};
-                        referenceSections.clear();
+                        _rememberHtmlSelection();
+                        _restoreHtmlSlot(slot);
                         dirty = true;
                       });
                     } : null,
@@ -1262,7 +1326,27 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               margin: EdgeInsets.zero,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: _brandSettings(),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _brandSettings(),
+                  const SizedBox(height: 12),
+                  const Text('เลือกข้อมูลที่แสดง'),
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    for (final entry in referenceSectionLabels.entries)
+                      FilterChip(label: Text(entry.value), selected: referenceSections.contains(entry.key),
+                        onSelected: widget.canEdit && !saving ? (value) => setState(() {
+                          if (value) { referenceSections.add(entry.key); } else { referenceSections.remove(entry.key); }
+                          dirty = true;
+                        }) : null),
+                  ]),
+                  if (referenceSections.any((key) => key != 'LOGIN' && !referenceBindings.containsKey(key)))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'ยังต้องกำหนดตำแหน่งบนต้นแบบ: ${referenceSections.where((key) => key != 'LOGIN' && !referenceBindings.containsKey(key)).map((key) => referenceSectionLabels[key] ?? key).join(', ')}',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                ]),
               ),
             ),
             const SizedBox(height: 12),
@@ -1274,10 +1358,42 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                 key: ValueKey(referenceRevision),
                 future: _templateHtml.putIfAbsent(referenceRevision!, () => widget.api.post('/api/intranet-public/templates/revisions/$referenceRevision')),
                 builder: (context, snapshot) {
-                  if (snapshot.hasError) return const Center(child: Text('???????????????????'));
+                  if (snapshot.hasError) {
+                    return Center(child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('โหลดต้นแบบไม่สำเร็จ กรุณาลองอีกครั้ง'),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () => setState(() => _templateHtml.remove(referenceRevision)),
+                          child: const Text('ลองอีกครั้ง'),
+                        ),
+                        if (latestReferenceRevision != null && latestReferenceRevision != referenceRevision)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              referenceRevision = latestReferenceRevision;
+                              referenceBindings = {};
+                              dirty = true;
+                            }),
+                            child: const Text('ใช้ต้นแบบรุ่นล่าสุด'),
+                          ),
+                      ],
+                    ));
+                  }
                   if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
                   final result = snapshot.data;
-                  if (result is! Map || result['html'] is! String) return const Center(child: Text('???????????????'));
+                  if (result is! Map || result['html'] is! String) {
+                    return Center(child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('ข้อมูลต้นแบบไม่ถูกต้อง กรุณาลองอีกครั้ง'),
+                      OutlinedButton(
+                        onPressed: () => setState(() => _templateHtml.remove(referenceRevision)),
+                        child: const Text('ลองอีกครั้ง'),
+                      ),
+                    ],
+                    ));
+                  }
                   return IntranetTemplateMapper(
                     key: ValueKey(referenceRevision),
                     html: result['html'] as String,

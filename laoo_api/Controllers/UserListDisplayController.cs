@@ -18,7 +18,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
     {
         ["10003"] = ["name", "status"],
         ["05002"] = ["name", "sequence", "shortCode"],
-        ["66001"] = ["number", "date", "department", "claimant", "purpose", "workPlace", "origin", "destination", "total"],
+        ["66001"] = ["number", "status", "date", "travelDates", "department", "division", "claimant", "submittedOnBehalf", "purpose", "workPlace", "origin", "destination", "total", "lastSavedAt", "lastSavedBy"],
         ["10008"] = ["system", "menu", "name", "description", "approvedBy", "approvedAt", "status"],
         ["43007"] = ["division", "department", "position", "code", "month", "name", "nickname"],
         ["43008"] = ["division", "department", "position", "code", "startDate", "name", "nickname"],

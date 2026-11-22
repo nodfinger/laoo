@@ -5,6 +5,14 @@ class OrganizationSupervisorRepository {
     : _api = api ?? ApiClient();
   final ApiClient _api;
 
+  Future<List<Map<String, dynamic>>> candidates(int orgUnitId) async =>
+      List<Map<String, dynamic>>.from(
+        await _api.get(
+              '/api/company/organization-supervisors/$orgUnitId/candidates',
+            )
+            as List,
+      );
+
   Future<List<Map<String, dynamic>>> list() async =>
       List<Map<String, dynamic>>.from(
         await _api.get('/api/company/organization-supervisors') as List,

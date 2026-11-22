@@ -46,15 +46,13 @@ class _IntranetTemplateSetupState extends State<IntranetTemplateSetup>
         }
       });
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('โหลดรายการต้นแบบไม่สำเร็จ')),
-      );
+      if (mounted) showIntranetMessage(context, message: 'โหลดรายการต้นแบบไม่สำเร็จ', error: true);
     }
   }
 
   Future<void> _import(int slot) async {
     final file = _files[slot];
-    if (file == null) return;
+    if (file == null || _importing.contains(slot)) return;
     setState(() {
       _importing.add(slot);
     });
@@ -62,13 +60,15 @@ class _IntranetTemplateSetupState extends State<IntranetTemplateSetup>
       await widget.api.post('/api/intranet-public/templates/$slot/import',
           body: {'fileName': file.$1, 'html': file.$2});
       if (!mounted) return;
-      setState(() { _saved[slot] = file.$1; _savedOriginal.add(slot); });
+      setState(() {
+        _saved[slot] = file.$1;
+        _savedOriginal.add(slot);
+        if (_files[slot] == file) _files.remove(slot);
+      });
       widget.onTemplatesChanged?.call();
       showIntranetMessage(context, message: 'นำเข้าต้นแบบที่ $slot สำเร็จ');
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('นำเข้าไม่สำเร็จ: $e')),
-      );
+      if (mounted) showIntranetMessage(context, message: 'นำเข้าไม่สำเร็จ: $e', error: true);
     } finally {
       if (mounted) setState(() => _importing.remove(slot));
     }
@@ -175,9 +175,7 @@ class _IntranetTemplateSetupState extends State<IntranetTemplateSetup>
     if (!mounted || result == null || result.files.isEmpty) return;
     final file = result.files.single;
     if (file.bytes == null || file.bytes!.length > 2 * 1024 * 1024) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('กรุณาเลือกไฟล์ HTML ขนาดไม่เกิน 2 MB')),
-      );
+      showIntranetMessage(context, message: 'กรุณาเลือกไฟล์ HTML ขนาดไม่เกิน 2 MB', error: true);
       return;
     }
     try {
@@ -187,9 +185,7 @@ class _IntranetTemplateSetupState extends State<IntranetTemplateSetup>
       });
     } on FormatException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('กรุณาใช้ไฟล์ HTML ที่บันทึกแบบ UTF-8')),
-      );
+      showIntranetMessage(context, message: 'กรุณาใช้ไฟล์ HTML ที่บันทึกแบบ UTF-8', error: true);
     }
   }
 
@@ -227,6 +223,19 @@ class _IntranetTemplateSetupState extends State<IntranetTemplateSetup>
                     onPressed: widget.canEdit && _files[slot] != null && !_importing.contains(slot) && !_previewing.contains(slot) ? () => _import(slot) : null,
                     child: Text(_importing.contains(slot) ? 'กำลังนำเข้า...' : 'ยืนยันนำเข้า'),
                   ),
+                  if (_importing.contains(slot) && _files.containsKey(slot))
+                    const SizedBox(
+                      width: 160,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('กำลังนำเข้าต้นแบบ'),
+                          SizedBox(height: 6),
+                          LinearProgressIndicator(),
+                        ],
+                      ),
+                    ),
                   OutlinedButton(
                     onPressed: _saved.containsKey(slot) && !_importing.contains(slot) && !_previewing.contains(slot) ? () => _preview(slot) : null,
                     child: Text(_previewing.contains(slot) ? 'กำลังโหลด...' : 'ดูตัวอย่าง'),

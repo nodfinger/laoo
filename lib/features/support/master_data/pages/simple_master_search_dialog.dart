@@ -76,7 +76,8 @@ class _SimpleMasterSearchDialogState extends State<SimpleMasterSearchDialog> {
                         itemCount: rows.length,
                         separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, index) => ListTile(
-                          title: Text(rows[index]['name']?.toString() ?? ''),
+                          title: Text(rows[index]['name']?.toString() ?? '',
+                              style: const TextStyle(fontSize: LaooTypography.inputText)),
                           onTap: () => Navigator.of(
                             context,
                           ).pop(rows[index]['code']?.toString()),

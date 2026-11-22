@@ -19,6 +19,11 @@ public sealed partial class IntranetController
 FROM dbo.TDINContent c
 JOIN dbo.TDSTCompanySetupSystemIntranet cfg ON cfg.CompanyID=c.CompanyID
 LEFT JOIN dbo.TDINContentReceipt r ON r.CompanyID=c.CompanyID AND r.ContentID=c.ContentID AND r.UserID=@user
+LEFT JOIN dbo.TDADUser creator ON creator.CompanyID=c.CompanyID AND creator.UserID=c.CreateBy
+OUTER APPLY (SELECT TOP(1) emp.FullName FROM dbo.TDADUserEmployee ue
+ JOIN dbo.TDADEmployee emp ON emp.CompanyID=ue.CompanyID AND emp.EmployeeID=ue.EmployeeID
+ WHERE ue.CompanyID=c.CompanyID AND ue.UserID=c.CreateBy
+ ORDER BY ue.IsActive DESC,emp.IsActive DESC,emp.EmployeeID) creatorEmployee
 WHERE c.CompanyID=@co AND c.IsActive=1 AND c.IsDisplayed=1 AND c.StatusCode=N'PUBLISHED'
  AND c.PublishAt<=SYSUTCDATETIME() AND(c.ExpireAt IS NULL OR c.ExpireAt>SYSUTCDATETIME())
  AND (c.TargetMode=N'ALL'
@@ -29,6 +34,8 @@ WHERE c.CompanyID=@co AND c.IsActive=1 AND c.IsDisplayed=1 AND c.StatusCode=N'PU
 SELECT * FROM (
 SELECT c.ContentID id,c.ContentCode code,c.ContentTypeCode type,c.Title title,c.SummaryText summary,c.BodyText body,c.SourceUrl sourceUrl,c.ImageData imageData,
  c.IsPinned pinned,c.RequiresAcknowledgement requiresAck,c.PublishAt,c.ExpireAt,r.FirstReadAt,r.AcknowledgedAt,
+ COALESCE(NULLIF(creatorEmployee.FullName,N''),creator.Username) createdByName,
+ TODATETIMEOFFSET(c.CreateDate,'+00:00') createdAt,
  ROW_NUMBER() OVER (PARTITION BY c.ContentTypeCode ORDER BY c.PublishAt DESC,c.ContentID DESC) AS __rank,
  COALESCE(TRY_CONVERT(int,JSON_VALUE(CASE WHEN ISJSON(cfg.ContentTypeSettingsJson)=1 THEN cfg.ContentTypeSettingsJson ELSE NCHAR(123)+NCHAR(125) END, CONCAT(N'$.',c.ContentTypeCode,N'.limit'))),CASE WHEN c.ContentTypeCode=N'VIDEO' THEN 3 ELSE 10 END) AS __limit
 {eligible}

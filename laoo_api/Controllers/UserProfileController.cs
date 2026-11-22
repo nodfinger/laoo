@@ -11,6 +11,36 @@ namespace LaooApi.Controllers;
 [Route("api/user-profile")]
 public sealed class UserProfileController(IConfiguration configuration, PasswordService passwordService) : ControllerBase
 {
+    [HttpGet("avatar-catalog")]
+    public async Task<IActionResult> AvatarCatalog(CancellationToken token)
+    {
+        if (ResolveOwner() is null) return Forbid();
+        await using var connection = new SqlConnection(configuration.GetConnectionString("LaooDatabase"));
+        await connection.OpenAsync(token);
+        var assembly = typeof(UserProfileController).Assembly;
+        foreach (var category in new[] { "people", "animals", "landscapes" })
+        {
+            var resource = assembly.GetManifestResourceNames().SingleOrDefault(name => name.EndsWith($"profile-{category}.png", StringComparison.Ordinal));
+            if (resource is null) return StatusCode(500, new { message = "ไม่พบไฟล์รูปโปรไฟล์ของระบบ" });
+            await using var stream = assembly.GetManifestResourceStream(resource)!;
+            using var image = new MemoryStream();
+            await stream.CopyToAsync(image, token);
+            await using var insert = new SqlCommand("""
+MERGE dbo.TDADProfileAvatarSheet WITH (HOLDLOCK) AS target
+USING (SELECT @category AS CategoryCode) AS source ON target.CategoryCode=source.CategoryCode
+WHEN MATCHED AND target.ImageData<>@image THEN UPDATE SET ImageData=@image
+WHEN NOT MATCHED THEN INSERT(CategoryCode, ImageData) VALUES (@category, @image);
+""", connection);
+            insert.Parameters.Add("@category", SqlDbType.VarChar, 20).Value = category;
+            insert.Parameters.Add("@image", SqlDbType.VarBinary, -1).Value = image.ToArray();
+            await insert.ExecuteNonQueryAsync(token);
+        }
+        await using var query = new SqlCommand("SELECT CategoryCode,ImageData FROM dbo.TDADProfileAvatarSheet ORDER BY CategoryCode", connection);
+        await using var reader = await query.ExecuteReaderAsync(token);
+        var result = new Dictionary<string, string>();
+        while (await reader.ReadAsync(token)) result[reader.GetString(0)] = Convert.ToBase64String((byte[])reader[1]);
+        return Ok(result);
+    }
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken token)
     {

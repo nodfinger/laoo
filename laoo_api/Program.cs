@@ -37,6 +37,8 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<NotificationSignal>();
+builder.Services.AddHostedService<NotificationOutboxWorker>();
 builder.Services.AddHostedService<LaooApi.Services.Assistant.ChatReviewRetentionWorker>();
 
 builder.Configuration

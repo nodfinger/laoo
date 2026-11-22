@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart' show FilePickerResult;
 import 'package:flutter/material.dart';
@@ -178,6 +179,7 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
   bool _removeAvatar = false;
   bool _loading = true;
   bool _saving = false;
+  bool _loadingAvatars = false;
   String? _error;
   late String _originalThemeCode;
   late String _originalMenuStyleCode;
@@ -274,6 +276,81 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
         _ => 'image/jpeg',
       };
     });
+  }
+
+  Future<void> _chooseSystemAvatar() async {
+    if (_loadingAvatars) return;
+    setState(() => _loadingAvatars = true);
+    try {
+      final sheets = await _repo.avatarCatalog();
+      final options = <String, List<Uint8List>>{};
+      for (final category in ['people', 'animals', 'landscapes']) {
+        final encoded = sheets[category];
+        if (encoded is! String) throw StateError('Missing avatar category');
+        final codec = await ui.instantiateImageCodec(base64Decode(encoded));
+        final frame = await codec.getNextFrame();
+        final source = frame.image;
+        final images = <Uint8List>[];
+        for (var index = 0; index < 20; index++) {
+          final width = source.width / 5;
+          final height = source.height / 4;
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          final sourceRect = Rect.fromLTWH((index % 5) * width, (index ~/ 5) * height, width, height);
+          canvas.drawImageRect(source, sourceRect, const Rect.fromLTWH(0, 0, 160, 160), Paint());
+          final image = await recorder.endRecording().toImage(160, 160);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          image.dispose();
+          if (data == null) throw StateError('Unable to read avatar');
+          images.add(data.buffer.asUint8List());
+        }
+        source.dispose();
+        codec.dispose();
+        options[category] = images;
+      }
+      if (!mounted) return;
+      final selected = await showDialog<Uint8List>(
+        context: context,
+        builder: (dialog) => DefaultTabController(
+          length: 3,
+          child: AlertDialog(
+            title: const Text('เลือกรูปจากระบบ'),
+            content: SizedBox(
+              width: 600,
+              height: 450,
+              child: Column(children: [
+                const TabBar(tabs: [Tab(text: 'คน'), Tab(text: 'สัตว์'), Tab(text: 'วิว')]),
+                Expanded(child: TabBarView(children: [
+                  for (final category in ['people', 'animals', 'landscapes'])
+                    GridView.builder(
+                      padding: const EdgeInsets.all(12),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 110, crossAxisSpacing: 8, mainAxisSpacing: 8),
+                      itemCount: 20,
+                      itemBuilder: (context, index) => InkWell(
+                        onTap: () => Navigator.pop(dialog, options[category]![index]),
+                        child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(options[category]![index], fit: BoxFit.cover)),
+                      ),
+                    ),
+                ])),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('ปิด'))],
+          ),
+        ),
+      );
+      if (!mounted || selected == null) return;
+      setState(() {
+        _error = null;
+        _avatarBase64 = base64Encode(selected);
+        _avatarName = 'system-avatar.png';
+        _avatarType = 'image/png';
+        _removeAvatar = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'โหลดรูปโปรไฟล์ของระบบไม่สำเร็จ กรุณาลองอีกครั้ง');
+    } finally {
+      if (mounted) setState(() => _loadingAvatars = false);
+    }
   }
 
   void _deleteImage() => setState(() {
@@ -654,6 +731,11 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
                                         size: 18,
                                       ),
                                       label: const Text('เลือกรูป'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _loadingAvatars ? null : _chooseSystemAvatar,
+                                      icon: const Icon(Icons.account_circle_outlined, size: 18),
+                                      label: Text(_loadingAvatars ? 'กำลังโหลดรูป...' : 'เลือกรูปจากระบบ'),
                                     ),
                                     if (preview != null)
                                       OutlinedButton.icon(

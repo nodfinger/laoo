@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using LaooApi.Security;
 
 namespace LaooApi.Controllers;
 
@@ -16,6 +17,7 @@ public sealed class OrganizationSupervisorController(IConfiguration configuratio
     {
         if (!TryCompany(out var companyId)) return Forbid();
         await using var connection = await Open(token);
+        if (!await CompanyProjectPermission.IsAllowedAsync(connection, User, "10007", "VIEW", token)) return Forbid();
         const string sql = """
 SELECT U.OrgUnitID,U.UnitType,U.UnitCode,U.NameTH,U.ParentOrgUnitID,
        S.SupervisorID,S.SupervisorType,S.EmployeeID,E.EmployeeCode,E.FullName,E.NickName
@@ -49,12 +51,37 @@ ORDER BY CASE WHEN U.UnitType=N'DIV' THEN 0 ELSE 1 END,U.UnitCode;
         return Ok(rows);
     }
 
+    [HttpGet("{orgUnitId:long}/candidates")]
+    public async Task<IActionResult> Candidates(long orgUnitId, CancellationToken token)
+    {
+        if (!TryCompany(out var companyId)) return Forbid();
+        await using var connection = await Open(token);
+        if (!await CompanyProjectPermission.IsAllowedAsync(connection, User, "10007", "VIEW", token)) return Forbid();
+        await using var command = new SqlCommand("""
+SELECT E.EmployeeID,E.EmployeeCode,E.FullName,COALESCE(E.NickName,N''),COALESCE(NULLIF(L.ShortCode,N''),L.Name,P.PositionLevelCode)
+FROM dbo.TDADEmployee E
+JOIN dbo.TDADOrganizationUnit U ON U.CompanyID=E.CompanyID AND U.OrgUnitID=@unit AND U.OwnerType='C' AND U.IsActive=1
+LEFT JOIN dbo.TDSTTravelPositionLevel P ON P.CompanyID=E.CompanyID AND P.PositionCode=E.PositionCode
+LEFT JOIN dbo.TDSTMaster L ON L.OwnerType='C' AND L.OwnerCompanyID=E.CompanyID AND ISNULL(L.OwnerPartnerID,0)=0 AND L.MasterGroupCode='016' AND L.MasterCode=P.PositionLevelCode
+WHERE E.CompanyID=@company AND E.IsActive=1
+AND ((U.UnitType='DIV' AND E.DivisionOrgUnitID=U.OrgUnitID) OR (U.UnitType='DEP' AND E.DepartmentOrgUnitID=U.OrgUnitID))
+ORDER BY E.FullName,E.EmployeeID
+""", connection);
+        command.Parameters.AddWithValue("@company",companyId);
+        command.Parameters.AddWithValue("@unit",orgUnitId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var items = new List<object>();
+        while (await reader.ReadAsync(token)) items.Add(new { id=reader.GetInt64(0),code=reader.GetString(1),name=reader.GetString(2),nickname=reader.GetString(3),level=reader.IsDBNull(4)?null:reader.GetString(4) });
+        return Ok(items);
+    }
+
     [HttpPut("{orgUnitId:long}")]
     public async Task<IActionResult> Save(long orgUnitId, SupervisorRequest request, CancellationToken token)
     {
         if (!TryCompany(out var companyId)) return Forbid();
         if (request.EmployeeId <= 0) return BadRequest(new { message = "กรุณาเลือกผู้บังคับบัญชา" });
         await using var connection = await Open(token);
+        if (!await CompanyProjectPermission.IsAllowedAsync(connection, User, "10007", "EDIT", token)) return Forbid();
         const string sql = """
 DECLARE @unitType nvarchar(20), @expected nvarchar(30);
 SELECT @unitType=UnitType FROM dbo.TDADOrganizationUnit WHERE OrgUnitID=@unit AND CompanyID=@company AND OwnerType='C' AND IsActive=1;

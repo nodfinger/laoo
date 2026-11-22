@@ -239,8 +239,24 @@ class _OrganizationSupervisorPageState
         color: LaooColors.white,
         borderRadius: BorderRadius.circular(LaooRadius.xs),
       ),
-      padding: const EdgeInsets.all(LaooLayout.cardPadding),
-      child: Column(
+      child: ExpansionTile(
+        key: PageStorageKey('supervisor-$divisionId'),
+        initiallyExpanded: false,
+        title: Row(
+          children: [
+            Expanded(
+              child: Text('${division['unitCode']} | ${division['nameTh']}'),
+            ),
+            TextButton.icon(
+              onPressed: _saving.contains(divisionId)
+                  ? null
+                  : () => _chooseSupervisor(division, preset),
+              icon: const Icon(Icons.person_search),
+              label: const Text('กำหนดผู้บังคับบัญชา'),
+            ),
+          ],
+        ),
+        childrenPadding: const EdgeInsets.all(LaooLayout.cardPadding),
         children: [
           _row(division, preset),
           ...children.expand(
@@ -252,6 +268,105 @@ class _OrganizationSupervisorPageState
         ],
       ),
     );
+  }
+
+  Future<void> _chooseSupervisor(
+    Map<String, dynamic> row,
+    WorkspaceThemePreset preset,
+  ) async {
+    try {
+      final candidates = await _repository.candidates(
+        (row['orgUnitId'] as num).toInt(),
+      );
+      if (!mounted) return;
+      final levels =
+          candidates
+              .map((e) => e['level']?.toString() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+      String? level;
+      final selected = await showDialog<int>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            final filtered = candidates
+                .where((e) => level == null || e['level'] == level)
+                .toList();
+            return AlertDialog(
+              title: const Text('กำหนดผู้บังคับบัญชา'),
+              content: SizedBox(
+                width: 520,
+                height: 450,
+                child: Column(
+                  children: [
+                    const Divider(thickness: .6),
+                    DropdownButtonFormField<String>(
+                      initialValue: level,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'ระดับตำแหน่งงาน',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: null,
+                          child: Text('ทุกระดับ'),
+                        ),
+                        ...levels.map(
+                          (e) => DropdownMenuItem(value: e, child: Text(e)),
+                        ),
+                      ],
+                      onChanged: (v) => update(() => level = v),
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: 1, thickness: .6),
+                        itemBuilder: (context, index) {
+                          final e = filtered[index];
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              '${e['name']}',
+                              style: const TextStyle(
+                                fontSize: LaooTypography.inputText,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${e['code']} · ${e['level'] ?? '-'}',
+                            ),
+                            onTap: () => Navigator.pop(
+                              context,
+                              (e['id'] as num).toInt(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(thickness: .6),
+                  ],
+                ),
+              ),
+              actions: [
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('ยกเลิก'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (selected != null && mounted) await _save(row, selected, preset);
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _message = _error(error, 'โหลดรายชื่อผู้บังคับบัญชาไม่สำเร็จ');
+          _messageIsError = true;
+        });
+    }
   }
 
   List<Widget> _groupBlocks(WorkspaceThemePreset preset) {

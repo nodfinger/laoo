@@ -772,6 +772,20 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/menu-data-access',
       scope: AppMenuScope.company,
     ),
+    '10013': AppMenuRouteSpec(
+      menuCode: '10013',
+      databaseRouteName: 'companyExternalServices',
+      goRouteName: 'companyExternalServices',
+      path: '/company/external-services',
+      scope: AppMenuScope.company,
+    ),
+    '10012': AppMenuRouteSpec(
+      menuCode: '10012',
+      databaseRouteName: 'companyNotificationSettings',
+      goRouteName: 'companyNotificationSettings',
+      path: '/company/notification-settings',
+      scope: AppMenuScope.company,
+    ),
     '10011': AppMenuRouteSpec(
       menuCode: '10011',
       databaseRouteName: 'companyApprovalPattern',

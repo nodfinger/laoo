@@ -10,6 +10,11 @@ import '../../app/router/app_router.dart';
 import '../../app/theme/workspace_theme_presets.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/app_auth_controller.dart';
+import '../../core/company_setup/company_date_formatter.dart';
+import '../../core/company_setup/company_setup_controller.dart';
+import '../../core/notifications/notification_revision.dart';
+import '../../core/widgets/timed_snack_bar.dart';
+import '../home/presentation/pages/travel_approval_detail_dialog.dart';
 import '../profile/pages/user_profile_dialog.dart';
 import 'ai_chat_settings_card.dart';
 import 'assistant_greeting.dart';
@@ -97,6 +102,10 @@ class _AssistantOverlay extends StatefulWidget {
 
 class _AssistantOverlayState extends State<_AssistantOverlay> {
   final _api = ApiClient();
+  StreamSubscription<String>? _notificationSubscription;
+  Timer? _notificationReconnect;
+  int _notificationRetry = 0;
+  List<Map<String, dynamic>> _notificationItems = [];
   final _text = TextEditingController();
   final _messages = <String>[];
   final _menuGuideResults = <int, List<Map<String, dynamic>>>{};
@@ -764,12 +773,121 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
   @override
   void initState() {
     super.initState();
+    _connectNotifications();
     aiChatSettingsRevision.addListener(_loadSettings);
     _loadSettings();
     _settingsTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => _loadSettings(),
     );
+  }
+
+  void _connectNotifications() {
+    if (!mounted) return;
+    _notificationSubscription = _api.notificationStream().listen((event) {
+      try {
+        final payload = jsonDecode(event);
+        if (payload is! Map || payload['items'] is! List || !mounted) return;
+        setState(() {
+          _notificationItems = (payload['items'] as List).whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item)).toList();
+          _notificationRetry = 0;
+        });
+        notificationRevision.value++;
+      } catch (_) { /* Ignore malformed events and retain the last valid state. */ }
+    }, onError: (_) => _reconnectNotifications(), onDone: _reconnectNotifications,
+       cancelOnError: true);
+  }
+
+  void _reconnectNotifications() {
+    if (!mounted || _notificationReconnect?.isActive == true) return;
+    final delay = _notificationRetry == 0 ? 1 : min(30, 1 << min(_notificationRetry, 5));
+    _notificationRetry++;
+    _notificationReconnect = Timer(Duration(seconds: delay), _connectNotifications);
+  }
+
+  Future<void> _showNotifications() async {
+    final items = List<Map<String, dynamic>>.from(_notificationItems);
+    final approvalDetails = items.any((item) => item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
+        ? _api.get('/api/company/travel-claims/approval-inbox')
+        : Future.value(<dynamic>[]);
+    await showAssistantDialog<void>(context: context, builder: (dialog) => AlertDialog(
+      title: const Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text('แจ้งเตือนของฉัน'), SizedBox(height: 16), Divider(height: 1, thickness: .6),
+      ]),
+      content: SizedBox(width: 500, height: items.isEmpty ? null : 350, child: items.isEmpty
+          ? const Text('ไม่มีแจ้งเตือนที่ยังไม่ได้อ่าน')
+          : ListView.separated(shrinkWrap: true, itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(thickness: .6),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return ListTile(title: Text('${item['title'] ?? ''}'),
+                  subtitle: item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED'
+                    ? FutureBuilder<dynamic>(future: approvalDetails, builder: (context, snapshot) {
+                        final candidates = snapshot.data is List ? (snapshot.data as List).whereType<Map>().where((row) => row['id'] == item['sourceId']) : <Map>[];
+                        if (candidates.isEmpty) return Text('${item['message'] ?? ''}');
+                        final claim = candidates.first;
+                        final rawDate = DateTime.tryParse('${claim['submittedAt'] ?? ''}');
+                        final localDate = rawDate?.isUtc == true ? rawDate!.toLocal() : rawDate;
+                        final date = localDate == null ? '–' : '${CompanyDateFormatter.formatDateByYearFormat(localDate, companySetupController.current?.yearFormat ?? 'AD')} ${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
+                        final amount = ((claim['total'] as num?) ?? 0).toStringAsFixed(2).replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+                        final primary = workspaceThemeController.value.primary;
+                        return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Text('${item['message'] ?? ''}'),
+                          Text('${claim['department'] ?? '–'} / ${claim['ownerName'] ?? '–'}'),
+                          Text('วันที่–เวลาขออนุมัติ: $date'),
+                          const SizedBox(height: 4),
+                          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: primary.withValues(alpha: .12), borderRadius: BorderRadius.circular(4)),
+                            child: Text('รวมเงิน $amount บาท', style: TextStyle(color: primary, fontWeight: FontWeight.w600))),
+                        ]);
+                      })
+                    : Text('${item['message'] ?? ''}'),
+                  trailing: Wrap(spacing: 4, children: [
+                    if (item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
+                      TextButton(onPressed: () {
+                        Navigator.pop(dialog);
+                        _openApprovalNotification(item);
+                      }, child: const Text('ดูเอกสาร')),
+                    if (item['sourceType'] == 'TRAVEL_APPROVAL_RETURNED' && item['sourceId'] is num && item['notificationId'] is num)
+                      TextButton(onPressed: () {
+                        Navigator.pop(dialog);
+                        appRouter.go('/company/my-system/travel?claimId=${item['sourceId']}&notificationId=${item['notificationId']}');
+                      }, child: const Text('ดำเนินการ')),
+                    if (item['sourceType'] != 'TRAVEL_APPROVAL_REQUESTED') TextButton(onPressed: () async {
+                    try {
+                      await _api.post('/api/notifications/${item['notificationId']}/read');
+                      if (mounted) setState(() => _notificationItems.removeWhere((x) => x['notificationId'] == item['notificationId']));
+                      if (dialog.mounted) Navigator.pop(dialog);
+                    } catch (_) {
+                      if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(const SnackBar(content: Text('บันทึกการอ่านไม่สำเร็จ')));
+                    }
+                  }, child: const Text('รับทราบ'))]));
+              })),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('ปิด'))],
+    ));
+  }
+
+  Future<void> _openApprovalNotification(Map<String, dynamic> notification) async {
+    try {
+      final response = await _api.get('/api/company/travel-claims/approval-inbox');
+      if (!mounted) return;
+      final sourceId = notification['sourceId'];
+      final matches = (response as List).whereType<Map>().where((item) => item['id'] == sourceId);
+      if (matches.isEmpty) {
+        showTimedSnackBar(context, message: 'ไม่พบเอกสารที่รอคุณอนุมัติ กรุณาโหลดแจ้งเตือนใหม่', error: true);
+        return;
+      }
+      final result = await showAssistantDialog<String>(
+        context: context,
+        builder: (_) => TravelApprovalDetailDialog(api: _api, summary: Map<String, dynamic>.from(matches.first)),
+      );
+      if (result != null && mounted) {
+        notificationRevision.value++;
+        showTimedSnackBar(context, message: travelApprovalResultMessage(result));
+      }
+    } catch (_) {
+      if (mounted) showTimedSnackBar(context, message: 'เปิดเอกสารไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -851,6 +969,8 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
 
   @override
   void dispose() {
+    _notificationReconnect?.cancel();
+    _notificationSubscription?.cancel();
     _settingsTimer?.cancel();
     aiChatSettingsRevision.removeListener(_loadSettings);
     _api.dispose();
@@ -2015,6 +2135,13 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                         ),
                       ),
                       const Divider(height: 1),
+                      TextButton.icon(
+                        onPressed: _showNotifications,
+                        icon: Badge(isLabelVisible: _notificationItems.isNotEmpty,
+                          label: Text(_notificationItems.length >= 100 ? '99+' : '${_notificationItems.length}'),
+                          child: const Icon(Icons.notifications_outlined)),
+                        label: const Text('แจ้งเตือนของฉัน'),
+                      ),
                       if (_favoriteCommands.isNotEmpty ||
                           _recentCommands.isNotEmpty)
                         Padding(
@@ -2684,7 +2811,9 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                   setState(() => _open = !_open);
                   if (_open) _loadCommands();
                 },
-                child: _open
+                child: Badge(isLabelVisible: !_open && _notificationItems.isNotEmpty,
+                    label: Text(_notificationItems.length >= 100 ? '99+' : '${_notificationItems.length}'),
+                    child: _open
                     ? const Icon(Icons.close)
                     : _aiImage == null
                     ? const Icon(Icons.smart_toy_outlined)
@@ -2695,7 +2824,7 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                           height: 40,
                           fit: BoxFit.cover,
                         ),
-                      ),
+                      )),
               ),
             ],
           ),

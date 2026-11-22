@@ -68,6 +68,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
   }
 
   Future<void> edit([Map<String, dynamic>? row]) async {
+    final primaryColor = businessCardOcrUi(context).primaryColor;
     final random = Random.secure();
     final code =
         row?['code'] as String? ??
@@ -84,7 +85,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
             children: [
               Icon(
                 Icons.edit_outlined,
-                color: Theme.of(dc).colorScheme.primary,
+                color: primaryColor,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -113,10 +114,12 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
           ),
           actions: [
             OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: primaryColor),
               onPressed: busy ? null : () => Navigator.pop(dc),
               child: const Text('ยกเลิก'),
             ),
             FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: primaryColor, foregroundColor: Colors.white),
               onPressed: busy
                   ? null
                   : () async {
@@ -180,6 +183,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
                 '/api/company/approval-catalog/${Uri.encodeComponent(code)}/configuration',
               )
               as Map;
+      final immediateData = await api.get('/api/company/approval-catalog/${Uri.encodeComponent(code)}/immediate') as Map;
       if (!mounted) return;
       final saved = await showDialog<bool>(
         context: context,
@@ -189,6 +193,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
           code: code,
           name: row['name'] as String,
           data: data,
+          immediateData: immediateData,
         ),
       );
       if (mounted && saved == true) {
@@ -621,10 +626,12 @@ class _ConfigurationDialog extends StatefulWidget {
     required this.code,
     required this.name,
     required this.data,
+    required this.immediateData,
   });
   final ApiClient api;
   final String code, name;
   final Map data;
+  final Map immediateData;
   @override
   State<_ConfigurationDialog> createState() => _ConfigurationDialogState();
 }
@@ -636,10 +643,16 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
   final positions = <String, String>{};
   final steps = <Map<String, dynamic>>[];
   bool busy = false;
+  late bool immediateEnabled;
+  late List<Map<String, dynamic>> immediateEmployees;
+  String? immediateDepartment;
+  String immediateSearch = '';
   @override
   void initState() {
     super.initState();
     type = '${widget.data['type'] ?? 'MANUAL'}';
+    immediateEnabled = widget.immediateData['enabled'] == true;
+    immediateEmployees = (widget.immediateData['employees'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     levelOrderMethod = '${widget.data['levelOrderMethod'] ?? 'SEQUENCE'}';
     levels = TextEditingController(text: '${widget.data['levelsUp'] ?? 1}');
     for (final p in (widget.data['positions'] as List).whereType<Map>()) {
@@ -668,6 +681,10 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
   }
 
   Future<void> save() async {
+    if (immediateEnabled && !immediateEmployees.any((e) => e['selected'] == true)) {
+      showTimedSnackBar(context, message: 'กรุณาเลือกพนักงานสำหรับอนุมัติทันที', error: true);
+      return;
+    }
     final n = int.tryParse(levels.text.trim());
     final codes = steps
         .expand((s) => (s['positions'] as List).cast<Map<String, dynamic>>())
@@ -693,6 +710,8 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
         '/api/company/approval-catalog/${Uri.encodeComponent(widget.code)}/configuration',
         body: {
           'type': type,
+          'immediateEnabled': immediateEnabled,
+          'immediateEmployeeIds': immediateEmployees.where((e) => e['selected'] == true).map((e) => e['id']).toList(),
           'levelsUp': type == 'LEVEL' ? n : null,
           'levelOrderMethod': type == 'LEVEL' ? levelOrderMethod : null,
           'steps': type == 'POSITION'
@@ -850,6 +869,37 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
                     onChanged: busy ? null : (v) => setState(() => type = v!),
                   ),
                   const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('บันทึกและอนุมัติทันที'),
+                    value: immediateEnabled,
+                    onChanged: busy ? null : (v) => setState(() => immediateEnabled = v == true),
+                  ),
+                  if (immediateEnabled) ...[
+                    const Text('พนักงานที่เลือกจะบันทึกและอนุมัติทันที ส่วนคนอื่นใช้รูปแบบปกติ'),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: immediateDepartment,
+                      decoration: ocrInput(context, 'แผนก'),
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String>(value: null, child: Text('ทุกแผนก')),
+                        ...(immediateEmployees.map((e) => '${e['department']}').where((e) => e.isNotEmpty).toSet().toList()..sort()).map((d) => DropdownMenuItem(value: d, child: Text(d))),
+                      ],
+                      onChanged: busy ? null : (v) => setState(() => immediateDepartment = v),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(decoration: ocrInput(context, 'ค้นหาพนักงานหรือแผนก', icon: Icons.search), onChanged: (v) => setState(() => immediateSearch = v.trim().toLowerCase())),
+                    const SizedBox(height: 8),
+                    SizedBox(height: 220, child: ListView.separated(
+                      itemCount: immediateEmployees.where((e) => (immediateDepartment == null || e['department'] == immediateDepartment) && '${e['name']} ${e['department']}'.toLowerCase().contains(immediateSearch)).length,
+                      separatorBuilder: (_, _) => const Divider(height: 1, thickness: .6),
+                      itemBuilder: (context, i) {
+                        final e = immediateEmployees.where((e) => (immediateDepartment == null || e['department'] == immediateDepartment) && '${e['name']} ${e['department']}'.toLowerCase().contains(immediateSearch)).elementAt(i);
+                        return CheckboxListTile(dense: true, title: Text('${e['name']}', style: TextStyle(fontSize: LaooTypography.inputText)), subtitle: Text('${e['department']}'), value: e['selected'] == true, onChanged: busy ? null : (v) => setState(() => e['selected'] = v == true));
+                      },
+                    )),
+                  ],
                   Text(switch (type) {
                     'MANUAL' => 'ผู้บันทึกจะต้องเลือกการส่งอนุมัติทุกครั้ง',
                     'LEVEL' =>

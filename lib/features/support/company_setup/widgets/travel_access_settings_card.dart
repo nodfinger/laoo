@@ -56,6 +56,12 @@ class TravelAccessSettingsCardState extends State<TravelAccessSettingsCard> {
     if (!_canEdit || _loading || _error != null) {
       throw StateError('ไม่สามารถบันทึกเงื่อนไขการเข้าถึงได้');
     }
+    for (final prefix in ['view', 'edit', 'delete']) {
+      final scope = _values['${prefix}Scope'];
+      if (!['SELF', 'DEPARTMENT', 'DIVISION'].contains(scope)) {
+        throw StateError('กรุณาเลือกขอบเขตการเข้าถึงทั้งสามรายการ');
+      }
+    }
     setState(() => _saving = true);
     try {
       await _api.put(
@@ -71,32 +77,6 @@ class TravelAccessSettingsCardState extends State<TravelAccessSettingsCard> {
   Widget _part(String title, String prefix) {
     final scope = _values['${prefix}Scope'] as String? ?? 'SELF';
     final enabled = _canEdit && !_saving;
-    Widget check(String label, String field, bool allowed, {bool all = false}) {
-      final value = allowed && (all || _values['$prefix$field'] == true);
-      return InkWell(
-        onTap: enabled && allowed && !all
-            ? () => setState(() {
-                _values['$prefix$field'] = !value;
-                _dirty = true;
-              })
-            : null,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Checkbox(
-              value: value,
-              onChanged: enabled && allowed && !all
-                  ? (v) => setState(() {
-                      _values['$prefix$field'] = v == true;
-                      _dirty = true;
-                    })
-                  : null,
-            ),
-            Text(label),
-          ],
-        ),
-      );
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -105,14 +85,14 @@ class TravelAccessSettingsCardState extends State<TravelAccessSettingsCard> {
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           key: ValueKey('$prefix-$scope'),
-          initialValue: scope,
+          initialValue: ['SELF', 'DEPARTMENT', 'DIVISION'].contains(scope) ? scope : null,
+          hint: const Text('กรุณาเลือกขอบเขต'),
           isExpanded: true,
           decoration: ocrInput(context, 'ขอบเขตข้อมูล'),
           items: const [
             DropdownMenuItem(value: 'SELF', child: Text('เฉพาะของตัวเอง')),
             DropdownMenuItem(value: 'DEPARTMENT', child: Text('ภายในแผนก')),
             DropdownMenuItem(value: 'DIVISION', child: Text('ภายในฝ่าย')),
-            DropdownMenuItem(value: 'ALL', child: Text('ทั้งหมด')),
           ],
           onChanged: !enabled
               ? null
@@ -120,50 +100,39 @@ class TravelAccessSettingsCardState extends State<TravelAccessSettingsCard> {
                   _values['${prefix}Scope'] = v;
                   if (v == 'SELF') {
                     _values['${prefix}Staff'] = false;
+                    _values['${prefix}ExcludeSupervisorOwned'] = false;
                     _values['${prefix}Head'] = false;
                     _values['${prefix}Manager'] = false;
-                  } else if (v == 'DEPARTMENT') {
-                    _values['${prefix}Manager'] = false;
+                  } else if (v == 'DIVISION') {
+                    _values['${prefix}Head'] = false;
                   }
                   _dirty = true;
                 }),
         ),
         Wrap(
-          spacing: 8,
           children: [
-            check(
-              prefix == 'edit'
-                  ? 'เจ้าหน้าที่ภายในสังกัดทุกคนแก้ไขได้'
-                  : prefix == 'delete'
-                  ? 'เจ้าหน้าที่ภายในสังกัดทุกคนลบได้'
-                  : 'เจ้าหน้าที่ภายในสังกัดทุกคนเข้าถึงได้',
-              'Staff',
-              scope != 'SELF',
-              all: scope != 'SELF',
-            ),
-            check(
-              prefix == 'edit'
-                  ? 'หัวหน้าแก้ไขได้'
-                  : prefix == 'delete'
-                  ? 'หัวหน้าลบได้'
-                  : 'หัวหน้าเข้าถึงได้',
-              'Head',
-              scope != 'SELF',
-              all: scope == 'ALL',
-            ),
-            check(
-              prefix == 'edit'
-                  ? 'ผู้จัดการแก้ไขได้'
-                  : prefix == 'delete'
-                  ? 'ผู้จัดการลบได้'
-                  : 'ผู้จัดการเข้าถึงได้',
-              'Manager',
-              scope != 'SELF' && scope != 'DEPARTMENT',
-              all: scope == 'ALL',
-            ),
+            for (final (field, label, allowed) in [
+              ('Staff', prefix == 'view' ? 'เจ้าหน้าที่เข้าถึงได้' : prefix == 'edit' ? 'เจ้าหน้าที่แก้ไขได้' : 'เจ้าหน้าที่ลบได้', scope != 'SELF'),
+              ('ExcludeSupervisorOwned', 'ไม่อนุญาตให้เข้าถึงของหัวหน้า/ผู้จัดการ', scope != 'SELF' && _values['${prefix}Staff'] == true),
+              ('Head', prefix == 'view' ? 'หัวหน้าแผนกเข้าถึงได้' : prefix == 'edit' ? 'หัวหน้าแผนกแก้ไขได้' : 'หัวหน้าแผนกลบได้', scope == 'DEPARTMENT'),
+              ('Manager', prefix == 'view' ? 'ผู้จัดการเข้าถึงได้' : prefix == 'edit' ? 'ผู้จัดการแก้ไขได้' : 'ผู้จัดการลบได้', scope != 'SELF'),
+            ])
+              InkWell(
+                onTap: enabled && allowed
+                    ? () => setState(() { _values['$prefix$field'] = _values['$prefix$field'] != true; if (field == 'Staff' && _values['$prefix$field'] != true) _values['${prefix}ExcludeSupervisorOwned'] = false; _dirty = true; })
+                    : null,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Checkbox(
+                    value: allowed && _values['$prefix$field'] == true,
+                    onChanged: enabled && allowed
+                        ? (value) => setState(() { _values['$prefix$field'] = value == true; if (field == 'Staff' && value != true) _values['${prefix}ExcludeSupervisorOwned'] = false; _dirty = true; })
+                        : null,
+                  ),
+                  Text(label),
+                ]),
+              ),
           ],
         ),
-        const Divider(thickness: .6),
       ],
     );
   }
@@ -175,13 +144,27 @@ class TravelAccessSettingsCardState extends State<TravelAccessSettingsCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'หมายเหตุ\nเฉพาะของตัวเอง : ผู้ใช้อื่นจะเข้าถึงข้อมูลของผู้บันทึกไม่ได้\nภายในแผนก : ผู้ใช้ที่สังกัดแผนกเดียวกับผู้บันทึกสามารถเข้าถึงข้อมูลได้\nภายในฝ่าย : ผู้ใช้ที่สังกัดฝ่ายเดียวกับผู้บันทึกสามารถเข้าถึงข้อมูลได้\nการเข้าถึงขึ้นอยู่กับสิทธิ์เมนูและตัวเลือกด้านล่าง',
+        const Text('หมายเหตุ'),
+        const Wrap(
+          spacing: 24,
+          runSpacing: 4,
+          children: [
+            Text('1. เฉพาะของตัวเอง : คนอื่นไม่มีสิทธิ์'),
+            Text('ภายในแผนก : ทุกคนในแผนก'),
+            Text('ภายในฝ่าย : ทุกคนในฝ่าย'),
+          ],
         ),
+        const Text('2. กรณีในฝ่าย : หัวหน้าไม่มีสิทธิ์ดำเนินการ ต้องเป็น ผจก.เท่านั้น'),
+        const Text('การเข้าถึงขึ้นอยู่กับสิทธิ์เมนูและขอบเขตที่เลือก'),
         const SizedBox(height: 16),
-        _part('การแสดงข้อมูล', 'view'),
-        _part('การแก้ไขข้อมูล', 'edit'),
-        _part('การลบข้อมูล', 'delete'),
+        LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth >= 720 ? (constraints.maxWidth - 32) / 3 : constraints.maxWidth;
+          return Wrap(spacing: 16, runSpacing: 16, children: [
+            SizedBox(width: width, child: _part('การแสดงข้อมูล', 'view')),
+            SizedBox(width: width, child: _part('การแก้ไขข้อมูล', 'edit')),
+            SizedBox(width: width, child: _part('การลบข้อมูล', 'delete')),
+          ]);
+        }),
       ],
     );
   }

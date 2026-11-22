@@ -25,7 +25,7 @@ public sealed class IntranetPublicTemplateController(IConfiguration config) : Co
     private static readonly Regex PlaceholderImage = new("(<img\\b[^>]*?\\bsrc\\s*=\\s*)([\"'])(?:https?:)?//.*?\\2", RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(2));
     private const int MaxAssetBytes = 5 * 1024 * 1024;
     private const int MaxTotalBytes = 20 * 1024 * 1024;
-    private static readonly string[] AllowedHosts = ["cdn.tailwindcss.com", "fonts.googleapis.com", "fonts.gstatic.com", "unpkg.com", "cdn.jsdelivr.net"];
+    private static readonly string[] AllowedHosts = ["cdn.tailwindcss.com", "fonts.googleapis.com", "fonts.gstatic.com", "unpkg.com", "cdn.jsdelivr.net", "api.iconify.design"];
 
     private bool Scope(out long company, out long user) {
         company=0; user=0;
@@ -163,9 +163,26 @@ SELECT @@ROWCOUNT;
                 }
                 var url=WebUtility.HtmlDecode(m.Groups["url"].Value); if(url.StartsWith("data:",StringComparison.OrdinalIgnoreCase))continue;
                 if(!Uri.TryCreate(url.StartsWith("//")?"https:"+url:url,UriKind.Absolute,out var uri))throw new TemplateImportException("พบไฟล์ประกอบแบบอ้างอิงภายใน กรุณาแนบเป็นข้อมูลใน HTML");
-                var replacement=await Fetch(uri,0,token); var group=m.Groups["url"];source=source.Remove(group.Index,group.Length).Insert(group.Index,replacement);
+                string replacement;
+                if(uri.Host.Equals("code.iconify.design",StringComparison.OrdinalIgnoreCase) && uri.AbsolutePath.StartsWith("/iconify-icon/",StringComparison.OrdinalIgnoreCase)) {
+                    replacement=await ImportIconify(source,token);
+                } else replacement=await Fetch(uri,0,token);
+                var group=m.Groups["url"];source=source.Remove(group.Index,group.Length).Insert(group.Index,replacement);
             }
             return PlaceholderImage.Replace(source,"$1$2$2");
+        }
+        private async Task<string> ImportIconify(string source,CancellationToken token) {
+            var names=Regex.Matches(source,"\\bicon\\s*(?:=|:)\\s*[\"'](?<icon>[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*)[\"']",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2))
+                .Select(m=>m.Groups["icon"].Value.ToLowerInvariant()).Distinct().ToArray();
+            if(names.Length>100)throw new TemplateImportException("จำนวนไอคอนในต้นแบบมากเกินไป");
+            var icons=new Dictionary<string,string>();
+            foreach(var name in names) {
+                var parts=name.Split(':');
+                var data=await Fetch(new Uri($"https://api.iconify.design/{parts[0]}/{parts[1]}.svg"),0,token);
+                icons[name]=Encoding.UTF8.GetString(Convert.FromBase64String(data[(data.IndexOf(',')+1)..]));
+            }
+            var script="const icons="+JsonSerializer.Serialize(icons)+";if(!customElements.get('iconify-icon'))customElements.define('iconify-icon',class extends HTMLElement{static get observedAttributes(){return ['icon'];}connectedCallback(){this.render()}attributeChangedCallback(){this.render()}render(){const svg=icons[(this.getAttribute('icon')||'').toLowerCase()];const root=this.shadowRoot||this.attachShadow({mode:'open'});root.innerHTML=svg?'<style>:host{display:inline-block;width:1em;height:1em;vertical-align:-.125em}svg{width:100%;height:100%}</style>'+svg:'';}});";
+            return "data:application/javascript;base64,"+Convert.ToBase64String(Encoding.UTF8.GetBytes(script));
         }
         private async Task<string> Fetch(Uri uri,int depth,CancellationToken token) {
             if(uri.Scheme!=Uri.UriSchemeHttps || !uri.IsDefaultPort || !AllowedHosts.Contains(uri.Host,StringComparer.OrdinalIgnoreCase))throw new TemplateImportException("พบแหล่งไฟล์ที่ยังไม่รองรับ: "+uri.Host);
