@@ -3,8 +3,11 @@ import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
+import '../employee_schedules/employee_schedule_models.dart';
+import 'annual_plan_dialog.dart';
 import 'rotation_pattern_models.dart';
 import 'rotation_pattern_repository.dart';
+import 'rotation_pattern_edit_dialog.dart';
 
 class RotationPatternPage extends StatefulWidget {
   const RotationPatternPage({super.key});
@@ -13,6 +16,21 @@ class RotationPatternPage extends StatefulWidget {
 }
 
 class _State extends State<RotationPatternPage> {
+  final search = TextEditingController();
+  final currentYear = DateTime.now().year;
+  late int? year = currentYear;
+  final yearFilterKey = GlobalKey<FormFieldState<int>>();
+  bool? active = true;
+  String? ruleCode;
+  String dateText(DateTime? d) => d == null
+      ? '-'
+      : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  String updatedText(DateTime? d) => d == null
+      ? '-'
+      : '${dateText(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  String spanText(RotationPattern x) => x.ruleCode == 'INTERVAL'
+      ? '${x.ruleInterval ?? '-'} วัน'
+      : (x.ruleBoundaries ?? '-');
   late final JsonApiClient api;
   late final RotationPatternRepository repo;
   RotationActions? actions;
@@ -25,6 +43,7 @@ class _State extends State<RotationPatternPage> {
   );
   bool loading = true;
   bool cards = false;
+  bool canPlan = false;
   String? message;
   bool error = false;
   bool get canCreate => actions?.screenType == 1 && actions?.create == true;
@@ -40,6 +59,7 @@ class _State extends State<RotationPatternPage> {
 
   @override
   void dispose() {
+    search.dispose();
     disposeTimeApiClient(api);
     super.dispose();
   }
@@ -58,21 +78,61 @@ class _State extends State<RotationPatternPage> {
       final values = await Future.wait([repo.actions(), repo.shifts()]);
       final a = values[0] as RotationActions;
       if (!a.view) throw StateError('ไม่มีสิทธิ์ดูข้อมูลหน้าจอนี้');
+      if (!mounted) return;
       setState(() {
         actions = a;
         shifts = values[1] as List<ShiftOption>;
       });
       await load();
+      if (mounted) setState(() => canPlan = a.create && a.screenType == 1);
     } catch (e) {
       notice(timeErrorText(e), true);
-      setState(() => loading = false);
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> annualPlan() async {
+    try {
+      final options = ScheduleLookups(
+        employees: const [],
+        groups: const [],
+        patterns: const [],
+        shifts: [
+          for (final shift in shifts)
+            ScheduleOption(shift.id, shift.code, shift.name),
+        ],
+      );
+      if (!mounted) return;
+      if (options.shifts.isEmpty) {
+        notice('กรุณากำหนดกะทำงานก่อนสร้างตาราง', true);
+        return;
+      }
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) =>
+            AnnualPlanDialog(api: api, lookups: options, canDelete: canDelete),
+      );
+      if (saved == true && mounted) {
+        await load();
+        notice('อัปเดตข้อมูลรอบรายปีแล้ว', false);
+      }
+    } catch (e) {
+      notice(timeErrorText(e), true);
     }
   }
 
   Future<void> load({int page = 1}) async {
     setState(() => loading = true);
     try {
-      final x = await repo.list(page: page, pageSize: timePageSize);
+      final x = await repo.list(
+        page: page,
+        pageSize: timePageSize,
+        search: search.text,
+        active: active,
+        ruleCode: ruleCode,
+        year: year,
+      );
       if (mounted) setState(() => data = x);
     } catch (e) {
       notice(timeErrorText(e), true);
@@ -84,6 +144,7 @@ class _State extends State<RotationPatternPage> {
   Future<void> edit([RotationPattern? row]) async {
     if (row == null ? !canCreate : !canEdit) return;
     var x = RotationPattern.empty();
+    if (row == null) x.code = 'ROT-${DateTime.now().microsecondsSinceEpoch}';
     if (row != null) {
       try {
         x = await repo.get(row.id!);
@@ -92,19 +153,42 @@ class _State extends State<RotationPatternPage> {
         return;
       }
     }
+    final years = await repo.annualYears(x.id!);
+    final selected = years.where((y) => y['id'] == x.id).firstOrNull;
+    final start = DateTime.tryParse(selected?['firstDate']?.toString() ?? '');
     if (!mounted) return;
-    final saved = await showDialog<RotationPattern>(
+    if (start == null) {
+      notice('ไม่พบวันที่ต้นฉบับของรอบ กรุณาตรวจสอบข้อมูล', true);
+      return;
+    }
+    final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _Dialog(value: x, shifts: shifts),
+      builder: (_) => selected?['isAnnual'] != true
+          ? RotationPatternEditDialog(
+              value: x,
+              shifts: shifts,
+              repo: repo,
+              canDelete: canDelete,
+            )
+          : AnnualPlanDialog(
+              api: api,
+              lookups: ScheduleLookups(
+                employees: [],
+                groups: [],
+                patterns: [],
+                shifts: [
+                  for (final s in shifts) ScheduleOption(s.id, s.code, s.name),
+                ],
+              ),
+              canDelete: false,
+              editValue: x,
+              scheduleStart: start,
+            ),
     );
-    if (saved == null) return;
-    try {
-      await repo.save(saved);
+    if (saved == true && mounted) {
       await load(page: data.page);
-      notice('บันทึกข้อมูลสำเร็จ', false);
-    } catch (e) {
-      notice(timeErrorText(e), true);
+      notice('อัปเดตข้อมูลสำเร็จ', false);
     }
   }
 
@@ -112,8 +196,7 @@ class _State extends State<RotationPatternPage> {
     if (!canDelete) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) =>
-          TimeDeleteDialog(itemLabel: '${x.code} — ${x.name}'),
+      builder: (context) => TimeDeleteDialog(itemLabel: x.name),
     );
     if (ok == true && mounted) {
       try {
@@ -138,9 +221,13 @@ class _State extends State<RotationPatternPage> {
     columns: const [
       LaooWorkspaceTableColumns.id,
       DataColumn(label: Text('จัดการ'), columnWidth: FixedColumnWidth(112)),
-      DataColumn(label: Text('รหัส')),
-      DataColumn(label: Text('ชื่อรูปแบบ'), columnWidth: FlexColumnWidth()),
-      DataColumn(label: Text('รอบ (วัน)')),
+      DataColumn(label: Text('ชื่อรูปแบบ'), columnWidth: FixedColumnWidth(260)),
+      DataColumn(label: Text('ปี')),
+      DataColumn(label: Text('รูปแบบ')),
+      DataColumn(label: Text('เริ่มนับ')),
+      DataColumn(label: Text('ช่วง')),
+      DataColumn(label: Text('ผู้แก้ล่าสุด')),
+      DataColumn(label: Text('วันที่-เวลาแก้ไข')),
       DataColumn(label: Text('สถานะ')),
     ],
     rows: [
@@ -170,9 +257,15 @@ class _State extends State<RotationPatternPage> {
                 ],
               ),
             ),
-            DataCell(Text(data.items[index].code)),
-            DataCell(Text(data.items[index].name)),
-            DataCell(Text('${data.items[index].cycleDays}')),
+            DataCell(
+              Text(data.items[index].name, overflow: TextOverflow.ellipsis),
+            ),
+            DataCell(Text('${data.items[index].scheduleYear ?? '-'}')),
+            DataCell(Text(data.items[index].ruleName)),
+            DataCell(Text(dateText(data.items[index].ruleAnchor))),
+            DataCell(Text(spanText(data.items[index]))),
+            DataCell(Text(data.items[index].updatedBy ?? '-')),
+            DataCell(Text(updatedText(data.items[index].updatedAt))),
             DataCell(Text(data.items[index].active ? 'ใช้งาน' : 'ไม่ใช้งาน')),
           ],
         ),
@@ -205,13 +298,141 @@ class _State extends State<RotationPatternPage> {
                           cards: cards,
                           onChanged: (value) => setState(() => cards = value),
                         ),
-                        if (canCreate)
-                          FilledButton.icon(
-                            onPressed: () => edit(),
-                            icon: const Icon(Icons.add),
-                            label: const Text('เพิ่ม'),
+                        if (canCreate) ...[
+                          SizedBox(width: timeUiTokens.itemSpacing),
+                          SizedBox(
+                            height: 48,
+                            child: FilledButton.icon(
+                              onPressed: canPlan ? annualPlan : null,
+                              icon: const Icon(Icons.add),
+                              label: const Text('เพิ่ม'),
+                            ),
                           ),
+                        ],
                       ],
+                    ),
+                  ),
+                  SizedBox(height: timeUiTokens.itemSpacing),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: timeUiTokens.cardPadding,
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          SizedBox(
+                            width: 320,
+                            child: TextField(
+                              controller: search,
+                              decoration: const InputDecoration(
+                                labelText: 'ค้นหาชื่อ',
+                                prefixIcon: Icon(Icons.search),
+                              ),
+                              onSubmitted: (_) => load(),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 120,
+                            child: DropdownButtonFormField<int>(
+                              key: yearFilterKey,
+                              initialValue: year,
+                              decoration: const InputDecoration(
+                                labelText: 'ปี',
+                              ),
+                              items: [
+                                const DropdownMenuItem<int>(
+                                  child: Text('ทั้งหมด'),
+                                ),
+                                for (
+                                  var option = currentYear + 10;
+                                  option >= currentYear - 10;
+                                  option--
+                                )
+                                  DropdownMenuItem(
+                                    value: option,
+                                    child: Text('$option'),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => year = value),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 200,
+                            child: DropdownButtonFormField<bool?>(
+                              initialValue: active,
+                              decoration: const InputDecoration(
+                                labelText: 'สถานะ',
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: null,
+                                  child: Text('ทั้งหมด'),
+                                ),
+                                DropdownMenuItem(
+                                  value: true,
+                                  child: Text('ใช้งาน'),
+                                ),
+                                DropdownMenuItem(
+                                  value: false,
+                                  child: Text('ไม่ใช้งาน'),
+                                ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => active = value),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 220,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: ruleCode,
+                              decoration: const InputDecoration(
+                                labelText: 'รูปแบบ',
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: null,
+                                  child: Text('ทั้งหมด'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'WEEKLY',
+                                  child: Text('ประจำสัปดาห์'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'INTERVAL',
+                                  child: Text('สลับทุก N วัน'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'MONTHLY',
+                                  child: Text('ช่วงวันที่ประจำเดือน'),
+                                ),
+                              ],
+                              onChanged: (v) => setState(() => ruleCode = v),
+                            ),
+                          ),
+                          FilledButton.icon(
+                            onPressed: () => load(),
+                            icon: const Icon(Icons.search),
+                            label: const Text('ค้นหา'),
+                          ),
+                          OutlinedButton(
+                            onPressed: () {
+                              search.clear();
+                              yearFilterKey.currentState?.didChange(
+                                currentYear,
+                              );
+                              setState(() {
+                                year = currentYear;
+                                active = true;
+                                ruleCode = null;
+                              });
+                              load();
+                            },
+                            child: const Text('ล้าง Filter'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   SizedBox(height: timeUiTokens.itemSpacing),
@@ -234,8 +455,10 @@ class _State extends State<RotationPatternPage> {
                                       '${(data.page - 1) * data.pageSize + i + 1}',
                                     ),
                                   ),
-                                  title: Text('${x.code} — ${x.name}'),
-                                  subtitle: Text('วงรอบ ${x.cycleDays} วัน'),
+                                  title: Text(x.name),
+                                  subtitle: Text(
+                                    'ปี: ${x.scheduleYear ?? '-'} · รูปแบบ: ${x.ruleName} · เริ่มนับ: ${dateText(x.ruleAnchor)} · ช่วง: ${spanText(x)}\nผู้แก้ล่าสุด: ${x.updatedBy ?? '-'} · ${updatedText(x.updatedAt)}',
+                                  ),
                                   trailing: canEdit || canDelete
                                       ? Wrap(
                                           children: [
@@ -301,233 +524,4 @@ class _State extends State<RotationPatternPage> {
       ),
     );
   }
-}
-
-class _Dialog extends StatefulWidget {
-  const _Dialog({required this.value, required this.shifts});
-  final RotationPattern value;
-  final List<ShiftOption> shifts;
-  @override
-  State<_Dialog> createState() => _DialogState();
-}
-
-class _DialogState extends State<_Dialog> {
-  late final RotationPattern x;
-  final key = GlobalKey<FormState>();
-  @override
-  void initState() {
-    super.initState();
-    x = widget.value;
-  }
-
-  void cycle(int n) {
-    setState(() {
-      x.cycleDays = n;
-      x.days = List.generate(
-        n,
-        (i) => i < x.days.length
-            ? (x.days[i]..dayNo = i + 1)
-            : RotationDay(dayNo: i + 1),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => TimeWorkspaceTheme(
-    child: Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 720),
-        child: Form(
-          key: key,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.autorenew_outlined,
-                      color: timeUiTokens.primaryColor,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        x.id == null
-                            ? 'เพิ่มรูปแบบหมุนกะ'
-                            : 'แก้ไขรูปแบบหมุนกะ',
-                        style: timeUiTokens.captionStyle,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    Row(
-                      children: [
-                        const Text('สถานะ'),
-                        Switch(
-                          value: x.active,
-                          onChanged: (v) => setState(() => x.active = v),
-                        ),
-                      ],
-                    ),
-                    TextFormField(
-                      initialValue: x.code,
-                      decoration: const InputDecoration(
-                        labelText: 'รหัสรูปแบบ *',
-                      ),
-                      validator: req,
-                      onChanged: (v) => x.code = v,
-                    ),
-                    const SizedBox(height: 12),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: x.effectiveFrom,
-                          firstDate: DateTime(
-                            DateTime.now().year,
-                            DateTime.now().month,
-                            DateTime.now().day,
-                          ),
-                          lastDate: DateTime(DateTime.now().year + 5, 12, 31),
-                        );
-                        if (picked != null) {
-                          setState(() => x.effectiveFrom = picked);
-                        }
-                      },
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'วันที่เริ่มใช้ *',
-                          suffixIcon: Icon(Icons.calendar_month_outlined),
-                        ),
-                        child: Text(
-                          '${x.effectiveFrom.day.toString().padLeft(2, '0')}/'
-                          '${x.effectiveFrom.month.toString().padLeft(2, '0')}/'
-                          '${x.effectiveFrom.year}',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      initialValue: x.name,
-                      decoration: const InputDecoration(
-                        labelText: 'ชื่อรูปแบบ *',
-                      ),
-                      validator: req,
-                      onChanged: (v) => x.name = v,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      initialValue: '${x.cycleDays}',
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'จำนวนวันในวงรอบ *',
-                      ),
-                      validator: (v) {
-                        final n = int.tryParse(v ?? '');
-                        return n == null || n < 1 || n > 366
-                            ? 'ระบุ 1–366 วัน'
-                            : null;
-                      },
-                      onChanged: (v) {
-                        final n = int.tryParse(v);
-                        if (n != null && n >= 1 && n <= 366) cycle(n);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'ตารางวงรอบ',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    ...x.days.map(
-                      (d) => Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 70,
-                              child: Text('วันที่ ${d.dayNo}'),
-                            ),
-                            SizedBox(
-                              width: 120,
-                              child: CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text('วันหยุด'),
-                                value: d.dayOff,
-                                onChanged: (v) => setState(() => d.dayOff = v!),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: DropdownButtonFormField<int>(
-                                initialValue: d.dayOff ? null : d.shiftId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'กะทำงาน',
-                                ),
-                                items: widget.shifts
-                                    .map(
-                                      (s) => DropdownMenuItem(
-                                        value: s.id,
-                                        child: Text(
-                                          '${s.code} — ${s.name}',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: d.dayOff
-                                    ? null
-                                    : (v) => setState(() => d.shiftId = v),
-                                validator: (v) => !d.dayOff && v == null
-                                    ? 'กรุณาเลือกกะ'
-                                    : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('ยกเลิก'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        if (key.currentState!.validate()) {
-                          Navigator.pop(context, x);
-                        }
-                      },
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text('บันทึก'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-  String? req(String? v) =>
-      v == null || v.trim().isEmpty ? 'กรุณาระบุข้อมูล' : null;
 }

@@ -59,6 +59,13 @@ class RotationPattern {
     this.cycleDays = 1,
     required this.days,
     this.rowVersion,
+    this.ruleCode,
+    this.scheduleYear,
+    this.ruleAnchor,
+    this.ruleInterval,
+    this.ruleBoundaries,
+    this.updatedAt,
+    this.updatedBy,
   });
   int? id;
   String code, name, description;
@@ -67,6 +74,17 @@ class RotationPattern {
   int cycleDays;
   List<RotationDay> days;
   String? rowVersion;
+  String? ruleCode, ruleBoundaries, updatedBy;
+  DateTime? ruleAnchor, updatedAt;
+  int? ruleInterval;
+  final int? scheduleYear;
+
+  String get ruleName => switch (ruleCode) {
+    'WEEKLY' => 'ประจำสัปดาห์',
+    'INTERVAL' => 'สลับทุก N วัน',
+    'MONTHLY' => 'ช่วงวันที่ประจำเดือน',
+    _ => 'ยังไม่กำหนด',
+  };
   factory RotationPattern.empty() => RotationPattern(
     code: '',
     name: '',
@@ -90,6 +108,10 @@ class RotationPattern {
         .map((x) => RotationDay.fromJson(Map<String, dynamic>.from(x)))
         .toList(),
     rowVersion: j['rowVersion']?.toString(),
+    ruleCode: j['ruleCode']?.toString(),
+    ruleAnchor: DateTime.tryParse(j['ruleAnchor']?.toString() ?? ''),
+    ruleInterval: (j['ruleInterval'] as num?)?.toInt(),
+    ruleBoundaries: j['ruleBoundaries']?.toString(),
   );
   Map<String, dynamic> toJson() => {
     'patternCode': code,
@@ -101,6 +123,10 @@ class RotationPattern {
     'cycleDays': cycleDays,
     'days': days.map((x) => x.toJson()).toList(),
     'rowVersion': rowVersion,
+    'ruleCode': ruleCode,
+    'ruleAnchor': ruleAnchor?.toIso8601String().substring(0, 10),
+    'ruleInterval': ruleInterval,
+    'ruleBoundaries': ruleBoundaries,
   };
 }
 
@@ -131,6 +157,13 @@ class RotationResult {
         cycleDays: (m['cycleDays'] as num?)?.toInt() ?? 0,
         days: [],
         rowVersion: m['rowVersion']?.toString(),
+        ruleCode: m['ruleCode']?.toString(),
+        scheduleYear: (m['scheduleYear'] as num?)?.toInt(),
+        ruleAnchor: DateTime.tryParse(m['ruleAnchor']?.toString() ?? ''),
+        ruleInterval: (m['ruleInterval'] as num?)?.toInt(),
+        ruleBoundaries: m['ruleBoundaries']?.toString(),
+        updatedAt: DateTime.tryParse(m['updatedAt']?.toString() ?? ''),
+        updatedBy: m['updatedBy']?.toString(),
       );
     }).toList(),
   );
@@ -140,5 +173,5 @@ DateTime _editableDate(dynamic value) {
   final parsed = DateTime.tryParse(value?.toString() ?? '');
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
-  return parsed == null || parsed.isBefore(today) ? today : parsed;
+  return parsed ?? today;
 }

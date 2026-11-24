@@ -74,3 +74,16 @@ class ScheduleGroupResult {
             .toList(),
       );
 }
+
+class ScheduleGroupMemberOption {
+  ScheduleGroupMemberOption.fromJson(Map<String,dynamic> j)
+      : id=(j['employeeId'] as num).toInt(), code=j['employeeCode']?.toString()??'', name=j['fullName']?.toString()??'', nick=j['nickName']?.toString()??'', divisionId=(j['divisionId'] as num?)?.toInt(), divisionName=j['divisionName']?.toString()??'', departmentId=(j['departmentId'] as num?)?.toInt(), departmentName=j['departmentName']?.toString()??'', currentGroupId=(j['currentGroupId'] as num?)?.toInt();
+  final int id; final String code,name,nick,divisionName,departmentName; final int? divisionId,departmentId,currentGroupId;
+  String get display => nick.isEmpty ? '$code — $name' : '$code — $name ($nick)';
+}
+class ScheduleGroupMemberLookup {
+  ScheduleGroupMemberLookup.fromJson(Map<String,dynamic> j)
+      : divisions=_pairs(j['divisions']), departments=_pairs(j['departments']), groups=_pairs(j['groups']), employees=(j['employees'] as List? ?? const []).whereType<Map>().map((x)=>ScheduleGroupMemberOption.fromJson(Map<String,dynamic>.from(x))).toList();
+  final List<MapEntry<int,String>> divisions,departments,groups; final List<ScheduleGroupMemberOption> employees;
+  static List<MapEntry<int,String>> _pairs(Object? x)=>(x as List? ?? const []).whereType<Map>().map((e)=>MapEntry((e['id'] as num).toInt(),e['name']?.toString()??'')).toList();
+}

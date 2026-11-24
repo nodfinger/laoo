@@ -15,6 +15,8 @@ class EmployeeScheduleRepository {
   );
   Future<EmployeeScheduleResult> list({
     String? search,
+    int? departmentId,
+    int? groupId,
     int page = 1,
     int pageSize = 30,
   }) async => EmployeeScheduleResult.fromJson(
@@ -25,6 +27,8 @@ class EmployeeScheduleRepository {
               'page': '$page',
               'pageSize': '$pageSize',
               if (search?.trim().isNotEmpty == true) 'search': search!.trim(),
+              if (departmentId != null) 'departmentId': '$departmentId',
+              if (groupId != null) 'groupId': '$groupId',
             },
           )
           as Map,

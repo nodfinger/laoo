@@ -110,6 +110,7 @@ class ShiftSessionRule {
   ShiftSessionRule({
     required this.sequenceNo,
     this.name = 'รอบปกติ',
+    this.type = 'WORK',
     this.inDay = 0,
     this.inTime = '08:00',
     this.outDay = 0,
@@ -127,6 +128,7 @@ class ShiftSessionRule {
   });
   int sequenceNo;
   String name;
+  String type;
   int inDay;
   String inTime;
   int outDay;
@@ -144,6 +146,7 @@ class ShiftSessionRule {
   factory ShiftSessionRule.fromJson(Map<String, dynamic> j) => ShiftSessionRule(
     sequenceNo: (j['sequenceNo'] as num).toInt(),
     name: j['ruleName'].toString(),
+    type: j['sessionTypeCode'] as String? ?? 'WORK',
     inDay: (j['scheduledInDayOffset'] as num).toInt(),
     inTime: _hm(j['scheduledInTime']),
     outDay: (j['scheduledOutDayOffset'] as num).toInt(),
@@ -162,6 +165,7 @@ class ShiftSessionRule {
   Map<String, dynamic> toJson() => {
     'sequenceNo': sequenceNo,
     'ruleName': name.trim(),
+    'sessionTypeCode': type,
     'scheduledInDayOffset': inDay,
     'scheduledInTime': '$inTime:00',
     'scheduledOutDayOffset': outDay,
@@ -242,7 +246,8 @@ class ShiftDetail {
     'effectiveFrom': _date(effectiveFrom),
     'lateToleranceMinutes': late,
     'earlyToleranceMinutes': early,
-    'segments': segments.map((x) => x.toJson()).toList(),
+    'useSessionCalculation': true,
+    'segments': <Map<String, dynamic>>[],
     'sessionRules': rules.map((x) => x.toJson()).toList(),
     'rowVersion': rowVersion,
   };

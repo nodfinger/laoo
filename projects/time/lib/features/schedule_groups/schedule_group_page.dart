@@ -87,7 +87,10 @@ class _State extends State<ScheduleGroupPage> {
   Future<void> edit([ScheduleGroup? source]) async {
     if (source == null ? !canCreate : !canEdit) return;
     final x = source == null
-        ? ScheduleGroup(code: '', name: '')
+        ? ScheduleGroup(
+            code: 'GROUP-${DateTime.now().microsecondsSinceEpoch}',
+            name: '',
+          )
         : ScheduleGroup(
             id: source.id,
             code: source.code,
@@ -121,14 +124,6 @@ class _State extends State<ScheduleGroupPage> {
                     ),
                   ),
                 ],
-              ),
-              SizedBox(height: timeUiTokens.popupFieldSpacing),
-              TextFormField(
-                initialValue: x.code,
-                decoration: const InputDecoration(labelText: 'รหัสกลุ่ม *'),
-                validator: (v) =>
-                    v!.trim().isEmpty ? 'กรุณาระบุรหัสกลุ่ม' : null,
-                onChanged: (v) => x.code = v,
               ),
               SizedBox(height: timeUiTokens.popupFieldSpacing),
               TextFormField(
@@ -178,8 +173,7 @@ class _State extends State<ScheduleGroupPage> {
     if (!canDelete) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) =>
-          TimeDeleteDialog(itemLabel: '${x.code} — ${x.name}'),
+      builder: (context) => TimeDeleteDialog(itemLabel: x.name),
     );
     if (ok != true || !mounted) return;
     try {
@@ -191,6 +185,38 @@ class _State extends State<ScheduleGroupPage> {
     }
   }
 
+  Future<void> assignMembers(ScheduleGroup group) async {
+    if (!canEdit || group.id == null) return;
+    try {
+      final lookup = await repo.memberLookup(group.id!);
+      final selected = <int>{for (final e in lookup.employees) if (e.currentGroupId == group.id) e.id};
+      final overrides = <int, int>{for (final e in lookup.employees) if (e.currentGroupId != null) e.id: e.currentGroupId!};
+      var divisionId; var departmentId; var effective = DateTime.now();
+      final saved = await showDialog<bool>(context: context, barrierDismissible: false, builder: (dialogContext) => StatefulBuilder(builder: (context, set) {
+        final visible = lookup.employees.where((e) => (divisionId == null || e.divisionId == divisionId) && (departmentId == null || e.departmentId == departmentId)).toList();
+        void setAll(bool value) { set(() { for (final e in visible) { if (value) selected.add(e.id); else selected.remove(e.id); overrides[e.id] = group.id!; } }); }
+        return AlertDialog(
+          title: Row(children: [const Icon(Icons.group_add_outlined), const SizedBox(width: 8), Expanded(child: Text('กำหนดสมาชิก: ${group.name}'))]),
+          content: SizedBox(width: 980, height: 560, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(width: 290, child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('เลือกสังกัด', style: TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 12),
+              DropdownButtonFormField<int>(value: divisionId, decoration: const InputDecoration(labelText: 'ฝ่าย'), items: [const DropdownMenuItem<int>(child: Text('ทุกฝ่าย')), ...lookup.divisions.map((x)=>DropdownMenuItem(value:x.key,child:Text(x.value)))], onChanged:(v)=>set(()=>divisionId=v)),
+              const SizedBox(height: 12), DropdownButtonFormField<int>(value: departmentId, decoration: const InputDecoration(labelText: 'แผนกตามผังองค์กร'), items: [const DropdownMenuItem<int>(child: Text('ทุกแผนก')), ...lookup.departments.map((x)=>DropdownMenuItem(value:x.key,child:Text(x.value)))], onChanged:(v)=>set(()=>departmentId=v)),
+              const SizedBox(height: 20), OutlinedButton.icon(onPressed: visible.isEmpty ? null : ()=>setAll(true), icon: const Icon(Icons.select_all), label: const Text('ทุกคนในฝ่าย/แผนก')), const SizedBox(height: 8),
+              Text('เลือกแล้ว ${selected.length} คน', style: TextStyle(color: Theme.of(context).colorScheme.primary)), const Spacer(),
+              Text('เริ่มใช้', style: Theme.of(context).textTheme.labelLarge), OutlinedButton.icon(onPressed: () async { final d=await showDatePicker(context: context, initialDate: effective, firstDate: DateTime.now(), lastDate: DateTime(2100)); if(d!=null)set(()=>effective=d); }, icon: const Icon(Icons.calendar_today_outlined), label: Text('${effective.day.toString().padLeft(2,'0')}/${effective.month.toString().padLeft(2,'0')}/${effective.year}')),
+            ]))),
+            const SizedBox(width: 16), Expanded(child: Card(child: Column(children: [Padding(padding: const EdgeInsets.all(12), child: Row(children: [const Text('พนักงานในสังกัด', style: TextStyle(fontWeight: FontWeight.bold)), const Spacer(), Text('${visible.length} คน')])) , const Divider(height: 1), Expanded(child: ListView.builder(itemCount: visible.length, itemBuilder: (_,i){ final e=visible[i]; final checked=selected.contains(e.id); return CheckboxListTile(value:checked, onChanged:(v)=>set(()=>v==true?selected.add(e.id):selected.remove(e.id)), title:Text(e.display), subtitle:Text('${e.divisionName} / ${e.departmentName}'), secondary: OutlinedButton(onPressed:()=>showDialog(context: context,builder:(c)=>SimpleDialog(title:const Text('กำหนดกลุ่มตาราง'),children:lookup.groups.map((g)=>SimpleDialogOption(onPressed:(){overrides[e.id]=g.key;Navigator.pop(c);set((){});},child:Text(g.value))).toList())), child: Text(overrides[e.id]==group.id?'กำหนด':'${lookup.groups.firstWhere((g)=>g.key==overrides[e.id],orElse:()=>MapEntry(group.id!,group.name)).value}'))); }))]))),
+          ])),
+          actions: [TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('ยกเลิก')), FilledButton.icon(onPressed: ()=>Navigator.pop(dialogContext,true), icon:const Icon(Icons.save_outlined), label:const Text('บันทึก'))],
+        );
+      }));
+      if (saved != true) return;
+      await repo.saveMembers(group.id!, effective, {for (final id in selected) id: overrides[id] ?? group.id!});
+      await load(page: data.page); notice('กำหนดสมาชิกสำเร็จ', false);
+    } catch (e) { notice(timeErrorText(e), true); }
+  }
+
   Widget _table() => LaooWorkspaceDataTable(
     tokens: timeUiTokens.workspace,
     headingRowColor: WidgetStatePropertyAll(
@@ -199,7 +225,6 @@ class _State extends State<ScheduleGroupPage> {
     columns: const [
       LaooWorkspaceTableColumns.id,
       DataColumn(label: Text('จัดการ'), columnWidth: FixedColumnWidth(112)),
-      DataColumn(label: Text('รหัส')),
       DataColumn(label: Text('ชื่อกลุ่ม'), columnWidth: FlexColumnWidth()),
       DataColumn(label: Text('สมาชิก')),
       DataColumn(label: Text('สถานะ')),
@@ -213,6 +238,8 @@ class _State extends State<ScheduleGroupPage> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (canEdit)
+                    IconButton(tooltip:'กำหนดสมาชิก',onPressed:()=>assignMembers(data.items[index]),icon:const Icon(Icons.group_add_outlined)),
                   if (canEdit)
                     IconButton(
                       tooltip: 'แก้ไข',
@@ -231,7 +258,6 @@ class _State extends State<ScheduleGroupPage> {
                 ],
               ),
             ),
-            DataCell(Text(data.items[index].code)),
             DataCell(Text(data.items[index].name)),
             DataCell(Text('${data.items[index].members}')),
             DataCell(Text(data.items[index].active ? 'ใช้งาน' : 'ไม่ใช้งาน')),
@@ -267,12 +293,17 @@ class _State extends State<ScheduleGroupPage> {
                           cards: cards,
                           onChanged: (value) => setState(() => cards = value),
                         ),
-                        if (canCreate)
-                          FilledButton.icon(
-                            onPressed: () => edit(),
-                            icon: const Icon(Icons.add),
-                            label: const Text('เพิ่ม'),
+                        if (canCreate) ...[
+                          SizedBox(width: timeUiTokens.itemSpacing),
+                          SizedBox(
+                            height: 48,
+                            child: FilledButton.icon(
+                              onPressed: () => edit(),
+                              icon: const Icon(Icons.add),
+                              label: const Text('เพิ่ม'),
+                            ),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -292,7 +323,7 @@ class _State extends State<ScheduleGroupPage> {
                               controller: search,
                               onSubmitted: (_) => load(),
                               decoration: const InputDecoration(
-                                labelText: 'ค้นหารหัสหรือชื่อกลุ่ม',
+                                labelText: 'ค้นหาชื่อกลุ่ม',
                                 prefixIcon: Icon(Icons.search),
                               ),
                             ),
@@ -351,13 +382,14 @@ class _State extends State<ScheduleGroupPage> {
                                       '${(data.page - 1) * data.pageSize + i + 1}',
                                     ),
                                   ),
-                                  title: Text('${x.code} — ${x.name}'),
+                                  title: Text(x.name),
                                   subtitle: Text(
                                     'สมาชิกปัจจุบัน ${x.members} คน · ${x.active ? 'ใช้งาน' : 'ไม่ใช้งาน'}',
                                   ),
                                   trailing: canEdit || canDelete
                                       ? Wrap(
                                           children: [
+                                            if (canEdit) IconButton(tooltip:'กำหนดสมาชิก',onPressed:()=>assignMembers(x),icon:const Icon(Icons.group_add_outlined)),
                                             if (canEdit)
                                               IconButton(
                                                 tooltip: 'แก้ไข',

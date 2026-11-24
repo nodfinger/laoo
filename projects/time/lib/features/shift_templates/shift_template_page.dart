@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../time/time_feature_host.dart';
@@ -26,6 +27,7 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
   bool loading = true;
   bool? active = true;
   bool cards = false;
+  final Map<int, Future<ShiftDetail>> shiftDetails = {};
   String? message;
   bool messageError = false;
   bool get canCreate => actions?.screenType == 1 && actions?.canCreate == true;
@@ -67,7 +69,12 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
         page: page,
         pageSize: timePageSize,
       );
-      if (mounted) setState(() => data = x);
+      if (mounted) {
+        setState(() {
+          data = x;
+          shiftDetails.clear();
+        });
+      }
     } catch (e) {
       show(timeErrorText(e), true);
     } finally {
@@ -97,13 +104,25 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
     final saved = await showDialog<ShiftDetail>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ShiftDialog(value: value),
+      builder: (_) => _ShiftDialog(value: value, onSave: repo.save),
     );
     if (saved == null) return;
     try {
-      await repo.save(saved);
       await load(page: data.page);
       show('บันทึกข้อมูลสำเร็จ', false);
+    } catch (e) {
+      show(timeErrorText(e), true);
+    }
+  }
+
+  Future<void> overview(ShiftSummary row) async {
+    try {
+      final detail = await repo.get(row.id);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => _ShiftOverviewDialog(detail: detail),
+      );
     } catch (e) {
       show(timeErrorText(e), true);
     }
@@ -113,8 +132,7 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
     if (!canDelete) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) =>
-          TimeDeleteDialog(itemLabel: '${row.code} — ${row.name}'),
+      builder: (context) => TimeDeleteDialog(itemLabel: row.name),
     );
     if (ok != true || !mounted) return;
     try {
@@ -156,12 +174,17 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
                           cards: cards,
                           onChanged: (value) => setState(() => cards = value),
                         ),
-                        if (canCreate)
+                        if (canCreate) ...[
+                          SizedBox(width: timeUiTokens.itemSpacing),
                           FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              fixedSize: const Size.fromHeight(48),
+                            ),
                             onPressed: () => edit(),
                             icon: const Icon(Icons.add),
                             label: const Text('เพิ่ม'),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -244,35 +267,45 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
                                       '${(data.page - 1) * data.pageSize + i + 1}',
                                     ),
                                   ),
-                                  title: Text('${r.code} — ${r.name}'),
-                                  subtitle: Text(
-                                    '${r.segmentCount} ช่วงเวลา · ${r.sessionCount} รอบลงเวลา · ${r.active ? 'ใช้งาน' : 'ไม่ใช้งาน'}',
+                                  title: Text(r.name),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _standardTimes(r, card: true),
+                                      Text(
+                                        '${r.sessionCount} รอบลงเวลา · ${r.active ? 'ใช้งาน' : 'ไม่ใช้งาน'}',
+                                      ),
+                                    ],
                                   ),
-                                  trailing: canEdit || canDelete
-                                      ? Wrap(
-                                          children: [
-                                            if (canEdit)
-                                              IconButton(
-                                                tooltip: 'แก้ไข',
-                                                onPressed: () => edit(r),
-                                                icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                ),
-                                              ),
-                                            if (canDelete)
-                                              IconButton(
-                                                tooltip: 'ลบ',
-                                                onPressed: () => remove(r),
-                                                icon: Icon(
-                                                  Icons.delete_outline,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.error,
-                                                ),
-                                              ),
-                                          ],
-                                        )
-                                      : null,
+                                  trailing: Wrap(
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'ดูภาพรวม',
+                                        onPressed: () => overview(r),
+                                        icon: const Icon(
+                                          Icons.visibility_outlined,
+                                        ),
+                                      ),
+                                      if (canEdit)
+                                        IconButton(
+                                          tooltip: 'แก้ไข',
+                                          onPressed: () => edit(r),
+                                          icon: const Icon(Icons.edit_outlined),
+                                        ),
+                                      if (canDelete)
+                                        IconButton(
+                                          tooltip: 'ลบ',
+                                          onPressed: () => remove(r),
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.error,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 );
                               },
                             )
@@ -314,6 +347,42 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
     );
   }
 
+  Widget _standardTimes(
+    ShiftSummary row, {
+    bool card = false,
+  }) => FutureBuilder<ShiftDetail>(
+    future: shiftDetails.putIfAbsent(row.id, () => repo.get(row.id)),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Text('โหลดเวลาไม่สำเร็จ');
+      if (!snapshot.hasData) return const Text('กำลังโหลด');
+      final rules = snapshot.data!.rules;
+      if (rules.isEmpty) return const Text('-');
+      final times = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final rule in rules)
+            Container(
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: timeUiTokens.primaryColor.withValues(alpha: .10),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                '${rule.inTime}${rule.inDay == 1 ? ' วันถัดไป' : ''} - ${rule.outTime}${rule.outDay == 1 ? ' วันถัดไป' : ''}',
+              ),
+            ),
+        ],
+      );
+      return card
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: times,
+            )
+          : times;
+    },
+  );
+
   Widget _table() => LaooWorkspaceDataTable(
     tokens: timeUiTokens.workspace,
     headingRowColor: WidgetStatePropertyAll(
@@ -321,10 +390,12 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
     ),
     columns: const [
       LaooWorkspaceTableColumns.id,
-      DataColumn(label: Text('จัดการ'), columnWidth: FixedColumnWidth(112)),
-      DataColumn(label: Text('รหัส')),
-      DataColumn(label: Text('ชื่อกะ'), columnWidth: FlexColumnWidth()),
-      DataColumn(label: Text('ช่วงเวลา')),
+      DataColumn(label: Text('จัดการ'), columnWidth: FixedColumnWidth(160)),
+      DataColumn(label: Text('ชื่อกะ'), columnWidth: FixedColumnWidth(220)),
+      DataColumn(
+        label: Text('เวลามาตรฐาน'),
+        columnWidth: IntrinsicColumnWidth(),
+      ),
       DataColumn(label: Text('รอบลงเวลา')),
       DataColumn(label: Text('สถานะ')),
     ],
@@ -337,6 +408,11 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  IconButton(
+                    tooltip: 'ดูภาพรวม',
+                    onPressed: () => overview(data.items[index]),
+                    icon: const Icon(Icons.visibility_outlined),
+                  ),
                   if (canEdit)
                     IconButton(
                       tooltip: 'แก้ไข',
@@ -355,9 +431,8 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
                 ],
               ),
             ),
-            DataCell(Text(data.items[index].code)),
             DataCell(Text(data.items[index].name)),
-            DataCell(Text('${data.items[index].segmentCount}')),
+            DataCell(_standardTimes(data.items[index])),
             DataCell(Text('${data.items[index].sessionCount}')),
             DataCell(Text(data.items[index].active ? 'ใช้งาน' : 'ไม่ใช้งาน')),
           ],
@@ -366,15 +441,175 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
   );
 }
 
+class _ShiftOverviewDialog extends StatelessWidget {
+  const _ShiftOverviewDialog({required this.detail});
+  final ShiftDetail detail;
+
+  String at(int day, String time) =>
+      '${day == 0 ? 'วันเริ่มกะ' : 'วันถัดไป'} $time';
+
+  Widget timeCell(
+    BuildContext context,
+    int day,
+    String time, {
+    bool standard = false,
+  }) {
+    final color = day == 1
+        ? Theme.of(context).colorScheme.errorContainer
+        : standard
+        ? timeUiTokens.primaryColor.withValues(alpha: .12)
+        : Colors.transparent;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text('$time${day == 1 ? ' วันถัดไป' : ''}'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('ภาพรวมกะ ${detail.name}'),
+    content: SizedBox(
+      width: 720,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'สายได้ ${detail.late} นาที  ·  ออกก่อนได้ ${detail.early} นาที',
+            ),
+            if (detail.description.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('รายละเอียด: ${detail.description}'),
+            ],
+            if (detail.segments.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'ช่วงเวลาของกะ',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final segment in detail.segments)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '${segment.type == 'BREAK'
+                        ? 'พัก'
+                        : segment.type == 'OT'
+                        ? 'OT'
+                        : 'ทำงาน'}  ${at(segment.startDay, segment.startTime)} – ${at(segment.endDay, segment.endTime)}',
+                  ),
+                ),
+            ],
+            const SizedBox(height: 16),
+            for (final rule in detail.rules) ...[
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${rule.type == 'BREAK'
+                          ? 'พัก'
+                          : rule.type == 'OT'
+                          ? 'OT'
+                          : 'ทำงาน'} - ${rule.name}',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Table(
+                      columnWidths: const {0: FixedColumnWidth(65)},
+                      defaultVerticalAlignment:
+                          TableCellVerticalAlignment.middle,
+                      children: [
+                        const TableRow(
+                          children: [
+                            Text('ประเภท'),
+                            Text('เริ่ม'),
+                            Text('มาตรฐาน'),
+                            Text('สิ้นสุด'),
+                          ],
+                        ),
+                        TableRow(
+                          children: [
+                            Text('เข้า'),
+                            timeCell(context, rule.inStartDay, rule.inStart),
+                            timeCell(
+                              context,
+                              rule.inDay,
+                              rule.inTime,
+                              standard: true,
+                            ),
+                            timeCell(context, rule.inEndDay, rule.inEnd),
+                          ],
+                        ),
+                        TableRow(
+                          children: [
+                            Text('ออก'),
+                            timeCell(context, rule.outStartDay, rule.outStart),
+                            timeCell(
+                              context,
+                              rule.outDay,
+                              rule.outTime,
+                              standard: true,
+                            ),
+                            timeCell(context, rule.outEndDay, rule.outEnd),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (detail.rules.isEmpty) const Text('ไม่มีรอบลงเวลา'),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          const Divider(),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
 class _ShiftDialog extends StatefulWidget {
-  const _ShiftDialog({required this.value});
+  const _ShiftDialog({required this.value, required this.onSave});
   final ShiftDetail value;
+  final Future<void> Function(ShiftDetail) onSave;
   @override
   State<_ShiftDialog> createState() => _ShiftDialogState();
 }
 
 class _ShiftDialogState extends State<_ShiftDialog> {
   late ShiftDetail v;
+  int selectedRule = 0;
+  int helperRevision = 0;
+  bool saving = false;
+  String? helperMessage;
+  bool helperMessageError = false;
+  OverlayEntry? helperAlert;
+  final Map<ShiftSessionRule, TextEditingController> windowHours = {};
+  final Map<ShiftSessionRule, TextEditingController> helperEntryTimes = {};
+  final Map<ShiftSessionRule, TextEditingController> helperExitTimes = {};
   final form = GlobalKey<FormState>();
   @override
   void initState() {
@@ -383,10 +618,212 @@ class _ShiftDialogState extends State<_ShiftDialog> {
   }
 
   @override
+  void dispose() {
+    helperAlert?.remove();
+    for (final controller in windowHours.values) {
+      controller.dispose();
+    }
+    for (final controller in helperEntryTimes.values) {
+      controller.dispose();
+    }
+    for (final controller in helperExitTimes.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void showHelperAlert(String message, {required bool error}) {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    helperAlert?.remove();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        top: 16,
+        right: 16,
+        child: SafeArea(
+          child: buildTimeMessage(
+            message: message,
+            error: error,
+            onClose: () {
+              if (!identical(helperAlert, entry)) return;
+              helperAlert = null;
+              if (entry.mounted) entry.remove();
+            },
+          ),
+        ),
+      ),
+    );
+    helperAlert = entry;
+    overlay.insert(entry);
+  }
+
+  Widget windowHelper(ShiftSessionRule rule) {
+    final hours = windowHours.putIfAbsent(
+      rule,
+      () => TextEditingController(text: '1'),
+    );
+    final entry = helperEntryTimes.putIfAbsent(
+      rule,
+      () => TextEditingController(text: rule.inTime),
+    );
+    final exit = helperExitTimes.putIfAbsent(
+      rule,
+      () => TextEditingController(text: rule.outTime),
+    );
+
+    int? minuteOf(String value) {
+      final parts = value.split(':');
+      if (parts.length != 2) return null;
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour == null || hour > 23 || minute == null || minute > 59) {
+        return null;
+      }
+      return hour * 60 + minute;
+    }
+
+    String clock(int value) =>
+        '${(value ~/ 60).toString().padLeft(2, '0')}:${(value % 60).toString().padLeft(2, '0')}';
+
+    void apply() {
+      final marginHours = int.tryParse(hours.text);
+      final entryMinute = minuteOf(entry.text);
+      final exitMinute = minuteOf(exit.text);
+      if (marginHours == null ||
+          marginHours < 0 ||
+          marginHours > 12 ||
+          entryMinute == null ||
+          exitMinute == null) {
+        const message =
+            'กรุณาระบุเวลาเข้า/ออกรูปแบบ HH:mm และชั่วโมงก่อนเข้า/หลังออก 0–12';
+        setState(() {
+          helperMessage = message;
+          helperMessageError = true;
+        });
+        showHelperAlert(message, error: true);
+        return;
+      }
+      final entryAbsolute = entryMinute == 0 ? 1440 : entryMinute;
+      var exitAbsolute = (entryAbsolute ~/ 1440) * 1440 + exitMinute;
+      if (exitAbsolute <= entryAbsolute) exitAbsolute += 1440;
+      final start = entryAbsolute - marginHours * 60;
+      final entryEnd = entryAbsolute + marginHours * 60;
+      final exitStart = exitAbsolute - marginHours * 60;
+      final end = exitAbsolute + marginHours * 60;
+      if (start < 0 || exitStart < 0 || entryEnd >= 2880 || end >= 2880) {
+        const message =
+            'ช่วงเวลาที่คำนวณเกินวันเริ่มกะหรือวันถัดไป กรุณาปรับเวลา ชั่วโมง หรือวันอ้างอิง';
+        setState(() {
+          helperMessage = message;
+          helperMessageError = true;
+        });
+        showHelperAlert(message, error: true);
+        return;
+      }
+      final startText =
+          '${start ~/ 1440 == 0 ? 'วันเริ่มกะ' : 'วันถัดไป'} ${clock(start % 1440)}';
+      final endText =
+          '${end ~/ 1440 == 0 ? 'วันเริ่มกะ' : 'วันถัดไป'} ${clock(end % 1440)}';
+      final successMessage =
+          'กำหนดช่วงรับแล้ว: เริ่มรับเข้า $startText และสิ้นสุดรับออก $endText';
+      setState(() {
+        rule.inStartDay = start ~/ 1440;
+        rule.inStart = clock(start % 1440);
+        rule.inDay = entryAbsolute ~/ 1440;
+        rule.inTime = clock(entryAbsolute % 1440);
+        rule.inEndDay = entryEnd ~/ 1440;
+        rule.inEnd = clock(entryEnd % 1440);
+        rule.outStartDay = exitStart ~/ 1440;
+        rule.outStart = clock(exitStart % 1440);
+        rule.outDay = exitAbsolute ~/ 1440;
+        rule.outTime = clock(exitAbsolute % 1440);
+        rule.outEndDay = end ~/ 1440;
+        rule.outEnd = clock(end % 1440);
+        helperRevision++;
+        helperMessage = successMessage;
+        helperMessageError = false;
+      });
+      showHelperAlert(successMessage, error: false);
+    }
+
+    Widget helperTime(String label, TextEditingController controller) =>
+        SizedBox(
+          width: 104,
+          child: TextFormField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            inputFormatters: [_TimeFormatter()],
+            decoration: InputDecoration(labelText: label, hintText: 'HH:mm'),
+          ),
+        );
+
+    final emphasis = Theme.of(context).colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: emphasis.withValues(alpha: .05),
+        border: Border.all(color: emphasis, width: 1.2),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'ตัวช่วยกำหนดช่วงรับเวลา',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: emphasis,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              helperTime('เวลาเข้า', entry),
+              helperTime('เวลาออก', exit),
+              SizedBox(
+                width: 118,
+                child: TextFormField(
+                  controller: hours,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'ก่อนเข้า/หลังออก (ชม.)',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: saving ? null : apply,
+                icon: const Icon(Icons.auto_fix_high),
+                label: const Text('ช่วยกำหนด'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'กดแล้วกำหนดเวลาเข้าและออก: เริ่มรับ = เวลามาตรฐาน − ชั่วโมง และสิ้นสุดรับ = เวลามาตรฐาน + ชั่วโมง',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'กรณีเที่ยงคืน ใส่เวลา 00:00 และเลือกวันอ้างอิงเป็นวันถัดไป เมื่อเที่ยงคืนตรงกับวันถัดจากวันเริ่มกะ',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) => TimeWorkspaceTheme(
     child: Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1000, maxHeight: 760),
+        constraints: const BoxConstraints(maxWidth: 1250, maxHeight: 760),
         child: Form(
           key: form,
           child: Column(
@@ -407,7 +844,7 @@ class _ShiftDialogState extends State<_ShiftDialog> {
                       ),
                     ),
                     IconButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: saving ? null : () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
                     ),
                   ],
@@ -424,27 +861,24 @@ class _ShiftDialogState extends State<_ShiftDialog> {
                         const SizedBox(width: 8),
                         Switch(
                           value: v.active,
+                          activeTrackColor: timeUiTokens.primaryColor,
+                          activeThumbColor: Colors.white,
                           onChanged: (x) => setState(() => v.active = x),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     Wrap(
                       spacing: 12,
                       runSpacing: 12,
                       children: [
-                        field(
-                          'รหัสกะ *',
-                          v.code,
-                          (x) => v.code = x,
-                          width: 220,
-                        ),
                         field(
                           'ชื่อกะ *',
                           v.name,
                           (x) => v.name = x,
                           width: 360,
                         ),
+                        SizedBox(width: 200, child: effectiveDate()),
                         number('สายได้ (นาที)', v.late, (x) => v.late = x),
                         number(
                           'ออกก่อนได้ (นาที)',
@@ -453,65 +887,148 @@ class _ShiftDialogState extends State<_ShiftDialog> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: v.effectiveFrom,
-                          firstDate: DateTime(
-                            DateTime.now().year,
-                            DateTime.now().month,
-                            DateTime.now().day,
-                          ),
-                          lastDate: DateTime(DateTime.now().year + 5, 12, 31),
+                    const SizedBox(height: 8),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final description = field(
+                          'รายละเอียด',
+                          v.description,
+                          (x) => v.description = x,
+                          width: constraints.maxWidth.clamp(0, 360).toDouble(),
+                          required: false,
                         );
-                        if (picked != null) {
-                          setState(() => v.effectiveFrom = picked);
+                        final helper = v.rules.isEmpty
+                            ? const SizedBox.shrink()
+                            : windowHelper(
+                                v.rules[selectedRule.clamp(
+                                  0,
+                                  v.rules.length - 1,
+                                )],
+                              );
+                        if (constraints.maxWidth < 860) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              description,
+                              const SizedBox(height: 12),
+                              helper,
+                            ],
+                          );
                         }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            description,
+                            const SizedBox(width: 12),
+                            Expanded(child: helper),
+                          ],
+                        );
                       },
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'วันที่เริ่มใช้ *',
-                          suffixIcon: Icon(Icons.calendar_month_outlined),
-                        ),
-                        child: Text(
-                          '${v.effectiveFrom.day.toString().padLeft(2, '0')}/'
-                          '${v.effectiveFrom.month.toString().padLeft(2, '0')}/'
-                          '${v.effectiveFrom.year}',
+                    ),
+                    if (helperMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        helperMessage!,
+                        style: TextStyle(
+                          color: helperMessageError
+                              ? Theme.of(context).colorScheme.error
+                              : Theme.of(context).colorScheme.primary,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    field(
-                      'รายละเอียด',
-                      v.description,
-                      (x) => v.description = x,
-                      width: double.infinity,
-                      required: false,
-                    ),
+                    ],
                     const SizedBox(height: 20),
-                    header(
-                      'ช่วงเวลาของกะ',
-                      () => setState(
-                        () => v.segments.add(
-                          ShiftSegment(sequenceNo: v.segments.length + 1),
-                        ),
-                      ),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final narrow = constraints.maxWidth < 650;
+                        final tabs = Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'รอบลงเวลาของกะ',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 12),
+                            for (final entry in v.rules.asMap().entries)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    alignment: Alignment.centerLeft,
+                                    backgroundColor: selectedRule == entry.key
+                                        ? timeUiTokens.primaryColor.withValues(
+                                            alpha: .12,
+                                          )
+                                        : null,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => selectedRule = entry.key),
+                                  child: Text(
+                                    entry.value.name.trim().isEmpty
+                                        ? 'รอบใหม่'
+                                        : entry.value.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'เลื่อนรอบขึ้น',
+                                  onPressed: selectedRule > 0
+                                      ? () => moveRule(-1)
+                                      : null,
+                                  icon: const Icon(Icons.arrow_upward),
+                                ),
+                                IconButton(
+                                  tooltip: 'เลื่อนรอบลง',
+                                  onPressed: selectedRule < v.rules.length - 1
+                                      ? () => moveRule(1)
+                                      : null,
+                                  icon: const Icon(Icons.arrow_downward),
+                                ),
+                              ],
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() {
+                                v.rules.add(
+                                  ShiftSessionRule(
+                                    sequenceNo: v.rules.length + 1,
+                                  ),
+                                );
+                                selectedRule = v.rules.length - 1;
+                              }),
+                              icon: const Icon(Icons.add),
+                              label: const Text('เพิ่มรายการ'),
+                            ),
+                          ],
+                        );
+                        final content = IndexedStack(
+                          index: selectedRule,
+                          children: [
+                            for (final entry in v.rules.asMap().entries)
+                              rule(entry.key, entry.value),
+                          ],
+                        );
+                        if (narrow) {
+                          return Column(
+                            children: [
+                              tabs,
+                              const SizedBox(height: 16),
+                              content,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 190, child: tabs),
+                            const SizedBox(width: 16),
+                            Expanded(child: content),
+                          ],
+                        );
+                      },
                     ),
-                    ...v.segments.asMap().entries.map(
-                      (e) => segment(e.key, e.value),
-                    ),
-                    const SizedBox(height: 20),
-                    header(
-                      'รอบลงเวลา',
-                      () => setState(
-                        () => v.rules.add(
-                          ShiftSessionRule(sequenceNo: v.rules.length + 1),
-                        ),
-                      ),
-                    ),
-                    ...v.rules.asMap().entries.map((e) => rule(e.key, e.value)),
                   ],
                 ),
               ),
@@ -521,13 +1038,13 @@ class _ShiftDialogState extends State<_ShiftDialog> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
+                    OutlinedButton(
+                      onPressed: saving ? null : () => Navigator.pop(context),
                       child: const Text('ยกเลิก'),
                     ),
                     const SizedBox(width: 8),
                     FilledButton.icon(
-                      onPressed: save,
+                      onPressed: saving ? null : save,
                       icon: const Icon(Icons.save_outlined),
                       label: const Text('บันทึก'),
                     ),
@@ -540,97 +1057,224 @@ class _ShiftDialogState extends State<_ShiftDialog> {
       ),
     ),
   );
-  Widget header(String text, VoidCallback add) => Row(
-    children: [
-      Expanded(
-        child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+  Widget effectiveDate() => InkWell(
+    onTap: () async {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: v.effectiveFrom,
+        firstDate: DateTime(
+          DateTime.now().year,
+          DateTime.now().month,
+          DateTime.now().day,
+        ),
+        lastDate: DateTime(DateTime.now().year + 5, 12, 31),
+      );
+      if (picked != null) {
+        setState(() => v.effectiveFrom = picked);
+      }
+    },
+    child: InputDecorator(
+      decoration: const InputDecoration(
+        labelText: 'วันที่เริ่มใช้ *',
+        suffixIcon: Icon(Icons.calendar_month_outlined),
       ),
-      OutlinedButton.icon(
-        onPressed: add,
-        icon: const Icon(Icons.add),
-        label: const Text('เพิ่มรายการ'),
-      ),
-    ],
-  );
-  Widget segment(int index, ShiftSegment x) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: 150,
-            child: DropdownButtonFormField<String>(
-              initialValue: x.type,
-              decoration: const InputDecoration(labelText: 'ประเภท'),
-              items: const [
-                DropdownMenuItem(value: 'WORK', child: Text('ทำงาน')),
-                DropdownMenuItem(value: 'BREAK', child: Text('พัก')),
-                DropdownMenuItem(value: 'OT', child: Text('OT')),
-              ],
-              onChanged: (z) => x.type = z!,
-            ),
-          ),
-          day('วันเริ่ม', x.startDay, (z) => x.startDay = z),
-          time('เวลาเริ่ม', x.startTime, (z) => x.startTime = z),
-          day('วันสิ้นสุด', x.endDay, (z) => x.endDay = z),
-          time('เวลาสิ้นสุด', x.endTime, (z) => x.endTime = z),
-          IconButton(
-            onPressed: v.segments.length > 1
-                ? () => setState(() => v.segments.removeAt(index))
-                : null,
-            icon: const Icon(Icons.delete_outline, color: Colors.red),
-          ),
-        ],
+      child: Text(
+        '${v.effectiveFrom.day.toString().padLeft(2, '0')}/'
+        '${v.effectiveFrom.month.toString().padLeft(2, '0')}/'
+        '${v.effectiveFrom.year}',
       ),
     ),
   );
-  Widget rule(int index, ShiftSessionRule x) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: field(
-                  'ชื่อรอบ *',
-                  x.name,
-                  (z) => x.name = z,
-                  width: double.infinity,
+  void moveRule(int direction) {
+    setState(() {
+      final selected = v.rules.removeAt(selectedRule);
+      selectedRule += direction;
+      v.rules.insert(selectedRule, selected);
+    });
+  }
+
+  Widget rule(int index, ShiftSessionRule x) {
+    final entry = punchGroup(
+      switch (x.type) {
+        'BREAK' => 'เข้าพัก',
+        'OT' => 'เริ่ม OT',
+        _ => 'เข้า',
+      },
+      [
+        timeSlot(
+          'เริ่มรับเข้า',
+          x.inStart,
+          (z) => x.inStart = z,
+          x.inStartDay,
+          (z) => x.inStartDay = z,
+        ),
+        timeSlot(
+          'เวลามาตรฐาน',
+          x.inTime,
+          (z) => x.inTime = z,
+          x.inDay,
+          (z) => x.inDay = z,
+        ),
+        timeSlot(
+          'สิ้นสุดรับเข้า',
+          x.inEnd,
+          (z) => x.inEnd = z,
+          x.inEndDay,
+          (z) => x.inEndDay = z,
+        ),
+      ],
+    );
+    final exit = punchGroup(
+      switch (x.type) {
+        'BREAK' => 'กลับจากพัก',
+        'OT' => 'สิ้นสุด OT',
+        _ => 'ออก',
+      },
+      [
+        timeSlot(
+          'เริ่มรับออก',
+          x.outStart,
+          (z) => x.outStart = z,
+          x.outStartDay,
+          (z) => x.outStartDay = z,
+        ),
+        timeSlot(
+          'เวลามาตรฐาน',
+          x.outTime,
+          (z) => x.outTime = z,
+          x.outDay,
+          (z) => x.outDay = z,
+        ),
+        timeSlot(
+          'สิ้นสุดรับออก',
+          x.outEnd,
+          (z) => x.outEnd = z,
+          x.outEndDay,
+          (z) => x.outEndDay = z,
+        ),
+      ],
+    );
+    return Card(
+      key: ValueKey((x, helperRevision)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Flexible(
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: x.type,
+                    decoration: const InputDecoration(labelText: 'ประเภท'),
+                    items: const [
+                      DropdownMenuItem(value: 'WORK', child: Text('ทำงาน')),
+                      DropdownMenuItem(value: 'BREAK', child: Text('พัก')),
+                      DropdownMenuItem(value: 'OT', child: Text('OT')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => x.type = value);
+                    },
+                  ),
                 ),
-              ),
-              IconButton(
-                onPressed: v.rules.length > 1
-                    ? () => setState(() => v.rules.removeAt(index))
-                    : null,
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              day('วันเข้างาน', x.inDay, (z) => x.inDay = z),
-              time('เวลาเข้างาน', x.inTime, (z) => x.inTime = z),
-              day('วันออกงาน', x.outDay, (z) => x.outDay = z),
-              time('เวลาออกงาน', x.outTime, (z) => x.outTime = z),
-              day('วันเริ่มรับเข้า', x.inStartDay, (z) => x.inStartDay = z),
-              time('เริ่มรับเข้า', x.inStart, (z) => x.inStart = z),
-              day('วันสิ้นสุดรับเข้า', x.inEndDay, (z) => x.inEndDay = z),
-              time('สิ้นสุดรับเข้า', x.inEnd, (z) => x.inEnd = z),
-              day('วันเริ่มรับออก', x.outStartDay, (z) => x.outStartDay = z),
-              time('เริ่มรับออก', x.outStart, (z) => x.outStart = z),
-              day('วันสิ้นสุดรับออก', x.outEndDay, (z) => x.outEndDay = z),
-              time('สิ้นสุดรับออก', x.outEnd, (z) => x.outEnd = z),
-            ],
-          ),
-        ],
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: field(
+                    'ชื่อรอบ *',
+                    x.name,
+                    (z) => setState(() => x.name = z),
+                    width: double.infinity,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'ลบรอบ',
+                  onPressed: v.rules.length > 1
+                      ? () => setState(() {
+                          v.rules.removeAt(index);
+                          selectedRule = selectedRule.clamp(
+                            0,
+                            v.rules.length - 1,
+                          );
+                        })
+                      : null,
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                entry,
+                const SizedBox(height: 24),
+                exit,
+                const SizedBox(height: 16),
+                Text(
+                  'วันอ้างอิง กำหนดว่าเวลาของช่องนั้นเป็นวันเริ่มกะหรือวันถัดไป เช่น กะข้ามคืนให้ออกเวลา 01:00 เลือกวันถัดไป\n'
+                  'เริ่มรับเข้า–สิ้นสุดรับเข้า คือช่วงเวลาที่ระบบรับรายการเข้า เช่น 06:00–12:00\n'
+                  'เริ่มรับออก–สิ้นสุดรับออก คือช่วงเวลาที่ระบบรับรายการออก เช่น 16:30–23:00\n'
+                  'เวลามาตรฐาน คือเวลาเข้าและออกที่กำหนดของรอบ เช่น เข้า 08:00 ออก 17:00 ใช้เทียบเวลามาสายและออกก่อนตามค่าที่กำหนด',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget timeSlot(
+    String label,
+    String value,
+    ValueChanged<String> change,
+    int offset,
+    ValueChanged<int> changeDay,
+  ) => Row(
+    children: [
+      Expanded(child: day('วันอ้างอิง', offset, changeDay)),
+      const SizedBox(width: 8),
+      Expanded(child: time(label, value, change)),
+    ],
+  );
+  Widget punchGroup(String title, List<Widget> slots) => Container(
+    padding: const EdgeInsets.only(left: 16),
+    decoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(color: timeUiTokens.primaryColor, width: 2),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: timeUiTokens.primaryColor,
+          ),
+        ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 660
+                ? 3
+                : constraints.maxWidth >= 440
+                ? 2
+                : 1;
+            final width = (constraints.maxWidth - 10 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 16,
+              children: [
+                for (final slot in slots) SizedBox(width: width, child: slot),
+              ],
+            );
+          },
+        ),
+      ],
     ),
   );
   Widget field(
@@ -663,6 +1307,7 @@ class _ShiftDialogState extends State<_ShiftDialog> {
   Widget day(String label, int value, ValueChanged<int> change) => SizedBox(
     width: 145,
     child: DropdownButtonFormField<int>(
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       items: const [
@@ -677,6 +1322,8 @@ class _ShiftDialogState extends State<_ShiftDialog> {
         width: 125,
         child: TextFormField(
           initialValue: value,
+          keyboardType: TextInputType.number,
+          inputFormatters: [_TimeFormatter()],
           decoration: InputDecoration(labelText: label, hintText: 'HH:mm'),
           validator: (x) =>
               RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(x ?? '')
@@ -685,13 +1332,133 @@ class _ShiftDialogState extends State<_ShiftDialog> {
           onChanged: change,
         ),
       );
-  void save() {
-    for (var i = 0; i < v.segments.length; i++) {
-      v.segments[i].sequenceNo = i + 1;
-    }
+  Future<void> save() async {
     for (var i = 0; i < v.rules.length; i++) {
       v.rules[i].sequenceNo = i + 1;
     }
-    if (form.currentState!.validate()) Navigator.pop(context, v);
+    if (form.currentState!.validate()) {
+      int minute(int day, String time) {
+        final parts = time.split(':');
+        return day * 1440 + int.parse(parts[0]) * 60 + int.parse(parts[1]);
+      }
+
+      for (var i = 0; i < v.rules.length; i++) {
+        final r = v.rules[i];
+        final inStart = minute(r.inStartDay, r.inStart);
+        final inTime = minute(r.inDay, r.inTime);
+        final inEnd = minute(r.inEndDay, r.inEnd);
+        final outStart = minute(r.outStartDay, r.outStart);
+        final outTime = minute(r.outDay, r.outTime);
+        final outEnd = minute(r.outEndDay, r.outEnd);
+        String point(int day, String time) =>
+            '${day == 0 ? 'วันเริ่มกะ' : 'วันถัดไป'} $time';
+        String? problem;
+        if (inStart >= inEnd) {
+          problem =
+              'เริ่มรับเข้า ${point(r.inStartDay, r.inStart)} ต้องก่อนสิ้นสุดรับเข้า ${point(r.inEndDay, r.inEnd)}';
+        } else if (outStart >= outEnd) {
+          problem =
+              'เริ่มรับออก ${point(r.outStartDay, r.outStart)} ต้องก่อนสิ้นสุดรับออก ${point(r.outEndDay, r.outEnd)}';
+        } else if (inTime < inStart || inTime > inEnd) {
+          problem =
+              'เวลาเข้ามาตรฐาน ${point(r.inDay, r.inTime)} อยู่นอกช่วงรับเข้า ${point(r.inStartDay, r.inStart)} ถึง ${point(r.inEndDay, r.inEnd)}';
+        } else if (outTime < outStart || outTime > outEnd) {
+          problem =
+              'เวลาออกมาตรฐาน ${point(r.outDay, r.outTime)} อยู่นอกช่วงรับออก ${point(r.outStartDay, r.outStart)} ถึง ${point(r.outEndDay, r.outEnd)}';
+        } else if (inTime >= outTime) {
+          problem =
+              'เวลาออกมาตรฐาน ${point(r.outDay, r.outTime)} ต้องหลังเวลาเข้ามาตรฐาน ${point(r.inDay, r.inTime)}';
+        }
+        if (problem != null) {
+          setState(() => selectedRule = i);
+          await showSaveError(
+            'รอบ ${r.name}\n\n$problem\n\nกรุณาปรับวันอ้างอิงหรือเวลาในช่องที่ระบุ แล้วบันทึกอีกครั้ง',
+          );
+          return;
+        }
+      }
+      setState(() => saving = true);
+      try {
+        await widget.onSave(v);
+        if (mounted) Navigator.pop(context, v);
+      } catch (e) {
+        if (mounted) await showSaveError(timeErrorText(e));
+      } finally {
+        if (mounted) setState(() => saving = false);
+      }
+      return;
+    }
+    final invalid = v.rules.indexWhere((rule) {
+      final times = [
+        rule.inStart,
+        rule.inTime,
+        rule.inEnd,
+        rule.outStart,
+        rule.outTime,
+        rule.outEnd,
+      ];
+      return rule.name.trim().isEmpty ||
+          times.any(
+            (time) => !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time),
+          );
+    });
+    if (invalid >= 0) setState(() => selectedRule = invalid);
+    await showSaveError('กรุณาตรวจสอบข้อมูลที่ระบุให้ถูกต้อง');
+  }
+
+  Future<void> showSaveError(String message) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(
+        'บันทึกข้อมูลไม่สำเร็จ',
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      content: Text(message),
+      actions: [
+        const Divider(),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ปิด'),
+        ),
+      ],
+    ),
+  );
+}
+
+class _TimeFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length > 4) digits = digits.substring(0, 4);
+    if (oldValue.text.length > newValue.text.length &&
+        oldValue.text.endsWith(':') &&
+        newValue.text.length == 2) {
+      digits = digits.substring(0, 1);
+    }
+    final formatted = digits.length >= 2
+        ? '${digits.substring(0, 2)}:${digits.substring(2)}'
+        : digits;
+    final beforeCursor = newValue.text
+        .substring(
+          0,
+          newValue.selection.extentOffset.clamp(0, newValue.text.length),
+        )
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length;
+    final cursor = (beforeCursor + (beforeCursor >= 2 ? 1 : 0)).clamp(
+      0,
+      formatted.length,
+    );
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
   }
 }

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>แบบร่างสร้างรอบการลงเวลารายปี</title>
+  <style>
+    :root{font-family:Tahoma,Arial,sans-serif;color:#202824;background:#f5f4f8;--primary:#6637bd;--soft:#f0ebf8;--line:#ded7e9;--red:#b91c1c}
+    *{box-sizing:border-box}body{margin:0;padding:24px}.shell{max-width:1360px;margin:auto;background:#fff;border:1px solid var(--line);border-radius:4px}.header,.footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px}.header{border-bottom:1px solid var(--line)}h1{font-size:22px;margin:0}h2{font-size:19px;margin:0 0 6px}p{margin:0;color:#657078;font-size:14px;line-height:1.6}.content{padding:24px}.steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}.step{border:1px solid var(--line);background:#fff;color:#56515f;border-radius:4px;padding:12px 16px;cursor:pointer;font:inherit}.step.active{background:var(--soft);border-color:var(--primary);color:var(--primary);font-weight:bold}.num{display:inline-grid;place-items:center;width:24px;height:24px;margin-right:8px;border-radius:50%;background:#e5d9f7;color:var(--primary);font-size:13px}.panel{border:1px solid var(--line);border-radius:4px;padding:24px}.intro{margin-bottom:24px}.grid{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:20px 16px}.span2{grid-column:span 2}label{display:block;color:var(--primary);font-size:14px;margin-bottom:7px}input,select{width:100%;height:50px;padding:0 12px;border:1px solid #d5cedf;border-radius:4px;background:#fff;color:#202824;font:inherit}button{font:inherit;cursor:pointer}.btn{min-height:48px;padding:0 18px;border:1px solid var(--primary);border-radius:4px;background:white;color:var(--primary);font-weight:bold}.primary{background:var(--primary);color:white}.danger{border-color:var(--red);color:var(--red)}.footer{border-top:1px solid var(--line);justify-content:flex-end}.toolbar{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:20px 0}.toolbar .field{width:180px}.days{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 24px}.day{display:flex;align-items:center;gap:6px;background:#f6f3fa;border:1px solid var(--line);padding:10px;border-radius:4px;font-size:14px}.day input{width:16px;height:16px;accent-color:var(--red)}.day:has(input:checked){background:#ffebeb;color:var(--red);border-color:#f0c4c4}.shifts{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.shifts .field{width:250px}.list{border:1px solid var(--line);border-radius:4px}.item{display:grid;grid-template-columns:210px 240px 1fr;align-items:center;gap:16px;padding:16px;border-bottom:1px solid var(--line)}.item:last-child{border-bottom:0}.item:nth-child(odd){background:#faf8fd}.badge{display:inline-block;padding:7px 10px;border-radius:4px;background:#eae2f8;color:#55309d;font-size:14px}.muted{font-size:13px;color:#68736e}.empty{padding:25px;color:#68736e}.hidden{display:none!important}.top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.top input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}.top label{margin:0;color:#202824}.top .field{flex:1;min-width:220px}@media(max-width:760px){body{padding:8px}.content{padding:16px}.grid{grid-template-columns:1fr 1fr}.item{grid-template-columns:1fr}.span2{grid-column:span 2}.footer{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <div class="header"><h1>สร้างรอบการลงเวลารายปี</h1><span class="muted">แบบร่างสำหรับตรวจหน้าจอ</span></div>
+  <div class="content">
+    <nav class="steps" aria-label="ขั้นตอน">
+      <button class="step active" data-step="1"><span class="num">1</span>รูปแบบและช่วงปี</button>
+      <button class="step" data-step="2"><span class="num">2</span>ตารางทำงานและวันหยุด</button>
+      <button class="step" data-step="3"><span class="num">3</span>ตรวจสอบรอบรายปี</button>
+    </nav>
+    <section class="panel" data-panel="1">
+      <div class="intro"><h2>1. กำหนดรูปแบบรอบ</h2><p>ระบุชื่อ เลือกรูปแบบและช่วงปีที่ต้องการสร้าง</p></div>
+      <div class="top"><input id="active" type="checkbox" checked><label for="active">สถานะใช้งาน</label><div class="field"><label for="name">ชื่อรอบ *</label><input id="name" placeholder="ระบุชื่อรอบ"></div></div>
+      <div class="grid">
+        <div><label for="type">รูปแบบ</label><select id="type"><option value="weekly">ประจำสัปดาห์</option><option value="interval" selected>สลับทุก N วัน</option><option value="monthly">ช่วงวันที่ประจำเดือน</option></select></div>
+        <div><label for="fromYear">เริ่มปี</label><select id="fromYear"></select></div>
+        <div><label for="toYear">ถึงปี</label><select id="toYear"></select></div>
+        <div><label for="start">วันที่เริ่มนับ</label><input id="start" type="date" value="2026-01-01"></div>
+        <div id="intervalField"><label for="interval">สลับทุกกี่วัน</label><input id="interval" type="number" value="7" min="1" max="366"></div>
+        <div id="monthlyField" class="hidden"><label for="monthly">วันเริ่มแต่ละช่วง (1–28)</label><input id="monthly" value="5,21"></div>
+      </div>
+    </section>
+    <section class="panel hidden" data-panel="2">
+      <div class="intro"><h2>2. กำหนดตารางทำงาน</h2><p>เลือกวันหยุดประจำสัปดาห์ และลำดับตารางทำงานที่ต้องการสลับ</p></div>
+      <label>วันหยุดประจำสัปดาห์</label><div class="days" id="days"></div>
+      <label>ลำดับตารางทำงาน</label><div class="shifts" id="shifts"></div>
+      <div class="toolbar"><button class="btn" id="addShift">＋ เพิ่มลำดับตารางทำงาน</button><button class="btn" id="removeShift">ลบลำดับสุดท้าย</button></div>
+      <p>ระบบจะสลับตารางตามลำดับที่เลือก และวนกลับไปเริ่มที่ลำดับแรก</p>
+    </section>
+    <section class="panel hidden" data-panel="3">
+      <div class="intro"><h2>3. ตรวจสอบรอบรายปี</h2><p>เลือกปีเพื่อตรวจสอบช่วงวันที่ ตารางทำงาน และวันหยุดก่อนบันทึก</p></div>
+      <div class="toolbar"><div class="field"><label for="resultYear">ประจำปี</label><select id="resultYear"></select></div><button class="btn danger" id="reset">เริ่มต้นใหม่</button><button class="btn danger" id="deleteYear">ลบเฉพาะปีที่เลือก</button><button class="btn danger" id="deleteAll">ลบทั้งหมดที่ยังไม่ได้ใช้งาน</button></div>
+      <div class="list" id="results"><div class="empty">ยังไม่มีรายการ กดช่วยสร้างในขั้นตอนที่ 2</div></div>
+      <p style="margin-top:14px">ปุ่มลบใช้สำหรับรอบที่บันทึกแล้ว ซึ่งยังไม่เริ่มใช้และยังไม่ผูกกลุ่ม โดยมีหน้าต่างยืนยันก่อนลบ</p>
+    </section>
+  </div>
+  <div class="footer"><button class="btn" id="back">ย้อนกลับ</button><button class="btn primary" id="next">ถัดไป</button><button class="btn primary hidden" id="save">บันทึกตาราง</button></div>
+</main>
+<script>
+  const labels=['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์','อาทิตย์'];
+  const el=id=>document.getElementById(id); let current=1, generated=false, shiftCount=1;
+  for(let year=2026;year<=2031;year++) for(const id of ['fromYear','toYear','resultYear']) el(id).add(new Option(year,year));
+  el('days').innerHTML=labels.map((d,i)=>`<label class="day"><input type="checkbox" ${i===6?'checked':''}>${d}</label>`).join('');
+  function drawShifts(){el('shifts').innerHTML=Array.from({length:shiftCount},(_,i)=>`<div class="field"><label>ตารางทำงานเริ่มต้นที่ ${i+1}</label><select><option value="">เลือกตารางทำงาน</option><option>กะเช้า</option><option>กะบ่าย</option><option>กะค่ำ</option></select></div>`).join('')}
+  function show(n){current=n;document.querySelectorAll('[data-panel]').forEach(p=>p.classList.toggle('hidden',+p.dataset.panel!==n));document.querySelectorAll('[data-step]').forEach(b=>b.classList.toggle('active',+b.dataset.step===n));el('back').classList.toggle('hidden',n===1);el('next').classList.toggle('hidden',n===3);el('save').classList.toggle('hidden',n!==3);el('next').textContent=n===2?'ช่วยสร้างช่วงวันที่':'ถัดไป'}
+  function render(){if(!generated){el('results').innerHTML='<div class="empty">ยังไม่มีรายการ กดช่วยสร้างในขั้นตอนที่ 2</div>';return} const year=el('resultYear').value;el('results').innerHTML=[['01/01','07/01','กะเช้า'],['08/01','14/01','กะบ่าย'],['15/01','21/01','กะเช้า']].map(x=>`<div class="item"><strong>${x[0]}/${year} – ${x[1]}/${year}</strong><span class="badge">${x[2]}</span><span class="muted">วันหยุด: อาทิตย์</span></div>`).join('')}
+  document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>show(+b.dataset.step));el('back').onclick=()=>show(current-1);el('next').onclick=()=>{if(current===2){generated=true;render()}show(current+1)};
+  el('type').onchange=()=>{el('intervalField').classList.toggle('hidden',el('type').value!=='interval');el('monthlyField').classList.toggle('hidden',el('type').value!=='monthly')};
+  el('addShift').onclick=()=>{if(shiftCount<4){shiftCount++;drawShifts()}};el('removeShift').onclick=()=>{if(shiftCount>1){shiftCount--;drawShifts()}};el('resultYear').onchange=render;el('reset').onclick=()=>{if(confirm('ล้างรายการที่สร้างและยังไม่ได้บันทึกหรือไม่?')){generated=false;render()}};
+  for(const id of ['deleteYear','deleteAll'])el(id).onclick=()=>alert('แบบร่าง: ระบบจะแสดงรายการที่เข้าเงื่อนไขและถามยืนยันก่อนลบ');el('save').onclick=()=>alert('แบบร่างสำหรับตรวจหน้าจอ ยังไม่บันทึกข้อมูล');drawShifts();show(1);
+</script>
+</body>
+</html>

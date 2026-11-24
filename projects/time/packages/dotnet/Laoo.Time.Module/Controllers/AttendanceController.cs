@@ -136,7 +136,7 @@ WHERE R.CompanyID=@CompanyID AND R.IsCurrent=1
         await using var command = new SqlCommand($"""
 SELECT R.AttendanceResultID,R.EmployeeID,E.EmployeeCode,E.FullName,R.WorkDate,R.StatusCode,
        R.ScheduledWorkMinutes,R.ActualWorkMinutes,R.LateMinutes,R.EarlyMinutes,R.UnresolvedReason,R.ResultVersion,
-       LA.LeaveMinutes,LA.LeaveTypeNames
+       LA.LeaveMinutes,LA.LeaveTypeNames,R.ActualOvertimeMinutes
 FROM dbo.TDTMAttendanceResult R
 JOIN dbo.TDADEmployee E ON E.EmployeeID=R.EmployeeID AND E.CompanyID=R.CompanyID
 OUTER APPLY(SELECT SUM(A.AppliedLeaveMinutes) LeaveMinutes,STRING_AGG(T.LeaveTypeName,N', ') LeaveTypeNames FROM dbo.TDTMAttendanceLeaveApplication A JOIN dbo.TDTMLeaveRequest L ON L.RequestID=A.LeaveRequestID JOIN dbo.TDTMLeaveType T ON T.LeaveTypeID=L.LeaveTypeID WHERE A.AttendanceResultID=R.AttendanceResultID AND A.IsActive=1)LA
@@ -159,6 +159,7 @@ OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
                 statusCode = reader.GetString(5),
                 scheduledWorkMinutes = reader.GetInt32(6),
                 actualWorkMinutes = reader.GetInt32(7),
+                actualOvertimeMinutes = reader.GetInt32(14),
                 lateMinutes = reader.GetInt32(8),
                 earlyMinutes = reader.GetInt32(9),
                 unresolvedReason = reader.IsDBNull(10) ? null : reader.GetString(10),

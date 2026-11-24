@@ -15,6 +15,33 @@ public sealed class ScheduleGroupsController(IConfiguration configuration) : Con
 {
     private const string MenuCode = "27002";
     public sealed record ScheduleGroupSaveRequest(string GroupCode,string GroupName,string? DescriptionText,bool IsActive,string? RowVersion);
+    public sealed record ScheduleGroupMemberSave(long EmployeeId,long WorkScheduleGroupId);
+    public sealed record ScheduleGroupMembersSaveRequest(DateOnly EffectiveFrom,List<ScheduleGroupMemberSave> Members);
+
+    [HttpGet("{id:long}/members")]
+    public async Task<IActionResult> Members(long id,CancellationToken token)
+    {
+        if(!Scope(out var companyId,out _))return Forbid(); await using var c=await Open(token);
+        if(!await Can(c,"VIEW",token))return Forbid();
+        await using var owned=new SqlCommand("SELECT COUNT(1) FROM dbo.TDTMWorkScheduleGroup WHERE CompanyID=@C AND WorkScheduleGroupID=@G",c); Add(owned,"@C",SqlDbType.BigInt,companyId); Add(owned,"@G",SqlDbType.BigInt,id); if(Convert.ToInt32(await owned.ExecuteScalarAsync(token))==0)return NotFound();
+        var divisions=await Lookup(c,"SELECT DISTINCT O.OrgUnitID id,O.NameTH name FROM dbo.TDADEmployee E JOIN dbo.TDADOrganizationUnit O ON O.CompanyID=E.CompanyID AND O.OrgUnitID=E.DivisionOrgUnitID WHERE E.CompanyID=@C AND E.IsActive=1 ORDER BY O.NameTH",companyId,token);
+        var departments=await Lookup(c,"SELECT DISTINCT O.OrgUnitID id,O.NameTH name FROM dbo.TDADEmployee E JOIN dbo.TDADOrganizationUnit O ON O.CompanyID=E.CompanyID AND O.OrgUnitID=E.DepartmentOrgUnitID WHERE E.CompanyID=@C AND E.IsActive=1 ORDER BY O.NameTH",companyId,token);
+        await using var q=new SqlCommand(@"SELECT E.EmployeeID,E.EmployeeCode,E.FullName,E.NickName,E.DivisionOrgUnitID,DV.NameTH,E.DepartmentOrgUnitID,DP.NameTH,A.WorkScheduleGroupID
+FROM dbo.TDADEmployee E LEFT JOIN dbo.TDADOrganizationUnit DV ON DV.CompanyID=E.CompanyID AND DV.OrgUnitID=E.DivisionOrgUnitID LEFT JOIN dbo.TDADOrganizationUnit DP ON DP.CompanyID=E.CompanyID AND DP.OrgUnitID=E.DepartmentOrgUnitID OUTER APPLY(SELECT TOP(1) A.WorkScheduleGroupID FROM dbo.TDTMWorkScheduleGroupAssignment A WHERE A.CompanyID=E.CompanyID AND A.EmployeeID=E.EmployeeID AND A.IsActive=1 AND A.EffectiveFrom<=CONVERT(date,GETDATE()) AND(A.EffectiveTo IS NULL OR A.EffectiveTo>=CONVERT(date,GETDATE())) ORDER BY A.EffectiveFrom DESC) A WHERE E.CompanyID=@C AND E.IsActive=1 ORDER BY E.EmployeeCode",c); Add(q,"@C",SqlDbType.BigInt,companyId); await using var r=await q.ExecuteReaderAsync(token); var employees=new List<object>(); while(await r.ReadAsync(token)) employees.Add(new{employeeId=r.GetInt64(0),employeeCode=r.GetString(1),fullName=r.GetString(2),nickName=r.IsDBNull(3)?null:r.GetString(3),divisionId=r.IsDBNull(4)?null:(long?)r.GetInt64(4),divisionName=r.IsDBNull(5)?null:r.GetString(5),departmentId=r.IsDBNull(6)?null:(long?)r.GetInt64(6),departmentName=r.IsDBNull(7)?null:r.GetString(7),currentGroupId=r.IsDBNull(8)?null:(long?)r.GetInt64(8)});
+        var groups=await Lookup(c,"SELECT WorkScheduleGroupID id,GroupName name FROM dbo.TDTMWorkScheduleGroup WHERE CompanyID=@C AND IsActive=1 ORDER BY GroupName",companyId,token);
+        return Ok(new{divisions,departments,employees,groups});
+    }
+
+    [HttpPost("{id:long}/members")]
+    public async Task<IActionResult> SaveMembers(long id,ScheduleGroupMembersSaveRequest request,CancellationToken token)
+    {
+        if(!Scope(out var companyId,out var userId))return Forbid(); if(request.EffectiveFrom<DateOnly.FromDateTime(DateTime.Today)||request.Members is null)return BadRequest(new{message="วันที่เริ่มใช้หรือสมาชิกไม่ถูกต้อง"}); await using var c=await Open(token); if(!await Can(c,"EDIT",token))return Forbid();
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,token); try {
+            if(!await Exists(c,tx,"TDTMWorkScheduleGroup","WorkScheduleGroupID",companyId,id,token))return NotFound();
+            foreach(var m in request.Members){if(!await Exists(c,tx,"TDADEmployee","EmployeeID",companyId,m.EmployeeId,token)||!await Exists(c,tx,"TDTMWorkScheduleGroup","WorkScheduleGroupID",companyId,m.WorkScheduleGroupId,token))throw new InvalidOperationException("พนักงานหรือกลุ่มตารางไม่อยู่ในบริษัท"); await CloseOpen(c,tx,companyId,m.EmployeeId,request.EffectiveFrom,userId,token); await using var q=new SqlCommand("INSERT dbo.TDTMWorkScheduleGroupAssignment(CompanyID,EmployeeID,WorkScheduleGroupID,EffectiveFrom,Reason,IsActive,CreateBy)VALUES(@C,@E,@G,@F,N'กำหนดจากกลุ่มตาราง',1,@U)",c,tx); Add(q,"@C",SqlDbType.BigInt,companyId);Add(q,"@E",SqlDbType.BigInt,m.EmployeeId);Add(q,"@G",SqlDbType.BigInt,m.WorkScheduleGroupId);Add(q,"@F",SqlDbType.Date,request.EffectiveFrom.ToDateTime(TimeOnly.MinValue));Add(q,"@U",SqlDbType.BigInt,userId);await q.ExecuteNonQueryAsync(token);}
+            await tx.CommitAsync(token); return NoContent();
+        } catch(InvalidOperationException e){await tx.RollbackAsync(token);return Conflict(new{message=e.Message});} catch {await tx.RollbackAsync(token);throw;}
+    }
 
     [HttpGet("actions")]
     public async Task<IActionResult> Actions(CancellationToken token)
@@ -31,7 +58,7 @@ public sealed class ScheduleGroupsController(IConfiguration configuration) : Con
         await using var c=await Open(token);if(!await Can(c,"VIEW",token))return Forbid();search=Clean(search);
         const string where="FROM dbo.TDTMWorkScheduleGroup G WHERE G.CompanyID=@CompanyID AND (@Active IS NULL OR G.IsActive=@Active) AND (@Search IS NULL OR G.GroupCode LIKE N'%'+@Search+N'%' OR G.GroupName LIKE N'%'+@Search+N'%')";
         await using var count=new SqlCommand($"SELECT COUNT_BIG(1) {where}",c);Bind(count,companyId,search,isActive);var total=Convert.ToInt64(await count.ExecuteScalarAsync(token));
-        await using var cmd=new SqlCommand($"SELECT G.WorkScheduleGroupID,G.GroupCode,G.GroupName,G.DescriptionText,G.IsActive,CONVERT(varchar(32),G.RowVersion,2),(SELECT COUNT(*) FROM dbo.TDTMWorkScheduleGroupAssignment A WHERE A.CompanyID=G.CompanyID AND A.WorkScheduleGroupID=G.WorkScheduleGroupID AND A.IsActive=1 AND A.EffectiveFrom<=CONVERT(date,GETDATE()) AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=CONVERT(date,GETDATE()))) MemberCount {where} ORDER BY G.GroupCode,G.WorkScheduleGroupID OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",c);Bind(cmd,companyId,search,isActive);Add(cmd,"@Offset",SqlDbType.Int,(page-1)*pageSize);Add(cmd,"@Take",SqlDbType.Int,pageSize);
+        await using var cmd=new SqlCommand($"SELECT G.WorkScheduleGroupID,G.GroupCode,G.GroupName,G.DescriptionText,G.IsActive,CONVERT(varchar(16),CONVERT(binary(8),G.RowVersion),2),(SELECT COUNT(*) FROM dbo.TDTMWorkScheduleGroupAssignment A WHERE A.CompanyID=G.CompanyID AND A.WorkScheduleGroupID=G.WorkScheduleGroupID AND A.IsActive=1 AND A.EffectiveFrom<=CONVERT(date,GETDATE()) AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=CONVERT(date,GETDATE()))) MemberCount {where} ORDER BY G.GroupCode,G.WorkScheduleGroupID OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY",c);Bind(cmd,companyId,search,isActive);Add(cmd,"@Offset",SqlDbType.Int,(page-1)*pageSize);Add(cmd,"@Take",SqlDbType.Int,pageSize);
         await using var r=await cmd.ExecuteReaderAsync(token);var items=new List<object>();while(await r.ReadAsync(token))items.Add(new{workScheduleGroupId=r.GetInt64(0),groupCode=r.GetString(1),groupName=r.GetString(2),descriptionText=r.IsDBNull(3)?null:r.GetString(3),isActive=r.GetBoolean(4),rowVersion=r.GetString(5),memberCount=r.GetInt32(6)});return Ok(new{total,page,pageSize,items});
     }
 
@@ -90,5 +117,8 @@ public sealed class ScheduleGroupsController(IConfiguration configuration) : Con
     private static async Task<string> Caption(SqlConnection c,CancellationToken t){await using var q=new SqlCommand("SELECT TOP(1) MenuName FROM dbo.TDADMainMenu WHERE MenuCode=@Code",c);Add(q,"@Code",SqlDbType.Char,MenuCode,5);return Convert.ToString(await q.ExecuteScalarAsync(t))??"กลุ่มตารางทำงาน";}
     private static void Bind(SqlCommand c,long id,string? search,bool? active){Add(c,"@CompanyID",SqlDbType.BigInt,id);Add(c,"@Search",SqlDbType.NVarChar,search,150);Add(c,"@Active",SqlDbType.Bit,active);}
     private static void BindSave(SqlCommand c,long id,long user,ScheduleGroupSaveRequest r){Add(c,"@CompanyID",SqlDbType.BigInt,id);Add(c,"@Code",SqlDbType.NVarChar,r.GroupCode.Trim().ToUpperInvariant(),30);Add(c,"@Name",SqlDbType.NVarChar,r.GroupName.Trim(),150);Add(c,"@Description",SqlDbType.NVarChar,Clean(r.DescriptionText),500);Add(c,"@Active",SqlDbType.Bit,r.IsActive);Add(c,"@UserID",SqlDbType.BigInt,user);}
+    private static async Task<List<object>> Lookup(SqlConnection c,string sql,long company,CancellationToken t){await using var q=new SqlCommand(sql,c);Add(q,"@C",SqlDbType.BigInt,company);await using var r=await q.ExecuteReaderAsync(t);var x=new List<object>();while(await r.ReadAsync(t))x.Add(new{id=r.GetInt64(0),name=r.GetString(1)});return x;}
+    private static async Task<bool> Exists(SqlConnection c,SqlTransaction tx,string table,string key,long company,long value,CancellationToken t){await using var q=new SqlCommand($"SELECT COUNT_BIG(1) FROM dbo.{table} WHERE CompanyID=@C AND {key}=@V AND IsActive=1",c,tx);Add(q,"@C",SqlDbType.BigInt,company);Add(q,"@V",SqlDbType.BigInt,value);return Convert.ToInt64(await q.ExecuteScalarAsync(t))>0;}
+    private static async Task CloseOpen(SqlConnection c,SqlTransaction tx,long company,long employee,DateOnly from,long user,CancellationToken t){await using var q=new SqlCommand("UPDATE dbo.TDTMWorkScheduleGroupAssignment SET EffectiveTo=DATEADD(day,-1,@F),UpdateDate=SYSDATETIME(),UpdateBy=@U WHERE CompanyID=@C AND EmployeeID=@E AND IsActive=1 AND EffectiveFrom<@F AND(EffectiveTo IS NULL OR EffectiveTo>=@F)",c,tx);Add(q,"@C",SqlDbType.BigInt,company);Add(q,"@E",SqlDbType.BigInt,employee);Add(q,"@F",SqlDbType.Date,from.ToDateTime(TimeOnly.MinValue));Add(q,"@U",SqlDbType.BigInt,user);await q.ExecuteNonQueryAsync(t);}
     private static string? Clean(string? x)=>string.IsNullOrWhiteSpace(x)?null:x.Trim();private static void Add(SqlCommand c,string n,SqlDbType t,object? v,int s=0){var p=s==0?c.Parameters.Add(n,t):c.Parameters.Add(n,t,s);p.Value=v??DBNull.Value;}
 }
