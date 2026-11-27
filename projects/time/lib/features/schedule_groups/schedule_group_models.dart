@@ -79,7 +79,7 @@ class ScheduleGroupMemberOption {
   ScheduleGroupMemberOption.fromJson(Map<String,dynamic> j)
       : id=(j['employeeId'] as num).toInt(), code=j['employeeCode']?.toString()??'', name=j['fullName']?.toString()??'', nick=j['nickName']?.toString()??'', divisionId=(j['divisionId'] as num?)?.toInt(), divisionName=j['divisionName']?.toString()??'', departmentId=(j['departmentId'] as num?)?.toInt(), departmentName=j['departmentName']?.toString()??'', currentGroupId=(j['currentGroupId'] as num?)?.toInt();
   final int id; final String code,name,nick,divisionName,departmentName; final int? divisionId,departmentId,currentGroupId;
-  String get display => nick.isEmpty ? '$code — $name' : '$code — $name ($nick)';
+  String get display => nick.isEmpty ? name : '$name ($nick)';
 }
 class ScheduleGroupMemberLookup {
   ScheduleGroupMemberLookup.fromJson(Map<String,dynamic> j)
