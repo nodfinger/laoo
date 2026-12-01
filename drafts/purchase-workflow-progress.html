@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ต้นแบบงานจัดซื้อและติดตามงาน</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#263634;font:16px "Segoe UI",Tahoma,sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}header{background:white;border-bottom:1px solid #d5e4e4;padding:16px 24px;display:flex;gap:20px;align-items:center}.brand{font-weight:700;color:#129baa}nav{display:flex;gap:8px;flex-wrap:wrap}nav button,.outline{background:white;border:1px solid #a4b5b3;color:#167866;border-radius:4px;padding:10px 16px}nav button.active,.primary{background:#18765e;color:white;border:1px solid #18765e;border-radius:4px;padding:10px 16px}.shell{padding:10px;max-width:1600px;margin:auto}.card{background:white;border-radius:4px;padding:20px;margin-bottom:10px}.title{display:flex;justify-content:space-between;gap:12px;align-items:center}h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}h3{font-size:17px;margin:0}.muted{color:#6d7c82;font-size:14px}.hint{background:#e9f7f4;color:#356b5d;padding:10px 14px;border-radius:4px;margin-top:12px}.layout{display:grid;grid-template-columns:250px 1fr;gap:10px}.rail{padding:10px}.rail summary{background:#e4f2f3;color:#008e9f;font-weight:bold;padding:13px;cursor:pointer;border-radius:4px}.status{padding:10px;border-bottom:1px solid #e5eded;display:flex;justify-content:space-between;cursor:pointer;color:#008e9f}.status.selected{background:#e6f5f7}.filters{display:flex;gap:8px;flex-wrap:wrap}.filters input,.filters select,textarea,select{border:1px solid #cad9d8;border-radius:4px;padding:10px;background:white;color:#263634}.filters input{min-width:220px}.row{border:1px solid #d3e0dd;border-radius:4px;margin-top:10px;overflow:hidden}.rowhead{padding:14px 16px;display:flex;align-items:center;gap:12px;cursor:pointer;background:#f8fbfa}.rowhead strong{flex:1}.tag{border-radius:4px;padding:5px 10px;font-size:14px;background:#dff3ea;color:#18765e}.tag.wait{background:#fff0cb;color:#90630a}.tag.stop{background:#ffe4e4;color:#a42828}.docbody{padding:16px;border-top:1px solid #d9e4e2}.meta{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:14px}.item{border:1px solid #d1dfdd;border-radius:4px;margin:8px 0}.item summary{padding:12px;cursor:pointer;display:flex;gap:12px;align-items:center}.item summary strong{flex:1}.itembody{border-top:1px solid #dce6e4;padding:14px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.actions button{border-radius:4px}.detail{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.timeline{border-left:2px solid #9ecbbd;padding-left:16px;margin:12px 0}.timeline div{padding:5px 0}.note{border-top:1px solid #dce6e4;padding-top:12px;margin-top:12px}dialog{border:0;border-radius:4px;padding:0;width:min(590px,95vw);box-shadow:0 12px 55px #0004}dialog::backdrop{background:#0008}.modalhead,.modalbody,.modalfoot{padding:18px 20px}.modalhead{border-bottom:1px solid #cedbd8}.modalfoot{border-top:1px solid #cedbd8;display:flex;justify-content:flex-end;gap:8px}.modalbody label{display:block;margin:12px 0 5px}.modalbody textarea,.modalbody select{width:100%}.modalbody textarea{height:95px}@media(max-width:750px){.layout{grid-template-columns:1fr}.detail{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<header><div class="brand">▣ &nbsp; Royal plus</div><nav><button class="active" data-page="purchase">งานจัดซื้อ / งานรับผิดชอบ</button><button data-page="tracking">ติดตามงานของฉัน</button></nav></header>
+<main class="shell">
+<section class="card"><div class="title"><h1 id="page-title">งานจัดซื้อ / งานรับผิดชอบ</h1><span class="muted">ตัวอย่างข้อมูลสำหรับออกแบบ</span></div><div class="hint">ผู้ดูแลตามที่กำหนด &nbsp; <strong>ไอซ์ · จัดซื้อ</strong></div></section>
+<div class="layout"><aside><div class="card rail"><details open><summary>สถานะงานหลังอนุมัติ</summary><div id="statuses"></div></details></div><div class="card muted">แสดงเอกสารที่ผ่านการอนุมัติแล้ว</div></aside>
+<div><section class="card filters"><input placeholder="ค้นหาเลขที่เอกสารหรือผู้ขอ"><select><option>ฝ่ายทั้งหมด</option><option>Information</option></select><select><option>แผนกทั้งหมด</option><option>IT</option></select><select><option>พนักงานทั้งหมด</option><option>ไอซ์</option></select><select><option>ระดับความต้องการทั้งหมด</option><option>ด่วน</option></select><button class="outline" id="clear">ล้างตัวกรอง</button></section>
+<section class="card"><div class="title"><h2>รายการงาน</h2><span class="muted" id="count"></span></div><div id="documents"></div></section></div></div>
+</main>
+<dialog id="action-dialog"><div class="modalhead"><h2 id="dialog-title">ดำเนินการ</h2></div><div class="modalbody"><div id="dialog-doc"></div><div id="dialog-fields"></div></div><div class="modalfoot"><button class="outline" id="cancel">ปิด</button><button class="primary" id="confirm">ยืนยัน</button></div></dialog>
+<script>
+const items=[{name:'Computer',qty:'2 เครื่อง',status:'กำลังดำเนินการ',owner:'ไอซ์',priority:'ปกติ',history:['28/11/2569 09:40 · ไอซ์ · เริ่มหาสินค้า','28/11/2569 09:20 · ไอซ์ · รับงาน']},{name:'จอภาพ 24 นิ้ว',qty:'2 เครื่อง',status:'ยังไม่รับงาน',owner:'ยังไม่กำหนด',priority:'ด่วน',history:['28/11/2569 09:00 · ระบบ · เอกสารผ่านการอนุมัติ']}];
+const statuses=['ทั้งหมด','ยังไม่รับงาน','รับงานแล้ว','กำหนดผู้รับผิดชอบแล้ว','กำลังดำเนินการ','หยุดชั่วคราว','ตีกลับ','รอผู้ขอประเมิน','ประเมินแล้ว','ปิดงานแล้ว'];
+let page='purchase',selected='ทั้งหมด',pending=null;
+const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(){document.getElementById('page-title').textContent=page==='purchase'?'งานจัดซื้อ / งานรับผิดชอบ':'ติดตามงานของฉัน';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('statuses').innerHTML=statuses.map(s=>'<div class="status '+(selected===s?'selected':'')+'" data-status="'+s+'"><span>'+s+'</span><span>'+(s==='ทั้งหมด'?items.length:items.filter(i=>i.status===s).length)+'</span></div>').join('');const visible=items.map((item,index)=>({item,index})).filter(x=>selected==='ทั้งหมด'||x.item.status===selected);document.getElementById('count').textContent=visible.length+' รายการสินค้า';document.getElementById('documents').innerHTML=visible.length?'<div class="row"><div class="rowhead"><strong>▤ &nbsp; PR26110001</strong><span class="tag">อนุมัติแล้ว</span><span class="muted">2 รายการ</span></div><div class="docbody"><div class="meta"><span>ผู้ขอ <strong>น.ส.พรพิสุทธิ์ (เพรส)</strong></span><span>ฝ่าย Information · แผนก IT</span><span>วันที่ขอ 24/11/2569</span></div>'+visible.map(({item:i,index:n})=>'<details class="item"><summary><strong>'+(n+1)+'. '+escapeHtml(i.name)+'</strong><span class="tag '+(i.status==='หยุดชั่วคราว'?'wait':i.status==='ตีกลับ'?'stop':'')+'">'+escapeHtml(i.status)+'</span><span>⌄</span></summary><div class="itembody"><div class="detail"><div><span class="muted">จำนวน</span><br>'+escapeHtml(i.qty)+'</div><div><span class="muted">ระดับความต้องการ</span><br>'+escapeHtml(i.priority)+'</div><div><span class="muted">ผู้รับผิดชอบ</span><br>'+escapeHtml(i.owner)+'</div></div><div class="note"><strong>ความคืบหน้า</strong><div class="timeline">'+i.history.map(h=>'<div>'+escapeHtml(h)+'</div>').join('')+'</div></div><div class="actions">'+(page==='purchase'?['รับงาน','กำหนดผู้รับผิดชอบ','เริ่มงาน','บันทึกความคืบหน้า','หยุดชั่วคราว','ดำเนินงานต่อ','ตีกลับ','ส่งประเมิน','ปิดงาน']:['ดูรายละเอียด','ประเมิน','รับทราบ']).map(a=>'<button class="outline" data-index="'+n+'" data-action="'+a+'">'+a+'</button>').join('')+'</div></div></details>').join('')+'</div></div>':'<p class="muted">ไม่พบรายการตามสถานะ</p>';document.querySelectorAll('[data-status]').forEach(el=>el.onclick=()=>{selected=el.dataset.status;render()});document.querySelectorAll('[data-action]').forEach(el=>el.onclick=()=>openAction(Number(el.dataset.index),el.dataset.action))}
+function openAction(index,action){pending={index,action};document.getElementById('dialog-title').textContent=action;document.getElementById('dialog-doc').textContent='เลขที่เอกสาร PR26110001 · '+items[index].name;let field='';if(action==='กำหนดผู้รับผิดชอบ')field='<label>พนักงานผู้รับผิดชอบ</label><select id="owner"><option>ไอซ์</option><option>จอย</option></select>';if(['บันทึกความคืบหน้า','หยุดชั่วคราว','ตีกลับ'].includes(action))field='<label>รายละเอียด / เหตุผล</label><textarea id="remark" placeholder="ระบุรายละเอียด"></textarea>';if(action==='ประเมิน')field='<label>คะแนนประเมิน</label><select id="score"><option>5 คะแนน</option><option>4 คะแนน</option><option>3 คะแนน</option><option>2 คะแนน</option><option>1 คะแนน</option></select><label>ความคิดเห็น</label><textarea id="remark"></textarea>';if(action==='ดูรายละเอียด')field='<p>จำนวน '+items[index].qty+' · ผู้รับผิดชอบ '+items[index].owner+'</p>';document.getElementById('dialog-fields').innerHTML=field;document.getElementById('confirm').style.display=action==='ดูรายละเอียด'?'none':'';document.getElementById('action-dialog').showModal()}
+document.getElementById('cancel').onclick=()=>document.getElementById('action-dialog').close();
+document.getElementById('confirm').onclick=()=>{const {index,action}=pending;const item=items[index];const remark=document.getElementById('remark')?.value.trim();if(['หยุดชั่วคราว','ตีกลับ','บันทึกความคืบหน้า'].includes(action)&&!remark){alert('กรุณาระบุรายละเอียดหรือเหตุผล');return}const next={'รับงาน':'รับงานแล้ว','กำหนดผู้รับผิดชอบ':'กำหนดผู้รับผิดชอบแล้ว','เริ่มงาน':'กำลังดำเนินการ','หยุดชั่วคราว':'หยุดชั่วคราว','ดำเนินงานต่อ':'กำลังดำเนินการ','ตีกลับ':'ตีกลับ','ส่งประเมิน':'รอผู้ขอประเมิน','ประเมิน':'ประเมินแล้ว','ปิดงาน':'ปิดงานแล้ว'};if(next[action])item.status=next[action];if(action==='กำหนดผู้รับผิดชอบ')item.owner=document.getElementById('owner').value;item.history.unshift('ตัวอย่าง · '+action+(remark?' · '+remark:''));document.getElementById('action-dialog').close();render()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{page=b.dataset.page;selected='ทั้งหมด';render()});document.getElementById('clear').onclick=()=>{document.querySelectorAll('.filters input').forEach(e=>e.value='');document.querySelectorAll('.filters select').forEach(e=>e.selectedIndex=0);selected='ทั้งหมด';render()};render();
+</script>
+<style>
+.attachment-area{margin-top:16px;padding-top:14px;border-top:1px solid #d9e5e2}.attachment-picker{display:inline-flex;align-items:center;gap:7px;background:white;border:1px solid #129baa;color:#008e9f;border-radius:4px;padding:10px 14px;cursor:pointer}.attachment-picker input{display:none}.attachment-grid{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.attachment-card{position:relative;width:110px;min-height:95px;border:1px solid #d4e1de;border-radius:4px;padding:6px;background:#fff;text-align:center}.attachment-card img{width:96px;height:68px;object-fit:cover;border-radius:4px}.attachment-card a{color:#167866;font-size:12px;word-break:break-all}.attachment-card button{position:absolute;right:2px;top:2px;border:0;background:#fff;color:#b32222;border-radius:4px}.file-symbol{font-size:32px;color:#718f89;padding:8px}.history-entry{padding:10px 0;border-bottom:1px solid #e2ece9}.history-entry:last-child{border-bottom:0}.attachment-grid:empty:after{content:'ยังไม่มีไฟล์แนบ';color:#899794;font-size:13px}.draft-alert{margin-top:8px;font-size:13px;color:#647d76}
+</style>
+<script>
+// Example attachments live in the browser for this preview session.
+let selectedFiles=[];
+const attachmentsByItem=items.map(()=>[]);
+const previousOpenAction=openAction;
+const previousRender=render;
+function attachmentMarkup(files, removable=false){
+  return files.map((file,index)=>'<div class="attachment-card">'+
+    (file.type.startsWith('image/')?'<a href="'+file.url+'" target="_blank" rel="noopener"><img src="'+file.url+'" alt="รูปแนบ"></a>':'<div class="file-symbol">▤</div>')+
+    '<a href="'+file.url+'" target="_blank" rel="noopener">'+escapeHtml(file.name)+'</a>'+
+    (removable?'<button type="button" data-remove="'+index+'" aria-label="นำไฟล์ออก">✕</button>':'')+'</div>').join('');
+}
+function displaySelected(){
+  const grid=document.getElementById('selected-files');
+  grid.innerHTML=attachmentMarkup(selectedFiles,true);
+  grid.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{
+    const removed=selectedFiles.splice(Number(button.dataset.remove),1)[0];
+    URL.revokeObjectURL(removed.url);
+    displaySelected();
+  });
+}
+openAction=function(index,action){
+  selectedFiles=[];
+  previousOpenAction(index,action);
+  if(action==='ดูรายละเอียด')return;
+  const fields=document.getElementById('dialog-fields');
+  if(!document.getElementById('remark')){
+    fields.insertAdjacentHTML('beforeend','<label>ความคืบหน้า / หมายเหตุ</label><textarea id="remark" placeholder="บันทึกสิ่งที่ดำเนินการในขั้นตอนนี้"></textarea>');
+  }
+  fields.insertAdjacentHTML('beforeend','<div class="attachment-area"><label>รูปภาพและเอกสารแนบ</label><label class="attachment-picker">＋ แนบรูป / เอกสาร<input id="progress-files" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"></label><div id="selected-files" class="attachment-grid"></div><div class="draft-alert">ตัวอย่างไฟล์เก็บอยู่ในหน้านี้ระหว่างทดลอง</div></div>');
+  document.getElementById('progress-files').onchange=event=>{
+    for(const file of event.target.files)selectedFiles.push({name:file.name,type:file.type,url:URL.createObjectURL(file)});
+    event.target.value='';
+    displaySelected();
+  };
+  displaySelected();
+};
+render=function(){
+  previousRender();
+  document.querySelectorAll('.item').forEach(itemElement=>{
+    const actionButton=itemElement.querySelector('[data-index]');
+    if(!actionButton)return;
+    const index=Number(actionButton.dataset.index);
+    const section=itemElement.querySelector('.note');
+    const records=attachmentsByItem[index];
+    if(records.length){
+      const details=document.createElement('div');
+      details.className='note';
+      details.innerHTML='<strong>ไฟล์และความคืบหน้าที่บันทึก</strong>'+records.map(record=>
+        '<div class="history-entry"><strong>'+escapeHtml(record.action)+'</strong><div class="muted">'+escapeHtml(record.when)+' · '+escapeHtml(record.actor)+'</div>'+
+        (record.remark?'<div>'+escapeHtml(record.remark)+'</div>':'')+'<div class="attachment-grid">'+attachmentMarkup(record.files)+'</div></div>').join('');
+      section.after(details);
+    }
+  });
+};
+document.getElementById('confirm').onclick=()=>{
+  const {index,action}=pending;
+  const item=items[index];
+  const remark=document.getElementById('remark')?.value.trim()||'';
+  if(['หยุดชั่วคราว','ตีกลับ','บันทึกความคืบหน้า'].includes(action)&&!remark){alert('กรุณาระบุรายละเอียดหรือเหตุผล');return}
+  const next={'รับงาน':'รับงานแล้ว','กำหนดผู้รับผิดชอบ':'กำหนดผู้รับผิดชอบแล้ว','เริ่มงาน':'กำลังดำเนินการ','หยุดชั่วคราว':'หยุดชั่วคราว','ดำเนินงานต่อ':'กำลังดำเนินการ','ตีกลับ':'ตีกลับ','ส่งประเมิน':'รอผู้ขอประเมิน','ประเมิน':'ประเมินแล้ว','ปิดงาน':'ปิดงานแล้ว'};
+  if(next[action])item.status=next[action];
+  if(action==='กำหนดผู้รับผิดชอบ')item.owner=document.getElementById('owner').value;
+  const when=new Date().toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
+  attachmentsByItem[index].unshift({action,remark,files:selectedFiles.slice(),when,actor:page==='purchase'?'ไอซ์':'ผู้ขอ'});
+  item.history.unshift(when+' · '+action+(remark?' · '+remark:''));
+  selectedFiles=[];
+  document.getElementById('action-dialog').close();
+  render();
+};
+document.getElementById('action-dialog').addEventListener('close',()=>{
+  selectedFiles.forEach(file=>URL.revokeObjectURL(file.url));
+  selectedFiles=[];
+});
+render();
+</script>
+</body></html>

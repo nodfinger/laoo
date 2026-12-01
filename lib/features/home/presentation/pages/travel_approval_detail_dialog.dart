@@ -6,6 +6,8 @@ import '../../../../core/company_setup/company_date_formatter.dart';
 import '../../../../core/company_setup/company_setup_controller.dart';
 import '../../../../core/widgets/timed_snack_bar.dart';
 import '../../../my_system/travel_attachment_open.dart';
+import '../../../company/ocr/business_card_ocr_ui.dart';
+import 'travel_employee_history_dialog.dart';
 
 String travelApprovalResultMessage(String action) => switch (action) {
   'APPROVED' => 'อนุมัติเอกสารแล้ว',
@@ -92,16 +94,46 @@ class _TravelApprovalDetailDialogState
         await openTravelPdf(name, () => bytes(id));
       }
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'เปิดไฟล์ไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'เปิดไฟล์ไม่สำเร็จ กรุณาลองอีกครั้ง',
+          error: true,
+        );
     }
   }
 
   Future<void> decide(bool approve) async {
     if (!approve && reason.text.trim().isEmpty) {
-      showTimedSnackBar(context, message: 'กรุณาระบุเหตุผลที่ไม่อนุมัติ', error: true);
+      showTimedSnackBar(
+        context,
+        message: 'กรุณาระบุเหตุผลที่ไม่อนุมัติ',
+        error: true,
+      );
       return;
     }
     final decisionReason = reason.text.trim();
+    final data = await detail;
+    if (!mounted) return;
+    final positions = (data['positions'] as List? ?? []).cast<String>();
+    String? position;
+    if (positions.length == 1) position = positions.single;
+    if (positions.length > 1) {
+      position = await showDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('เลือกตำแหน่งที่ใช้พิจารณา'),
+          children: [
+            for (final code in positions)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, code),
+                child: Text(code),
+              ),
+          ],
+        ),
+      );
+      if (position == null || !mounted) return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -109,34 +141,67 @@ class _TravelApprovalDetailDialogState
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
-              child: Row(children: [
-                Icon(approve ? Icons.check_circle_outline : Icons.cancel_outlined,
-                    color: Theme.of(dialog).colorScheme.primary),
-                const SizedBox(width: 10),
-                Expanded(child: Text(approve ? 'ยืนยันอนุมัติ' : 'ยืนยันไม่อนุมัติ',
-                    style: Theme.of(dialog).textTheme.titleLarge)),
-              ]),
-            ),
-            const Divider(height: 1, thickness: .6),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('${approve ? 'ต้องการอนุมัติ' : 'ต้องการไม่อนุมัติ'}เอกสาร ${widget.summary['number']} หรือไม่?'),
-                if (!approve) ...[const SizedBox(height: 10), Text('เหตุผล: $decisionReason')],
-              ]),
-            ),
-            const Divider(height: 1, thickness: .6),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
-                OutlinedButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ยกเลิก')),
-                FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('ยืนยัน')),
-              ]),
-            ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+                child: Row(
+                  children: [
+                    Icon(
+                      approve
+                          ? Icons.check_circle_outline
+                          : Icons.cancel_outlined,
+                      color: Theme.of(dialog).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        approve ? 'ยืนยันอนุมัติ' : 'ยืนยันไม่อนุมัติ',
+                        style: Theme.of(dialog).textTheme.titleLarge,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, thickness: .6),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${approve ? 'ต้องการอนุมัติ' : 'ต้องการไม่อนุมัติ'}เอกสาร ${widget.summary['number']} หรือไม่?',
+                    ),
+                    if (!approve) ...[
+                      const SizedBox(height: 10),
+                      Text('เหตุผล: $decisionReason'),
+                    ],
+                  ],
+                ),
+              ),
+              const Divider(height: 1, thickness: .6),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('ยกเลิก'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('ยืนยัน'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -149,52 +214,118 @@ class _TravelApprovalDetailDialogState
           'step': widget.summary['step'],
           'approve': approve,
           'reason': decisionReason,
+          'positionCode': position,
         },
       );
       if (mounted) Navigator.pop(context, approve ? 'APPROVED' : 'REJECTED');
     } catch (_) {
       if (mounted) {
         setState(() => saving = false);
-        showTimedSnackBar(context, message: 'บันทึกไม่สำเร็จ กรุณาโหลดรายการใหม่', error: true);
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกไม่สำเร็จ กรุณาโหลดรายการใหม่',
+          error: true,
+        );
       }
     }
   }
 
   Future<void> documentAction(String action) async {
-    final label = action == 'RETURN' ? 'ตีกลับ' : action == 'HOLD' ? 'พักเอกสาร' : action == 'RESUME' ? 'ปลด Hold' : 'ยกเลิกเอกสาร';
+    final label = action == 'RETURN'
+        ? 'ตีกลับ'
+        : action == 'HOLD'
+        ? 'พักเอกสาร'
+        : action == 'RESUME'
+        ? 'ปลด Hold'
+        : 'ยกเลิกเอกสาร';
     final note = reason.text.trim();
     if (action == 'RETURN' && note.isEmpty) {
-      showTimedSnackBar(context, message: 'กรุณาระบุเหตุผลที่ตีกลับ', error: true);
+      showTimedSnackBar(
+        context,
+        message: 'กรุณาระบุเหตุผลที่ตีกลับ',
+        error: true,
+      );
       return;
     }
     String? returnMode;
-    final chooseReturnMode = action == 'RETURN' && widget.summary['returnRestartMode'] == 'CHOOSE' && (widget.summary['step'] as num? ?? 1) > 1;
-    final confirmed = await showDialog<bool>(context: context, barrierDismissible: false, builder: (dialog) => StatefulBuilder(builder: (dialog, updateDialog) => AlertDialog(
-      title: Text('ยืนยัน$label'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Divider(thickness: .6),
-        Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('ต้องการ$label ${widget.summary['number']} หรือไม่?${note.isNotEmpty ? '\nเหตุผล: $note' : ''}')),
-        if (chooseReturnMode) DropdownButtonFormField<String>(
-          initialValue: returnMode,
-          decoration: const InputDecoration(labelText: 'เมื่อส่งขออนุมัติใหม่'),
-          items: const [
-            DropdownMenuItem(value: 'RESTART', child: Text('ย้อนลำดับที่ 1')),
-            DropdownMenuItem(value: 'CONTINUE', child: Text('ไม่ต้องย้อน')),
+    final chooseReturnMode =
+        action == 'RETURN' &&
+        widget.summary['returnRestartMode'] == 'CHOOSE' &&
+        (widget.summary['step'] as num? ?? 1) > 1;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, updateDialog) => AlertDialog(
+          title: Text('ยืนยัน$label'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Divider(thickness: .6),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'ต้องการ$label ${widget.summary['number']} หรือไม่?${note.isNotEmpty ? '\nเหตุผล: $note' : ''}',
+                ),
+              ),
+              if (chooseReturnMode)
+                DropdownButtonFormField<String>(
+                  initialValue: returnMode,
+                  decoration: const InputDecoration(
+                    labelText: 'เมื่อส่งขออนุมัติใหม่',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'RESTART',
+                      child: Text('ย้อนลำดับที่ 1'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'CONTINUE',
+                      child: Text('ไม่ต้องย้อน'),
+                    ),
+                  ],
+                  onChanged: (value) => updateDialog(() => returnMode = value),
+                ),
+              const Divider(thickness: .6),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('ปิด'),
+            ),
+            FilledButton(
+              onPressed: chooseReturnMode && returnMode == null
+                  ? null
+                  : () => Navigator.pop(dialog, true),
+              child: const Text('ยืนยัน'),
+            ),
           ],
-          onChanged: (value) => updateDialog(() => returnMode = value),
         ),
-        const Divider(thickness: .6),
-      ]),
-      actions: [OutlinedButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ปิด')),
-        FilledButton(onPressed: chooseReturnMode && returnMode == null ? null : () => Navigator.pop(dialog, true), child: const Text('ยืนยัน'))],
-    )));
+      ),
+    );
     if (!mounted || confirmed != true || saving) return;
     setState(() => saving = true);
     try {
-      await widget.api.post('/api/company/travel-claims/${widget.summary['id']}/document-action', body: {'action': action, 'reason': note, if (returnMode != null) 'returnRestartMode': returnMode});
+      await widget.api.post(
+        '/api/company/travel-claims/${widget.summary['id']}/document-action',
+        body: {
+          'action': action,
+          'reason': note,
+          if (returnMode != null) 'returnRestartMode': returnMode,
+        },
+      );
       if (mounted) Navigator.pop(context, action);
     } catch (_) {
-      if (mounted) {setState(() => saving = false); showTimedSnackBar(context, message: 'ดำเนินการไม่สำเร็จ กรุณาโหลดรายการใหม่', error: true);}
+      if (mounted) {
+        setState(() => saving = false);
+        showTimedSnackBar(
+          context,
+          message: 'ดำเนินการไม่สำเร็จ กรุณาโหลดรายการใหม่',
+          error: true,
+        );
+      }
     }
   }
 
@@ -304,29 +435,90 @@ class _TravelApprovalDetailDialogState
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Expanded(child: Wrap(spacing: 8, runSpacing: 8, children: [
-                    if (widget.readOnly && widget.summary['canResume'] == true)
-                      OutlinedButton(onPressed: canDecide ? () => documentAction('RESUME') : null, child: const Text('ปลด Hold')),
-                    if (!widget.readOnly && widget.summary['allowReturn'] == true)
-                      OutlinedButton(onPressed: canDecide ? () => documentAction('RETURN') : null, child: const Text('ตีกลับ')),
-                    if (!widget.readOnly && widget.summary['allowHold'] == true)
-                      OutlinedButton(onPressed: canDecide ? () => documentAction('HOLD') : null, child: const Text('พักเอกสาร')),
-                    if (!widget.readOnly) OutlinedButton(
-                      onPressed: canDecide ? () => decide(false) : null,
-                      child: const Text('ไม่อนุมัติ'),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (_) => TravelEmployeeHistoryDialog(
+                                api: widget.api,
+                                claimId: (widget.summary['id'] as num).toInt(),
+                                openDetail: (context, item) => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => TravelApprovalDetailDialog(
+                                    api: widget.api,
+                                    summary: {
+                                      'ownerName': widget.summary['ownerName'],
+                                      'department':
+                                          widget.summary['department'],
+                                      ...item,
+                                    },
+                                    readOnly: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.history),
+                            label: const Text('ตรวจสอบประวัติ'),
+                          ),
+                          if (widget.readOnly &&
+                              widget.summary['canResume'] == true)
+                            OutlinedButton(
+                              onPressed: canDecide
+                                  ? () => documentAction('RESUME')
+                                  : null,
+                              child: const Text('ปลด Hold'),
+                            ),
+                          if (!widget.readOnly &&
+                              widget.summary['allowReturn'] == true)
+                            OutlinedButton(
+                              onPressed: canDecide
+                                  ? () => documentAction('RETURN')
+                                  : null,
+                              child: const Text('ตีกลับ'),
+                            ),
+                          if (!widget.readOnly &&
+                              widget.summary['allowHold'] == true)
+                            OutlinedButton(
+                              onPressed: canDecide
+                                  ? () => documentAction('HOLD')
+                                  : null,
+                              child: const Text('พักเอกสาร'),
+                            ),
+                          if (!widget.readOnly)
+                            OutlinedButton(
+                              onPressed: canDecide ? () => decide(false) : null,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.red.shade700,
+                                side: BorderSide(color: Colors.red.shade700),
+                              ),
+                              child: const Text('ไม่อนุมัติ'),
+                            ),
+                        ],
+                      ),
                     ),
-                    ])),
                     const SizedBox(width: 8),
-                    Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.end, children: [
-                    if (!widget.readOnly) FilledButton(
-                      onPressed: canDecide ? () => decide(true) : null,
-                      child: const Text('อนุมัติ'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        if (!widget.readOnly)
+                          FilledButton(
+                            onPressed: canDecide ? () => decide(true) : null,
+                            child: const Text('อนุมัติ'),
+                          ),
+                        OutlinedButton(
+                          onPressed: saving
+                              ? null
+                              : () => Navigator.pop(context),
+                          child: const Text('ปิด'),
+                        ),
+                      ],
                     ),
-                    OutlinedButton(
-                      onPressed: saving ? null : () => Navigator.pop(context),
-                      child: const Text('ปิด'),
-                    ),
-                    ]),
                   ],
                 );
               },
@@ -372,9 +564,16 @@ class _TravelApprovalDetailDialogState
           date(h['at'], time: true),
           h['code'] == 'REJECTED' ? Icons.reply : Icons.check_circle_outline,
         ),
-      if (steps.any((x) =>
-          (x['decision'] != null && !history.any((h) => h['step'] == x['step'] && h['code'] == x['decision'])) ||
-          (x['decision'] == null && (widget.summary['status'] == null || widget.summary['status'] == 'PENDING'))))
+      if (steps.any(
+        (x) =>
+            (x['decision'] != null &&
+                !history.any(
+                  (h) => h['step'] == x['step'] && h['code'] == x['decision'],
+                )) ||
+            (x['decision'] == null &&
+                (widget.summary['status'] == null ||
+                    widget.summary['status'] == 'PENDING')),
+      ))
         const Divider(height: 20, thickness: .6),
       for (final s in steps.where(
         (x) =>
@@ -389,13 +588,45 @@ class _TravelApprovalDetailDialogState
           date(s['at'], time: true),
           Icons.check_circle_outline,
         ),
-      for (final s in steps.where((x) => x['decision'] == null && (widget.summary['status'] == null || widget.summary['status'] == 'PENDING')))
+      for (final s in steps.where(
+        (x) =>
+            x['decision'] == null &&
+            (widget.summary['status'] == null ||
+                widget.summary['status'] == 'PENDING'),
+      )) ...[
         _event(
           'ลำดับที่ ${s['step']} · ${s['step'] == widget.summary['step'] ? 'รอพิจารณา' : 'ลำดับถัดไป'}',
           '${s['name'] ?? '–'}',
           '',
           Icons.schedule,
         ),
+        if (s['condition'] == 'ANY' &&
+            (s['positionCount'] as num? ?? 0) > 1 &&
+            steps
+                    .where(
+                      (x) => x['step'] == s['step'] && x['decision'] == null,
+                    )
+                    .last ==
+                s)
+          Padding(
+            padding: const EdgeInsets.only(left: 30, bottom: 14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: businessCardOcrUi(
+                  context,
+                ).primaryColor.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                'อนุมัติจากตำแหน่งใดตำแหน่งหนึ่ง',
+                style: TextStyle(
+                  color: businessCardOcrUi(context).primaryColor,
+                ),
+              ),
+            ),
+          ),
+      ],
     ],
   );
   Widget _event(String title, String actor, String at, IconData icon) =>
@@ -500,12 +731,22 @@ class _TravelApprovalDetailDialogState
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 20),
-      if (!widget.readOnly) TextField(
-        controller: reason,
-        maxLength: 500,
-        decoration: const InputDecoration(labelText: 'เหตุผลการดำเนินการ'),
-        maxLines: 2,
-      ),
+      if (!widget.readOnly) ...[
+        Text('หมายเหตุ', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 4),
+        if (widget.summary['allowReturn'] == true)
+          const Text('ตีกลับ : ส่งให้ผู้จัดการแก้ไข'),
+        if (widget.summary['allowHold'] == true)
+          const Text('พักเอกสาร : หยุดเอกสารชั่วคราว'),
+        const Text('ไม่อนุมัติ : เอกสารไม่ผ่านต้องทำเอกสารใหม่ทั้งหมด'),
+        const SizedBox(height: 16),
+        TextField(
+          controller: reason,
+          maxLength: 500,
+          decoration: const InputDecoration(labelText: 'เหตุผลการดำเนินการ'),
+          maxLines: 2,
+        ),
+      ],
     ],
   );
   Widget _totalCard(dynamic value) {
@@ -515,7 +756,10 @@ class _TravelApprovalDetailDialogState
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: colors.primaryContainer.withValues(alpha: .45),
-        border: Border.all(color: colors.primary.withValues(alpha: .28), width: .6),
+        border: Border.all(
+          color: colors.primary.withValues(alpha: .28),
+          width: .6,
+        ),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
@@ -523,19 +767,29 @@ class _TravelApprovalDetailDialogState
           CircleAvatar(
             radius: 21,
             backgroundColor: colors.primary.withValues(alpha: .12),
-            child: Icon(Icons.payments_outlined, color: colors.primary, size: 22),
+            child: Icon(
+              Icons.payments_outlined,
+              color: colors.primary,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('รวมเงิน', style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 2),
-              Text('${money(value)} บาท', style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: colors.primary, fontWeight: FontWeight.bold,
-              )),
-            ],
-          )),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('รวมเงิน', style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 2),
+                Text(
+                  '${money(value)} บาท',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -602,12 +856,13 @@ class _TravelApprovalDetailDialogState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!image) Text(
-                      '${f['name']}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
+                    if (!image)
+                      Text(
+                        '${f['name']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
                     Text(
                       'กดเพื่อดูตัวอย่าง',
                       style: Theme.of(context).textTheme.bodySmall,

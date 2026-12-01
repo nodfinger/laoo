@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_client.dart';
 import '../../core/widgets/timed_snack_bar.dart';
+import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
 
 class ExternalServicesPage extends StatefulWidget {
@@ -68,17 +69,17 @@ class _ExternalServicesPageState extends State<ExternalServicesPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Divider(thickness: .6),
+              const SizedBox(height: 16),
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'ชื่อเมนู *'),
+                style: businessCardOcrUi(dc).inputStyle,
+                decoration: ocrInput(dc, 'ชื่อเมนู *'),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: url,
-                decoration: const InputDecoration(
-                  labelText: 'ลิงก์ *',
-                  hintText: 'https://example.com',
-                ),
+                style: businessCardOcrUi(dc).inputStyle,
+                decoration: ocrInput(dc, 'ลิงก์ *').copyWith(hintText: 'https://example.com'),
               ),
               const SizedBox(height: 16),
               const Divider(thickness: .6),
@@ -92,7 +93,11 @@ class _ExternalServicesPageState extends State<ExternalServicesPage> {
           ),
           FilledButton(
             onPressed: () {
-              final uri = Uri.tryParse(url.text.trim());
+              final rawUrl = url.text.trim();
+              final hasHttpScheme = RegExp(r'^https?://', caseSensitive: false).hasMatch(rawUrl);
+              final hasOtherScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:(?![0-9]+(?:/|$))').hasMatch(rawUrl);
+              final normalizedUrl = hasHttpScheme || hasOtherScheme || rawUrl.isEmpty ? rawUrl : 'http://$rawUrl';
+              final uri = Uri.tryParse(normalizedUrl);
               if (name.text.trim().isEmpty ||
                   uri == null ||
                   !['http', 'https'].contains(uri.scheme) ||
@@ -107,7 +112,7 @@ class _ExternalServicesPageState extends State<ExternalServicesPage> {
               }
               Navigator.pop(dc, {
                 'name': name.text.trim(),
-                'url': url.text.trim(),
+                'url': normalizedUrl,
               });
             },
             child: const Text('บันทึก'),

@@ -83,7 +83,6 @@ IF @@ROWCOUNT=0 THROW 51102, 'PERSON_SCOPE_MISMATCH', 1;
     {
         long? personId;
         long? userId;
-        string? currentNormalizedUsername;
 
         const string identitySql = """
 SELECT E.PersonID, U.UserID, U.NormalizedUsername
@@ -111,21 +110,11 @@ WHERE E.EmployeeID=@EmployeeID AND E.CompanyID=@CompanyID;
                     "พนักงานไม่อยู่ในขอบเขต Company ที่กำลังดำเนินการ");
             personId = reader.IsDBNull(0) ? null : reader.GetInt64(0);
             userId = reader.IsDBNull(1) ? null : reader.GetInt64(1);
-            currentNormalizedUsername = reader.IsDBNull(2) ? null : reader.GetString(2);
             if (await reader.ReadAsync(cancellationToken))
                 throw new CompanyPersonException(
                     "MULTIPLE_EMPLOYEE_USERS",
                     "พนักงานเชื่อมกับบัญชีมากกว่าหนึ่งบัญชี",
                     "กรุณาให้ผู้ดูแลตรวจสอบ TDADUserEmployee ก่อนบันทึก");
-        }
-
-        if (currentNormalizedUsername is not null
-            && !string.Equals(currentNormalizedUsername, normalizedUsername, StringComparison.Ordinal))
-        {
-            throw new CompanyPersonException(
-                "USERNAME_IMMUTABLE",
-                "ไม่สามารถเปลี่ยน Username ได้",
-                "Username เป็นรหัสเข้าใช้งานถาวร หากต้องการเปลี่ยนกรุณาสร้างบัญชีใหม่ตามขั้นตอนผู้ดูแลระบบ");
         }
 
         if (userId is null && string.IsNullOrWhiteSpace(passwordHash))
@@ -207,7 +196,7 @@ SELECT CONVERT(bigint,SCOPE_IDENTITY());
         {
             const string updateUserSql = """
 UPDATE dbo.TDADUser
-SET PersonID=@PersonID,DisplayName=@DisplayName,IsActive=@IsActive,
+SET PersonID=@PersonID,Username=@Username,NormalizedUsername=@NormalizedUsername,DisplayName=@DisplayName,IsActive=@IsActive,
     PasswordHash=CASE WHEN @PasswordHash IS NULL THEN PasswordHash ELSE @PasswordHash END,
     LastPasswordChangeDate=CASE WHEN @PasswordHash IS NULL THEN LastPasswordChangeDate ELSE SYSUTCDATETIME() END,
     UpdateDate=SYSUTCDATETIME(),UpdateBy=@ActorID

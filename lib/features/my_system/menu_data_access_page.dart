@@ -74,6 +74,45 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
     }
   }
 
+  Future<void> _responsible(Map<String, dynamic> row) async {
+    try {
+      final result = await _api.get('/api/company/menu-data-access/${row['code']}/responsible-org-units');
+      if (!mounted || result is! Map) return;
+      final units = (result['units'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      final selected = (result['selected'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      var search = '';
+      var saving = false;
+      await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(builder: (dialog, update) {
+        final divisions = units.where((u) => u['type'] == 'DIV').toList();
+        return AlertDialog(
+          title: Text('ผู้รับผิดชอบ · ${row['name']}'),
+          content: SizedBox(width: 680, height: 520, child: Column(children: [
+            const Divider(thickness: .6),
+            TextField(decoration: const InputDecoration(labelText: 'ค้นหาฝ่ายหรือแผนก', prefixIcon: Icon(Icons.search)), onChanged: (v) => update(() => search = v.trim().toLowerCase())),
+            const SizedBox(height: 12),
+            Expanded(child: ListView(children: [
+              for (final division in divisions)
+                if ('${division['name']}'.toLowerCase().contains(search) || units.any((u) => u['type'] == 'DEP' && u['parentId'] == division['id'] && '${u['name']}'.toLowerCase().contains(search))) ...[
+                  CheckboxListTile(title: Text('${division['name']} (ทั้งฝ่าย)'), value: selected.any((s) => s['divisionId'] == division['id'] && s['departmentId'] == null), onChanged: saving ? null : (v) => update(() { selected.removeWhere((s) => s['divisionId'] == division['id']); if (v == true) selected.add({'divisionId': division['id'], 'departmentId': null}); })),
+                  const Divider(height: 1, thickness: .6),
+                  for (final dep in units.where((u) => u['type'] == 'DEP' && u['parentId'] == division['id'] && (search.isEmpty || '${division['name']}'.toLowerCase().contains(search) || '${u['name']}'.toLowerCase().contains(search)))) ...[
+                    CheckboxListTile(contentPadding: const EdgeInsets.only(left: 32, right: 16), title: Text('${dep['name']}'), value: selected.any((s) => s['divisionId'] == division['id'] && s['departmentId'] == dep['id']), onChanged: saving ? null : (v) => update(() { selected.removeWhere((s) => s['divisionId'] == division['id'] && (s['departmentId'] == null || s['departmentId'] == dep['id'])); if (v == true) selected.add({'divisionId': division['id'], 'departmentId': dep['id']}); })),
+                    const Divider(height: 1, thickness: .6),
+                  ],
+                ],
+            ])),
+            const Divider(thickness: .6),
+          ])),
+          actions: [OutlinedButton(onPressed: saving ? null : () => Navigator.pop(dialog), child: const Text('ยกเลิก')), FilledButton(onPressed: saving ? null : () async {
+            update(() => saving = true);
+            try { await _api.put('/api/company/menu-data-access/${row['code']}/responsible-org-units', body: selected); if (dialog.mounted) Navigator.pop(dialog); if (mounted) showTimedSnackBar(context, message: 'บันทึกผู้รับผิดชอบแล้ว'); }
+            catch (_) { if (dialog.mounted) update(() => saving = false); if (mounted) showTimedSnackBar(context, message: 'บันทึกไม่สำเร็จ กรุณาตรวจสอบข้อมูลและสิทธิ์', error: true); }
+          }, child: const Text('บันทึก'))],
+        );
+      }));
+    } catch (_) { if (mounted) showTimedSnackBar(context, message: 'โหลดผู้รับผิดชอบไม่สำเร็จ', error: true); }
+  }
+
   Future<void> _configure(Map<String, dynamic> row) async {
     final effective = row['effective'];
     if (effective is! Map) return;
@@ -380,7 +419,7 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
         menuScope: WorkspaceMenuScope.company,
         child: LayoutBuilder(
           builder: (context, available) {
-            const columnWidths = <double>[70, 85, 110, 150, 110, 160, 180];
+            const columnWidths = <double>[70, 85, 110, 90, 150, 110, 160, 180];
             final tableWidth =
                 available.maxWidth -
                 2 * LaooLayout.cardMargin -
@@ -566,6 +605,8 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                                 const SizedBox(height: 6),
                                                 Text('ระบบ: ${row['project']}'),
                                                 const SizedBox(height: 6),
+                                                TextButton.icon(onPressed: _canManage && row['allowResponsibleOrgUnit'] == true ? () => _responsible(row) : null, icon: const Icon(Icons.group_outlined), label: const Text('กำหนดผู้รับผิดชอบ')),
+                                                const SizedBox(height: 6),
                                                 Row(children: [
                                                   const Text('ส่วนกลาง: '),
                                                   _policyIndicator(context, row['hasOverride'] == true),
@@ -606,6 +647,7 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                             'กำหนดค่า',
                                             'ID',
                                             'ระบบ',
+                                            'รับผิดชอบ',
                                             'เมนู',
                                             'ส่วนกลาง',
                                             'พนักงานแก้ไขล่าสุด',
@@ -645,6 +687,7 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                                       '${row['project']}',
                                                     ),
                                                   ),
+                                                  DataCell(IconButton(tooltip: 'กำหนดผู้รับผิดชอบ', onPressed: _canManage && row['allowResponsibleOrgUnit'] == true ? () => _responsible(row) : null, icon: const Icon(Icons.group_outlined))),
                                                   DataCell(
                                                     _tableText(
                                                       '${row['name']}',

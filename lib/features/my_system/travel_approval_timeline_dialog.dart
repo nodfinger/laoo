@@ -122,6 +122,9 @@ class _TravelApprovalTimelineDialogState
                   final history = (d['history'] as List? ?? [])
                       .whereType<Map>()
                       .toList();
+                  final futureSegments = (d['futureSegments'] as List? ?? [])
+                      .whereType<Map>()
+                      .toList();
                   final current = steps
                       .where((s) => s['decision'] == null)
                       .firstOrNull;
@@ -144,6 +147,27 @@ class _TravelApprovalTimelineDialogState
                           ],
                         ),
                         const SizedBox(height: 20),
+                        LayoutBuilder(builder: (context, constraints) {
+                          final historyColumn = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text(
+                            'ประวัติการดำเนินการ',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          for (final h in history)
+                            _step(
+                              event(h['code']),
+                              '${h['actor'] ?? '–'}${h['reason'] == null || '${h['reason']}'.trim().isEmpty ? '' : ' · ${h['reason']}'}',
+                              date(h['at']),
+                              Icons.history,
+                            ),
+                            ],
+                          );
+                          final approvalColumn = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                         Text(
                           'ลำดับผู้อนุมัติ',
                           style: Theme.of(context).textTheme.titleMedium,
@@ -183,23 +207,30 @@ class _TravelApprovalTimelineDialogState
                             s['at'] == null ? '' : date(s['at']),
                             Icons.account_circle_outlined,
                           ),
-                        if (steps.isEmpty && d['notice'] == null)
-                          const Text('ยังไม่มีลำดับผู้อนุมัติ'),
-                        if (history.isNotEmpty) ...[
-                          const Divider(height: 24, thickness: .6),
-                          Text(
-                            'ประวัติการดำเนินการ',
-                            style: Theme.of(context).textTheme.titleMedium,
+                        for (final s in futureSegments)
+                          _step(
+                            'ลำดับ ${s['step']} · ${s['name']}',
+                            '${s['condition'] ?? 'รอดำเนินการ'}',
+                            '',
+                            Icons.schedule_outlined,
                           ),
-                          const SizedBox(height: 8),
-                          for (final h in history)
-                            _step(
-                              event(h['code']),
-                              '${h['actor'] ?? '–'}${h['reason'] == null || '${h['reason']}'.trim().isEmpty ? '' : ' · ${h['reason']}'}',
-                              date(h['at']),
-                              Icons.history,
-                            ),
-                        ],
+                        if (steps.isEmpty && futureSegments.isEmpty && d['notice'] == null)
+                          const Text('ยังไม่มีลำดับผู้อนุมัติ'),
+                            ],
+                          );
+                          if (constraints.maxWidth < 500) {
+                            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              historyColumn,
+                              const SizedBox(height: 20),
+                              approvalColumn,
+                            ]);
+                          }
+                          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(child: historyColumn),
+                            const SizedBox(width: 24),
+                            Expanded(child: approvalColumn),
+                          ]);
+                        }),
                       ],
                     ),
                   );

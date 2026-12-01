@@ -1,3 +1,17 @@
+const templateOneRegions = {
+  'NEWS': '#plus-news-hero',
+  'ACTIVITY': '#section-gallery > div:first-of-type',
+  'LOGIN': '#headerLoginBtn',
+};
+
+String templateOneStyle(Set<String> visible) {
+  final hidden = templateOneRegions.entries
+      .where((entry) => !visible.contains(entry.key))
+      .map((entry) => '${entry.value}{display:none!important}')
+      .join();
+  return '<style>html{zoom:0.8}$hidden</style>';
+}
+
 // Used in both sandboxed documents so selection and presentation resolve the same node.
 const templateSlotScript = r'''
 const slotHints = {

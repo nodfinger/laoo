@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../laoo_api/Services/ApprovalStagePolicy.cs" Link="ApprovalStagePolicy.cs" />
+    <Compile Include="../../laoo_api/Services/SeniorSupervisorChain.cs" Link="SeniorSupervisorChain.cs" />
+    <Compile Include="../../laoo_api/Services/SpecialApprovalPlan.cs" Link="SpecialApprovalPlan.cs" />
+    <Compile Include="../../laoo_api/Services/SpecialApprovalSnapshot.cs" Link="SpecialApprovalSnapshot.cs" />
+    <ProjectReference Include="../../packages/dotnet/Laoo.Shared.Contracts/Laoo.Shared.Contracts.csproj" />
+  </ItemGroup>
+</Project>

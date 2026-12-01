@@ -26,8 +26,10 @@ class MeetingRoomBookingPage extends StatefulWidget {
     super.key,
     this.initialCalendar = false,
     this.menuCode = '21001',
+    this.assistantDraft,
   });
 
+  final Map<String, String>? assistantDraft;
   final bool initialCalendar;
   final String menuCode;
 
@@ -60,6 +62,8 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
   bool _roomScheduleLoading = false;
   bool _roomBookingCalendarVisible = false;
   bool _myBookingsOnly = false;
+  bool _draftOpened = false;
+  bool _assistantConfirmation = false;
   OverlayEntry? _notificationOverlay;
   Timer? _notificationTimer;
   String? _subjectError;
@@ -166,12 +170,80 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
       });
       if (!widget.initialCalendar) {
         await Future.wait([_loadBookings(), _searchAvailableRooms()]);
+        if (mounted && !_draftOpened && widget.assistantDraft != null) {
+          _draftOpened = true;
+          _assistantConfirmation = true;
+          try {
+            await _reviewAssistantDraft(widget.assistantDraft!);
+          } finally {
+            _assistantConfirmation = false;
+          }
+        }
       }
     } catch (error) {
       _showError(error, 'โหลดข้อมูลหน้าจองห้องประชุมไม่สำเร็จ');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _reviewAssistantDraft(Map<String, String> draft) async {
+    final intent = draft['meetingIntent'];
+    if (intent == 'meeting.book') {
+      if (_actions['create'] != true) return;
+      final matches = _rooms
+          .where(
+            (r) => [r['roomCode'], r['code'], r['roomNameTh'], r['nameTh']]
+                .whereType<String>()
+                .any((v) => v.toLowerCase() == draft['room']?.toLowerCase()),
+          )
+          .toList();
+      if (matches.length != 1) {
+        _showMessage('กรุณาเลือกห้องประชุมที่ต้องการจากรายการ');
+        return;
+      }
+      if (!_applyAssistantTimes(draft)) return;
+      _subject.text = draft['subject'] ?? '';
+      await _openBookingDialog(matches.single);
+      return;
+    }
+    if (intent != 'meeting.cancel' && intent != 'meeting.reschedule') return;
+    _myBookingsOnly = true;
+    await _loadBookings();
+    if (!mounted) return;
+    final matches = _bookings
+        .where(
+          (r) =>
+              (r['bookingNo'] == draft['booking'] ||
+                  r['subject'] == draft['booking']) &&
+              r[intent == 'meeting.cancel'
+                      ? 'canCancelBooking'
+                      : 'canEditBooking'] ==
+                  true,
+        )
+        .toList();
+    if (matches.length != 1) {
+      _showMessage('กรุณาเลือกรายการจองที่ต้องการจากรายการของฉัน');
+      return;
+    }
+    if (intent == 'meeting.cancel') {
+      await _confirmCancel(matches.single);
+    } else {
+      await _editBooking(matches.single, assistantDraft: draft);
+    }
+  }
+
+  bool _applyAssistantTimes(Map<String, String> draft) {
+    final start = DateTime.tryParse(
+      "${draft['date']}T${draft['startTime']}:00",
+    );
+    final end = DateTime.tryParse("${draft['date']}T${draft['endTime']}:00");
+    if (start == null || end == null || !end.isAfter(start)) return false;
+    _startDate = _date(start);
+    _endDate = _date(end);
+    _startTime = TimeOfDay.fromDateTime(start);
+    _endTime = TimeOfDay.fromDateTime(end);
+    return true;
   }
 
   Future<void> _loadBookings() async {
@@ -834,21 +906,25 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
     setState(() => _saving = true);
     try {
       final savedRoomId = _selectedRoomId;
-      final result = await _repository.save({
-        'roomId': _selectedRoomId,
-        'activityTypeCode': _activityTypeCode,
-        'trainingTypeId': _activityTypeCode == 'TRAINING'
-            ? _trainingTypeId
-            : null,
-        'trainingInstructorId': _activityTypeCode == 'TRAINING'
-            ? _trainingInstructorId
-            : null,
-        'subject': subject,
-        'description': _description.text.trim(),
-        'attendeeCount': attendee,
-        'slots': _slotPayload(),
-        'remark': _remark.text.trim(),
-      }, id: _editingId);
+      final result = await _repository.save(
+        {
+          'roomId': _selectedRoomId,
+          'activityTypeCode': _activityTypeCode,
+          'trainingTypeId': _activityTypeCode == 'TRAINING'
+              ? _trainingTypeId
+              : null,
+          'trainingInstructorId': _activityTypeCode == 'TRAINING'
+              ? _trainingInstructorId
+              : null,
+          'subject': subject,
+          'description': _description.text.trim(),
+          'attendeeCount': attendee,
+          'slots': _slotPayload(),
+          'remark': _remark.text.trim(),
+        },
+        id: _editingId,
+        assistant: _assistantConfirmation,
+      );
       final status = result['status'] == 'APPROVED'
           ? 'อนุมัติอัตโนมัติแล้ว'
           : 'ส่งคำขออนุมัติแล้ว';
@@ -872,7 +948,10 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
     }
   }
 
-  Future<void> _editBooking(Map<String, dynamic> item) async {
+  Future<void> _editBooking(
+    Map<String, dynamic> item, {
+    Map<String, String>? assistantDraft,
+  }) async {
     final id = _int(item['bookingId']);
     if (id == null) return;
     final previousRoomId = _selectedRoomId;
@@ -907,6 +986,9 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
       _awaitingRangeEnd = false;
       _startTime = TimeOfDay(hour: first.hour, minute: first.minute);
       _endTime = TimeOfDay(hour: last.hour, minute: last.minute);
+      if (assistantDraft != null && slots.length == 1) {
+        _applyAssistantTimes(assistantDraft);
+      }
       if (_activityTypeCode == 'TRAINING') await _loadTrainingOptions();
       await _showBookingDialog(
         onCancelled: () => setState(() {
@@ -1051,7 +1133,11 @@ class _MeetingRoomBookingPageState extends State<MeetingRoomBookingPage> {
     );
     if (remark == null || !mounted) return;
     try {
-      await _repository.cancel(id, remark: remark);
+      await _repository.cancel(
+        id,
+        remark: remark,
+        assistant: _assistantConfirmation,
+      );
       _showMessage('ยกเลิกรายการจองสำเร็จ');
       await Future.wait([
         _loadBookings(),

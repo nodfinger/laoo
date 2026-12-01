@@ -18,6 +18,7 @@ public static class DocumentNumbering
             "08003" => ("TDIVStockIssue", "IssueCode"),
             "66001" => ("TDSTTravelClaim", "ClaimNo"),
             "38003" => ("TDGPGatePass", "GatePassNo"),
+            "69002" => ("TDAPPurchaseRequest", "RequestNo"),
             _ => throw new ArgumentOutOfRangeException(nameof(menuCode))
         };
         return $$"""

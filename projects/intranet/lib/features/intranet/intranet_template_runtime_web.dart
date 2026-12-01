@@ -54,6 +54,10 @@ class _IntranetTemplateRuntimeState extends State<IntranetTemplateRuntime> {
 <script>(()=>{
 $templateSlotScript
 const data=${_json(widget.data)}, bindings=${_json(widget.bindings)}, visible=new Set(${_json(widget.visible.toList())});
+// Template-specific behaviour belongs here, keyed by the configured slot.
+const templateSlot = Number(data.templateSlot) || 0;
+if (templateSlot > 0) document.documentElement.dataset.intranetTemplateSlot = String(templateSlot);
+const fixedRegions=${_json(templateOneRegions)};
 const sources={NEWS:'news',ANNOUNCEMENT:'announcements',DOCUMENT:'documents',ACTIVITY:'activities',HOLIDAYS:'holidays',SERVICES:'services',VIDEO:'videos',BIRTHDAY:'celebrations',WELCOME:'celebrations'};
 const branding=data.templateBrand || {};
 function setLogo(element,value,isFooter) {
@@ -79,7 +83,7 @@ function setLogo(element,value,isFooter) {
     element.style.setProperty('padding','0','important');
   }
 }
-for (const zone of document.querySelectorAll('header,footer')) {
+if (templateSlot !== 1) for (const zone of document.querySelectorAll('header,footer')) {
   let name=zone.querySelector('[data-intranet-brand-name]');
   if (!name) name=Array.from(zone.querySelectorAll('span,div')).find(el =>
     el.textContent.trim().replace(/[ ]+/g,'').toUpperCase()==='PORTALOS' &&
@@ -104,7 +108,7 @@ for (const zone of document.querySelectorAll('header,footer')) {
   }
 }
 // Reuse the template's footer buttons while replacing its sample social links.
-for (const footer of document.querySelectorAll('footer')) {
+if (templateSlot !== 1) for (const footer of document.querySelectorAll('footer')) {
   const anchors=Array.from(footer.querySelectorAll('a'));
   const findSocial=kind=>anchors.find(a=> {
     const hint=(a.outerHTML+' '+(a.getAttribute('aria-label') || '')).toLowerCase();
@@ -170,14 +174,19 @@ function updateAlbumCount(card,item) {
 }
 const targets = new Map();
 for (const type of visible) {
+  if (templateSlot === 1) {
+    const el=fixedRegions[type] && document.querySelector(fixedRegions[type]);
+    if (el) targets.set(type,el);
+    continue;
+  }
   let el;
-  try { if (bindings[type]) el = document.querySelector(bindings[type]); } catch (_) {}
+  try { if (!el && bindings[type]) el = document.querySelector(bindings[type]); } catch (_) {}
   el = el || defaultSlot(type);
   if (el) targets.set(type, el);
 }
-if (!data.birthdayPopup) {
-  let login=regionFor('LOGIN') || targets.get('LOGIN');
-  if (!login) {
+if (!data.birthdayPopup && (templateSlot !== 1 || visible.has('LOGIN'))) {
+  let login=templateSlot === 1 ? document.querySelector('#headerLoginBtn') : regionFor('LOGIN') || targets.get('LOGIN');
+  if (!login && templateSlot !== 1) {
     let header=document.querySelector('header,nav');
     if (!header) {
       header=document.createElement('header');
@@ -217,7 +226,7 @@ for (const [type, target] of targets) {
   navigationTargets.set(type, target.matches('img,video') ? target.parentElement : target);
 }
 const nav = document.querySelector('header nav, body > nav, nav');
-if (nav) {
+if (nav && templateSlot !== 1) {
   const oldLinks = Array.from(nav.querySelectorAll('a[href^="#"]')).filter(
     link => !/เข้าสู่ระบบ|เข้าใช้งาน|login|sign in|โหมดมืด|โหมดสว่าง|dark mode|light mode|theme/i.test(
       [link.textContent,link.id,link.getAttribute('aria-label'),link.getAttribute('onclick')].join(' ')));
@@ -250,13 +259,13 @@ function hideUnused(el) {
   if (!el || [...targets.values()].some(target => el.contains(target) || target.contains(el))) return;
   el.style.setProperty('display','none','important');
 }
-for (const type of [...Object.keys(slotHints),'LOGIN']) {
+for (const type of (templateSlot === 1 ? Object.keys(fixedRegions) : [...Object.keys(slotHints),'LOGIN'])) {
   if (type==='LOGIN' && targets.has('LOGIN')) continue;
   if (visible.has(type)) continue;
-  hideUnused(regionFor(type));
-  if (bindings[type]) hideUnused(document.querySelector(bindings[type]));
+  hideUnused(templateSlot === 1 ? document.querySelector(fixedRegions[type]) : regionFor(type));
+  if (templateSlot !== 1 && bindings[type]) hideUnused(document.querySelector(bindings[type]));
 }
-for (const section of document.querySelectorAll('main section,body section')) hideUnused(section);
+if (templateSlot !== 1) for (const section of document.querySelectorAll('main section,body section')) hideUnused(section);
 for (const link of document.querySelectorAll('a[href^="#"]')) {
   let id = link.hash.slice(1);
   if (!id) continue;
@@ -581,6 +590,90 @@ function showTemplateServices(target,items) {
 }
 for(const [type,target] of targets){
  let items=Array.isArray(data[sources[type]])?data[sources[type]]:[];
+ if (templateSlot === 1 && type === 'ACTIVITY') {
+   const grid=target.querySelector(':scope > .grid');
+   const sample=grid?.querySelector('button');
+   if (!sample || !sample.querySelector('img')) continue;
+   const albums=items.map(item=>{
+     const card=sample.cloneNode(true);
+     card.removeAttribute('onclick');
+     fillMedia(card.querySelector('img'),item,type);
+     const title=card.querySelector('p'), count=card.querySelector('span');
+     if (title) title.textContent=item.title || '';
+     if (count) count.textContent=String(Number(item.albumCount)||0)+' รูป';
+     openActivity(card,item);
+     return card;
+   });
+   grid.replaceChildren(...albums);
+   const all=target.querySelector('button');
+   if (all && !grid.contains(all)) {
+     all.removeAttribute('onclick');
+     all.onclick=()=>window.parent.postMessage(JSON.stringify({kind:'intranet-template-action',section:'ACTIVITY'}),'*');
+   }
+   continue;
+ }
+ if (templateSlot === 1 && type === 'NEWS') {
+   const slides=Array.from(target.querySelectorAll('.hero-slide'));
+   if (!slides.length || !items.length) continue;
+   const prototype=slides[0].cloneNode(true), parent=slides[0].parentElement;
+   const marker=document.createComment('news-slides');
+   parent.insertBefore(marker,slides[0]);
+   slides.forEach(slide=>slide.remove());
+   const rendered=items.map(item=>{
+     const slide=prototype.cloneNode(true);
+     slide.classList.remove('hero-slide');
+     const image=slide.querySelector('img'), title=slide.querySelector('h1,h2,h3'), description=slide.querySelector('p');
+     if (image && item.imageBase64) {
+       const format=item.imageBase64.startsWith('/9j/')?'jpeg':item.imageBase64.startsWith('UklGR')?'webp':'png';
+       image.src='data:image/'+format+';base64,'+item.imageBase64;
+       image.removeAttribute('onerror');
+       image.alt=item.title || '';
+     }
+     if (title) title.textContent=item.title || '';
+     if (description) description.textContent=item.summary || item.body || '';
+     parent.insertBefore(slide,marker);
+     return slide;
+   });
+   marker.remove();
+   const dots=Array.from(target.querySelectorAll('.hero-dot'));
+   const dotParent=dots[0]?.parentElement;
+   if (dotParent) {
+     const dotPrototype=dots[0].cloneNode(true);
+     dotParent.replaceChildren();
+     items.forEach((_,i)=>{
+       const dot=dotPrototype.cloneNode(true);
+       dot.removeAttribute('onclick');
+       dot.setAttribute('aria-label','ข่าวที่ '+(i+1));
+       dot.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();show(i);schedule();},true);
+       dotParent.appendChild(dot);
+     });
+   }
+   let index=0, timer;
+   function show(next) {
+     index=(next+rendered.length)%rendered.length;
+     rendered.forEach((slide,i)=>{
+       slide.classList.toggle('opacity-100',i===index);
+       slide.classList.toggle('opacity-0',i!==index);
+       slide.classList.toggle('pointer-events-none',i!==index);
+     });
+     Array.from(dotParent?.children || []).forEach((dot,i)=>{
+       dot.setAttribute('aria-pressed',String(i===index));
+       dot.classList.toggle('bg-white',i===index);
+       dot.classList.toggle('bg-white/40',i!==index);
+     });
+   }
+   function schedule() {
+     clearTimeout(timer);
+     if (rendered.length>1) timer=setTimeout(()=>{show(index+1);schedule();},Math.max(1,Math.min(300,Number(items[index].sliderSeconds)||5))*1000);
+   }
+   for (const button of target.querySelectorAll('[onclick*="prevHeroSlide"],[onclick*="nextHeroSlide"]')) {
+     const delta=button.getAttribute('onclick').includes('prevHeroSlide')?-1:1;
+     button.removeAttribute('onclick');
+     button.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();show(index+delta);schedule();},true);
+   }
+   show(0); schedule();
+   continue;
+ }
  if(type==='BIRTHDAY'||type==='WELCOME')items=items.filter(x=>x.type===type);
  if(type==='BIRTHDAY') {
    const now=new Date();
@@ -790,9 +883,12 @@ if (data.birthdayPopup && birthdayPopupCard) {
   document.body.style.cssText='margin:0;padding:12px;box-sizing:border-box;background:white';
 }
 })();</script>''';
+    final style = widget.data['templateSlot'] == 1
+        ? templateOneStyle(widget.visible)
+        : '';
     _frame=html.IFrameElement()
       ..setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox')
-      ..srcdoc='<meta http-equiv="Content-Security-Policy" content="$policy">${widget.html}$script'
+      ..srcdoc='<meta http-equiv="Content-Security-Policy" content="$policy">${widget.html}$style$script'
       ..style.width='100%'
       ..style.height='100%'
       ..style.border='0';

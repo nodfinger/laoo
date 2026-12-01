@@ -103,14 +103,27 @@ BEGIN
  UPDATE dbo.TDSTNotificationOutbox SET StatusCode='CANCELLED' WHERE OutboxID=@id;
  SELECT CAST(1 AS bit); RETURN;
 END;
+IF @type=N'PURCHASE_APPROVAL_ACTION' AND NOT (
+""" + PurchaseApprovalNotification.ActionEligibleSql("@source", "@recipient", "@key") + """
+)
+BEGIN
+ UPDATE dbo.TDSTNotificationOutbox SET StatusCode='CANCELLED' WHERE OutboxID=@id;
+ SELECT CAST(1 AS bit); RETURN;
+END;
+IF @type=N'PURCHASE_APPROVAL_STEP_REQUESTED' AND NOT (
+""" + PurchaseApprovalNotification.EligibleSql("@source", "@recipient", "@key") + """
+)
+BEGIN
+ UPDATE dbo.TDSTNotificationOutbox SET StatusCode='CANCELLED' WHERE OutboxID=@id;
+ SELECT CAST(1 AS bit); RETURN;
+END;
 IF @type=N'TRAVEL_APPROVAL_REQUESTED' AND NOT EXISTS(
  SELECT 1 FROM dbo.TDSTTravelClaim C
  JOIN dbo.TDSTCompanyNotificationMenu MC ON MC.CompanyID=C.CompanyID AND MC.MenuCode=N'66001' AND MC.IsEnabled=1
  JOIN dbo.TDSTCompanyNotificationEvent CFG ON CFG.CompanyID=C.CompanyID AND CFG.MenuCode=MC.MenuCode
   AND CFG.EventCode=N'APPROVAL_REQUESTED' AND CFG.IsEnabled=1 AND CFG.RealtimeEnabled=1
  JOIN dbo.TDSTNotificationEvent EV ON EV.MenuCode=CFG.MenuCode AND EV.EventCode=CFG.EventCode AND EV.IsActive=1
- CROSS APPLY (SELECT TOP(1) S.ApproverEmployeeID FROM dbo.TDSTTravelApprovalStep S
-   WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id AND S.Decision IS NULL ORDER BY S.StepNo) NextStep
+ JOIN dbo.VTravelCurrentApprover NextStep ON NextStep.CompanyID=C.CompanyID AND NextStep.ClaimID=C.Id
  JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=C.CompanyID AND UE.EmployeeID=NextStep.ApproverEmployeeID AND UE.IsActive=1
  JOIN dbo.TDADUser U ON U.CompanyID=UE.CompanyID AND U.UserID=UE.UserID AND U.IsActive=1
  JOIN dbo.TDADEmployee E ON E.CompanyID=UE.CompanyID AND E.EmployeeID=UE.EmployeeID AND E.IsActive=1

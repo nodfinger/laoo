@@ -45,7 +45,7 @@ WHERE C.CompanyID=@company AND C.Id=@id;
         if(next is null)return Conflict(new {message="ไม่สามารถดำเนินการกับสถานะหรือสิทธิ์ปัจจุบันได้"});
         int? returnStep=null;string? returnMode=null;
         if(action=="RETURN") {
-            await using var stepQuery=new SqlCommand("SELECT TOP(1) StepNo FROM dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id AND Decision IS NULL ORDER BY StepNo",db,tx);
+            await using var stepQuery=new SqlCommand("SELECT TOP(1) StepNo FROM dbo.VTravelCurrentApprover WHERE CompanyID=@company AND ClaimID=@id ORDER BY StepNo",db,tx);
             stepQuery.Parameters.AddWithValue("@company",CompanyId);stepQuery.Parameters.AddWithValue("@id",id);
             var stepValue=await stepQuery.ExecuteScalarAsync(token);
             if(stepValue is null)return Conflict(new {message="ไม่พบลำดับอนุมัติปัจจุบัน"});
@@ -53,8 +53,15 @@ WHERE C.CompanyID=@company AND C.Id=@id;
             returnMode=returnStep==1?"RESTART":returnPolicy=="CHOOSE"?input?.ReturnRestartMode:returnPolicy;
             if(returnMode is not ("RESTART" or "CONTINUE"))return BadRequest(new {message="กรุณาเลือกวิธีส่งขออนุมัติใหม่"});
         }
+        if (action == "CANCEL" || (action == "RETURN" && returnMode == "RESTART") || (action == "RESUME_EDIT" && prior == "PENDING"))
+        {
+            var special = await LockSpecialIfAvailableAsync(db, tx, id, token);
+            if (special is not null)
+                await SpecialApprovalInstanceStore.CloseAsync(db, tx, CompanyId, "66001", id, special,
+                    action == "CANCEL" ? "CANCELLED" : action == "RETURN" ? "RETURNED" : "WITHDRAWN", token);
+        }
         await using var save=new SqlCommand("""
-IF @action='RESUME_EDIT' AND @prior='PENDING' DELETE dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id;
+IF @action='RESUME_EDIT' AND @prior='PENDING' BEGIN DELETE dbo.TDSTTravelApprovalStageCandidate WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStagePosition WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStage WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id; END;
 UPDATE dbo.TDSTTravelClaim SET ApprovalStatus=@next,HoldPreviousStatus=CASE WHEN @action='HOLD' THEN @status ELSE NULL END,SubmittedBy=CASE WHEN @action='RESUME_EDIT' AND @prior='PENDING' THEN NULL ELSE SubmittedBy END,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user WHERE CompanyID=@company AND Id=@id;
 INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID,Reason,StepNo,ReturnRestartMode) VALUES(@company,@id,CASE WHEN @action='RESUME_EDIT' THEN 'RESUME' ELSE @action END,@user,@reason,@step,@returnMode);
 IF @action='RESUME_EDIT' AND @prior='PENDING' INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID) VALUES(@company,@id,'WITHDRAWN',@user);

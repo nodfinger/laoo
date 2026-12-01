@@ -291,6 +291,7 @@ class PublicIntranetView extends StatelessWidget {
       final publicData = Map<String, dynamic>.from(data)
         ..remove('templateHtml')
         ..remove('layout')
+        ..['templateSlot'] = (selection['slot'] as num?)?.toInt()
         ..['templateBrand'] = {
           'text': title,
           'logoBase64': settings?['logoBase64'] ?? brand['logoBase64'],

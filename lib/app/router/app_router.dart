@@ -76,6 +76,7 @@ import '../../features/assistant/ai_intent_test_page.dart';
 import '../../features/my_system/my_system_placeholder_page.dart';
 import '../../features/my_system/travel_expense_settings_page.dart';
 import '../../features/my_system/travel_claim_page.dart';
+import '../../features/my_system/travel_dashboard_page.dart';
 import '../../features/my_system/travel_route_rates_page.dart';
 import '../../features/my_system/availability_security_types_page.dart';
 import '../../features/my_system/availability_security_page.dart';
@@ -583,6 +584,11 @@ final List<GoRoute> _placeholderRoutes = [
     path: '/company/my-system/travel',
     name: 'mySystemTravel',
     builder: (context, state) => TravelClaimPage(initialClaimId: int.tryParse(state.uri.queryParameters['claimId'] ?? ''), initialNotificationId: int.tryParse(state.uri.queryParameters['notificationId'] ?? '')),
+  ),
+  GoRoute(
+    path: '/company/my-system/travel-dashboard',
+    name: 'travelDashboard',
+    builder: (context, state) => const TravelDashboardPage(),
   ),
   GoRoute(
     path: '/company/my-system/legal-document-request',

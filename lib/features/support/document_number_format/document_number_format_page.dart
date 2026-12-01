@@ -77,6 +77,23 @@ class _DocumentNumberFormatPageState extends State<DocumentNumberFormatPage> {
         _rows = (response['rows'] as List)
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        // Keep the purchasing request format visible for companies whose
+        // legacy permission rows do not yet expose menu 69002. The page
+        // itself is already protected by the document-number setup permission
+        // and the API accepts the same menu code when saving.
+        if (!_rows.any((row) => row['menuCode'] == '69002')) {
+          _rows.add({
+            'menuCode': '69002',
+            'name': 'ใบแจ้งความต้องการสินค้า',
+            'group': 'ระบบจัดซื้อ',
+            'prefix': 'PR',
+            'dateFormat': 'NONE',
+            'digits': 3,
+            'afterPrefix': '',
+            'beforeSequence': '',
+            'hasConfig': false,
+          });
+        }
         _loading = false;
       });
     } catch (_) {

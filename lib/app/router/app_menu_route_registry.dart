@@ -64,6 +64,13 @@ class AppMenuRouteSpec {
 
 abstract final class AppMenuRouteRegistry {
   static final Map<String, AppMenuRouteSpec> _byMenuCode = {
+    '67003': AppMenuRouteSpec(
+      menuCode: '67003',
+      databaseRouteName: 'travelDashboard',
+      goRouteName: 'travelDashboard',
+      path: '/company/my-system/travel-dashboard',
+      scope: AppMenuScope.company,
+    ),
     '68002': AppMenuRouteSpec(
       menuCode: '68002',
       databaseRouteName: 'companyApprovalAssignment',
@@ -127,11 +134,32 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/my-system/travel',
       scope: AppMenuScope.company,
     ),
+    PurchasingMenuCodes.settings: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.settings,
+      databaseRouteName: PurchasingRouteNames.settings,
+      goRouteName: PurchasingRouteNames.settings,
+      path: PurchasingRoutePaths.settings,
+      scope: AppMenuScope.company,
+    ),
     PurchasingMenuCodes.requests: AppMenuRouteSpec(
       menuCode: PurchasingMenuCodes.requests,
       databaseRouteName: PurchasingRouteNames.requests,
       goRouteName: PurchasingRouteNames.requests,
       path: PurchasingRoutePaths.requests,
+      scope: AppMenuScope.company,
+    ),
+    PurchasingMenuCodes.responsibleQueue: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.responsibleQueue,
+      databaseRouteName: PurchasingRouteNames.responsibleQueue,
+      goRouteName: PurchasingRouteNames.responsibleQueue,
+      path: PurchasingRoutePaths.responsibleQueue,
+      scope: AppMenuScope.company,
+    ),
+    PurchasingMenuCodes.requesterFollowUp: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.requesterFollowUp,
+      databaseRouteName: PurchasingRouteNames.requesterFollowUp,
+      goRouteName: PurchasingRouteNames.requesterFollowUp,
+      path: PurchasingRoutePaths.requesterFollowUp,
       scope: AppMenuScope.company,
     ),
     '70002': AppMenuRouteSpec(

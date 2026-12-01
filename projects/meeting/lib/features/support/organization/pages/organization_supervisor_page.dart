@@ -154,7 +154,7 @@ class _OrganizationSupervisorPageState
           return DropdownMenuItem<int>(
             value: id,
             child: Text(
-              '${employee['employeeCode']} | ${employee['fullName']}${nick.isEmpty ? '' : ' | $nick'}',
+              '${employee['fullName']}${nick.isEmpty ? '' : ' ($nick)'}',
               style: TextStyle(
                 color: preset.textPrimary,
                 fontSize: LaooTypography.inputText,

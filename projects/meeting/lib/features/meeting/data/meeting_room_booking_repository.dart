@@ -196,15 +196,20 @@ class MeetingRoomBookingRepository {
   Future<Map<String, dynamic>> save(
     Map<String, dynamic> body, {
     int? id,
+    bool assistant = false,
   }) async {
+    final path = assistant ? '/api/assistant/meeting/bookings' : _path;
     final data = id == null
-        ? await _api.post(_path, body: body)
-        : await _api.put('$_path/$id', body: body);
+        ? await _api.post(path, body: body)
+        : await _api.put('$path/$id', body: body);
     return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<void> cancel(int id, {String? remark}) async =>
-      _api.delete('$_path/$id', body: {'remark': remark});
+  Future<void> cancel(int id, {String? remark, bool assistant = false}) async =>
+      _api.delete(
+        assistant ? '/api/assistant/meeting/bookings/$id' : '$_path/$id',
+        body: {'remark': remark},
+      );
 
   Future<Map<String, dynamic>> rollback(int id, {String? remark}) async {
     final data = await _api.post(

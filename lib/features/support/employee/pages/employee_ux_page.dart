@@ -98,6 +98,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
   DateTime? startDate;
   DateTime? birthDate;
   int? editingEmployeeId;
+  bool _hasExistingLogin = false;
   final searchController = TextEditingController();
   final employeeCodeController = TextEditingController();
   final fullNameController = TextEditingController();
@@ -2398,7 +2399,10 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
       }
       return;
     }
-    if (username.isNotEmpty && password.isEmpty && !maskedPassword) {
+    if (username.isNotEmpty &&
+        password.isEmpty &&
+        !maskedPassword &&
+        !_hasExistingLogin) {
       if (mounted) {
         setState(() {
           _alertMessage = 'กรุณากรอก Username และ Password ให้ครบ';
@@ -2568,6 +2572,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
         setState(() => _selectedRoleGroupId = null);
       }
       editingEmployeeId = null;
+      _hasExistingLogin = false;
       form = !wasEditing;
     });
     setState(() {
@@ -2611,6 +2616,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
     _carImage2Name = null;
     setState(() {
       editingEmployeeId = null;
+      _hasExistingLogin = false;
       startDate = null;
       birthDate = null;
       selectedDivisionId = null;
@@ -2632,6 +2638,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
     if (mounted) {
       setState(() {
         editingEmployeeId = id;
+        _hasExistingLogin = false;
         usernameController.clear();
         passwordController.clear();
         confirmPasswordController.clear();
@@ -2707,12 +2714,14 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
       );
       if (mounted && requestToken == _editRequestToken) {
         usernameController.text = (user['username'] ?? '').toString();
+        _hasExistingLogin = usernameController.text.isNotEmpty;
         passwordController.text = usernameController.text.isEmpty ? '' : '****';
         setState(
           () => _selectedRoleGroupId = (user['roleGroupId'] as num?)?.toInt(),
         );
       }
     } on ApiException {
+      _hasExistingLogin = false;
       usernameController.clear();
       passwordController.clear();
       confirmPasswordController.clear();

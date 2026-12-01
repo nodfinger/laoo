@@ -38,7 +38,7 @@ const masterDataDisplayFields = <ListDisplayField>[
 
 const travelClaimDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'number', label: 'เลขที่เอกสาร', requiredVisible: true),
-  ListDisplayField(key: 'status', label: 'สถานะ'),
+  ListDisplayField(key: 'status', label: 'สถานะ (แสดงก่อนเลขที่เอกสาร)'),
   ListDisplayField(key: 'date', label: 'วันที่ทำรายการ'),
   ListDisplayField(key: 'travelDates', label: 'วันที่เดินทาง'),
   ListDisplayField(key: 'department', label: 'แผนก'),
@@ -46,11 +46,11 @@ const travelClaimDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'claimant', label: 'ชื่อผู้ทำรายการ'),
   ListDisplayField(key: 'submittedOnBehalf', label: 'ส่งอนุมัติแทน'),
   ListDisplayField(key: 'origin', label: 'ต้นทาง-ปลายทาง'),
+  ListDisplayField(key: 'total', label: 'รวมเงินทั้งสิ้น'),
   ListDisplayField(key: 'purpose', label: 'วัตถุประสงค์'),
   ListDisplayField(key: 'workPlace', label: 'สถานที่ปฏิบัติงาน'),
   ListDisplayField(key: 'lastSavedAt', label: 'วันที่-เวลาบันทึกล่าสุด'),
   ListDisplayField(key: 'lastSavedBy', label: 'ผู้บันทึกล่าสุด'),
-  ListDisplayField(key: 'total', label: 'รวมเงินทั้งสิ้น'),
 ];
 
 const gatePassDisplayFields = <ListDisplayField>[

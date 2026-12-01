@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'travel_approval_detail_dialog.dart';
+import 'purchase_approval_detail_dialog.dart';
 
 import '../../../../core/api/api_client.dart';
 import '../../../../core/api/api_exception.dart';
@@ -56,10 +57,14 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   Timer? _notificationRefresh;
   List<Map<String, dynamic>> _projectTasks = [];
   List<Map<String, dynamic>> _approvals = [];
+  List<Map<String, dynamic>> _purchaseApprovals = [];
+  bool _purchaseApprovalError = false;
   bool _approvalLoading = true;
   bool _approvalError = false;
   bool _approvalEnabled = false;
   List<Map<String, dynamic>> _pending = [];
+  List<Map<String, dynamic>> _purchasePending = [];
+  bool _purchasePendingError = false;
   bool _pendingLoading = true, _pendingError = false;
   bool _editing = false, _newsLoading = true, _tasksLoading = true;
   bool _projectAvailable = false;
@@ -94,7 +99,13 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   Future<void> _loadExternalServices() async {
     try {
       final result = await _api.get('/api/company/external-services') as Map;
-      if (mounted) setState(() => _externalServices = (result['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList());
+      if (mounted)
+        setState(
+          () => _externalServices = (result['items'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList(),
+        );
     } catch (_) {
       if (mounted) setState(() => _externalServices = []);
     }
@@ -103,15 +114,29 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   void _refreshNotifications() {
     _loadTaskNotifications();
     _loadNews(background: true);
-    if (_approvalEnabled) { _loadApprovals(); _loadPending(); }
+    if (_approvalEnabled) {
+      _loadApprovals();
+      _loadPending();
+    }
   }
 
   Future<void> _loadTaskNotifications() async {
     try {
-      final response = await _api.get('/api/notifications?unreadOnly=true&pageSize=100');
-      final items = (response['items'] as List).whereType<Map>()
-          .where((item) => item['sourceType'] == 'PERSONAL_TASK_DUE')
-          .map((item) => Map<String, dynamic>.from(item)).toList();
+      final response = await _api.get(
+        '/api/notifications?unreadOnly=true&pageSize=100',
+      );
+      final items = (response['items'] as List)
+          .whereType<Map>()
+          .where(
+            (item) =>
+                item['sourceType'] == 'PERSONAL_TASK_DUE' ||
+                item['sourceType'] == 'PURCHASE_REQUEST_APPROVAL_REQUESTED' ||
+                item['sourceType'] == 'PURCHASE_REQUEST_APPROVED' ||
+                item['sourceType'] == 'PURCHASE_APPROVAL_STEP_REQUESTED' ||
+                item['sourceType'] == 'PURCHASE_APPROVAL_ACTION',
+          )
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
       if (mounted) {
         setState(() {
           _taskNotifications = items;
@@ -120,7 +145,12 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() { _announcementDisplay = false; _approvalHomeDisplay = false; _taskNotifications = []; });
+      if (mounted)
+        setState(() {
+          _announcementDisplay = false;
+          _approvalHomeDisplay = false;
+          _taskNotifications = [];
+        });
     }
   }
 
@@ -129,9 +159,19 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     if (id is! int) return;
     try {
       await _api.post('/api/notifications/$id/read', body: {});
-      if (mounted) setState(() => _taskNotifications.removeWhere((entry) => entry['notificationId'] == id));
+      if (mounted)
+        setState(
+          () => _taskNotifications.removeWhere(
+            (entry) => entry['notificationId'] == id,
+          ),
+        );
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ไม่สามารถบันทึกการอ่านได้ กรุณาลองอีกครั้ง')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ไม่สามารถบันทึกการอ่านได้ กรุณาลองอีกครั้ง'),
+          ),
+        );
     }
   }
 
@@ -140,7 +180,10 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     if (key == null) return;
     try {
       final response = await _api.get('/api/company/workspace-home');
-      if (response['approvalEnabled'] == true) { _loadApprovals(); _loadPending(); }
+      if (response['approvalEnabled'] == true) {
+        _loadApprovals();
+        _loadPending();
+      }
       final revision = response['revision'] as int;
       final available = [
         'shortcuts',
@@ -185,7 +228,9 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
           ..clear()
           ..addAll(hidden);
         _personal = personal;
-        _shortcutOrder = (data['shortcutOrder'] as List? ?? []).whereType<String>().toList();
+        _shortcutOrder = (data['shortcutOrder'] as List? ?? [])
+            .whereType<String>()
+            .toList();
         _dismissedAnnouncements
           ..clear()
           ..addAll(
@@ -205,41 +250,339 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   }
 
   Future<void> _loadApprovals() async {
-    if (mounted) setState(() { _approvalLoading = true; _approvalError = false; });
+    if (mounted)
+      setState(() {
+        _approvalLoading = true;
+        _approvalError = false;
+      });
+    _loadPurchaseApprovals();
     try {
-      final response = await _api.get('/api/company/travel-claims/approval-inbox');
-      final items = (response as List).whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item)).toList();
-      if (mounted) setState(() { _approvals = items; _approvalLoading = false; });
+      final response = await _api.get(
+        '/api/company/travel-claims/approval-inbox',
+      );
+      final items = (response as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (mounted)
+        setState(() {
+          _approvals = items;
+          _approvalLoading = false;
+        });
     } catch (_) {
-      if (mounted) setState(() { _approvalLoading = false; _approvalError = true; });
+      if (mounted)
+        setState(() {
+          _approvalLoading = false;
+          _approvalError = true;
+        });
+    }
+  }
+
+  Future<void> _loadPurchaseApprovals() async {
+    try {
+      final response = await _api.get('/api/company/purchase-approval/inbox');
+      final items = ((response as Map)['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (mounted)
+        setState(() {
+          _purchaseApprovals = items;
+          _purchaseApprovalError = false;
+        });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _purchaseApprovals = [];
+          _purchaseApprovalError = !e.isForbidden && !e.isNotFound;
+        });
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _purchaseApprovals = [];
+          _purchaseApprovalError = true;
+        });
+    }
+  }
+
+  Future<void> _reviewPurchaseApproval(Map<String, dynamic> item) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PurchaseApprovalDetailDialog(api: _api, summary: item),
+    );
+    if (result == true && mounted) {
+      await _loadPurchaseApprovals();
     }
   }
 
   Future<void> _loadPending() async {
-    if (mounted) setState(() { _pendingLoading = true; _pendingError = false; });
+    _loadPurchasePending();
+    if (mounted)
+      setState(() {
+        _pendingLoading = true;
+        _pendingError = false;
+      });
     try {
-      final response = await _api.get('/api/company/travel-claims/my-pending-approvals');
-      final items = (response as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-      if (mounted) setState(() { _pending = items; _pendingLoading = false; });
+      final response = await _api.get(
+        '/api/company/travel-claims/my-pending-approvals',
+      );
+      final items = (response as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (mounted)
+        setState(() {
+          _pending = items;
+          _pendingLoading = false;
+        });
     } catch (_) {
-      if (mounted) setState(() { _pendingError = true; _pendingLoading = false; });
+      if (mounted)
+        setState(() {
+          _pendingError = true;
+          _pendingLoading = false;
+        });
+    }
+  }
+
+  Future<void> _loadPurchasePending() async {
+    try {
+      final data =
+          await _api.get('/api/company/purchase-approval/my-pending') as Map;
+      final items = (data['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList();
+      if (mounted)
+        setState(() {
+          _purchasePending = items;
+          _purchasePendingError = false;
+        });
+    } on ApiException catch (e) {
+      if (mounted)
+        setState(() {
+          _purchasePending = [];
+          _purchasePendingError = !e.isForbidden && !e.isNotFound;
+        });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _purchasePending = [];
+          _purchasePendingError = true;
+        });
+    }
+  }
+
+  Future<void> _purchasePendingAction(
+    Map<String, dynamic> item,
+    String action,
+  ) async {
+    if (action == 'RESUME') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('ยืนยันปลด Hold'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Divider(),
+              Text(
+                'ต้องการปลด Hold เพื่อดำเนินการเอกสารเลขที่ ${item['number'] ?? '-'} หรือไม่?',
+              ),
+              const Divider(),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('ยืนยัน'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    try {
+      await _api.post(
+        '/api/company/purchase-approval/${item['id']}/action',
+        body: {'action': action},
+      );
+      if (!mounted) return;
+      await _loadPurchasePending();
+      if (!mounted) return;
+      showTimedSnackBar(context, message: 'ทำรายการสำเร็จ');
+      if (action == 'REOPEN')
+        context.go(
+          '/company/my-system/purchase-sc-request?requestId=${item['id']}',
+        );
+    } on ApiException catch (e) {
+      if (mounted) showTimedSnackBar(context, message: e.message, error: true);
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่',
+          error: true,
+        );
+    }
+  }
+
+  Future<void> _viewPurchasePendingDetail(Map<String, dynamic> item) async {
+    try {
+      final data = await _api.get('/api/purchasing/requests/${item['id']}');
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => PurchaseApprovalDetailDialog(
+          api: _api,
+          fromList: true,
+          summary: {
+            ...Map<String, dynamic>.from(data as Map),
+            'id': item['id'],
+          },
+        ),
+      );
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'โหลดรายละเอียดเอกสารไม่สำเร็จ',
+          error: true,
+        );
     }
   }
 
   Widget _pendingCard() {
-    if (_pendingLoading) return const Center(child: CircularProgressIndicator());
-    if (_pendingError) return TextButton(onPressed: _loadPending, child: const Text('โหลดเอกสารอีกครั้ง'));
-    if (_pending.isEmpty) return const Text('ไม่มีเอกสารที่รอดำเนินการ');
-    return Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
-      child: ExpansionTile(
-        title: _approvalGroupTitle(_pending.length),
-        children: [for (final item in _pending) ...[
-          const Divider(height: 1, thickness: .6),
-          _pendingItem(item),
-        ]],
+    if (_pendingLoading)
+      return const Center(child: CircularProgressIndicator());
+    if (_pending.isEmpty &&
+        _purchasePending.isEmpty &&
+        !_pendingError &&
+        !_purchasePendingError)
+      return const Text('ไม่มีเอกสารที่รอดำเนินการ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_pendingError)
+          TextButton(
+            onPressed: _loadPending,
+            child: const Text('โหลดเอกสารค่าเดินทางอีกครั้ง'),
+          ),
+        if (_pending.isNotEmpty)
+          Card(
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              title: _approvalGroupTitle(_pending.length),
+              children: [
+                for (final item in _pending) ...[
+                  const Divider(height: 1, thickness: .6),
+                  _pendingItem(item),
+                ],
+              ],
+            ),
+          ),
+        if (_purchasePendingError)
+          TextButton(
+            onPressed: _loadPurchasePending,
+            child: const Text('โหลดใบแจ้งความต้องการสินค้าอีกครั้ง'),
+          ),
+        if (_purchasePending.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.only(top: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              title: _approvalGroupTitle(
+                _purchasePending.length,
+                label: 'ใบแจ้งความต้องการสินค้า',
+              ),
+              children: [
+                for (final item in _purchasePending) ...[
+                  const Divider(height: 1, thickness: .6),
+                  _purchasePendingItem(item),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _purchasePendingItem(Map<String, dynamic> item) {
+    final status = item['status'];
+    final label = switch (status) {
+      'RETURNED' => 'ตีกลับ',
+      'HOLD' => 'พักเอกสาร',
+      'CANCELLED' => 'ยกเลิก',
+      _ => 'ไม่อนุมัติ',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _documentHeading(item),
+                Text(
+                  'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
+                ),
+                if (status == 'PENDING')
+                  Text(
+                    'รออนุมัติ: ${item['approverName']?.toString().trim().isNotEmpty == true ? item['approverName'] : 'ไม่พบผู้อนุมัติ'}',
+                  )
+                else ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _pendingStatusBadge(label),
+                      Text(
+                        '${item['actionBy'] ?? '–'} · ${_approvalDate(item['actionAt'])}',
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _detailLink(() => _viewPurchasePendingDetail(item)),
+              if (item['canResume'] == true || item['canReopen'] == true)
+                _detailLink(
+                  () => item['canResume'] == true
+                      ? _purchasePendingAction(item, 'RESUME')
+                      : _purchasePendingAction(item, 'REOPEN'),
+                  label: 'ดำเนินการ',
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -247,156 +590,349 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   Widget _pendingItem(Map<String, dynamic> item) {
     final status = item['status']?.toString() ?? 'PENDING';
     final returned = status == 'RETURNED';
-    final acknowledge = (status == 'CANCELLED' || status == 'HOLD') && item['canAcknowledge'] != false;
-    final statusLabel = switch (status) {'RETURNED' => 'ตีกลับ', 'CANCELLED' => 'ยกเลิก', 'HOLD' => 'พักเอกสาร', _ => 'รออนุมัติ'};
+    final acknowledge =
+        (status == 'CANCELLED' || status == 'HOLD') &&
+        item['canAcknowledge'] != false;
+    final statusLabel = switch (status) {
+      'RETURNED' => 'ตีกลับ',
+      'CANCELLED' => 'ยกเลิก',
+      'HOLD' => 'พักเอกสาร',
+      _ => 'รออนุมัติ',
+    };
     final detail = status == 'PENDING'
         ? 'รออนุมัติ: ${item['approverName']?.toString().isNotEmpty == true ? item['approverName'] : 'ไม่พบผู้อนุมัติ'}'
         : '${item['actionBy'] ?? '–'} · ${_approvalDate(item['actionAt'])}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _documentHeading(item),
-            Text('วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}'),
-            if (status == 'PENDING') Text(detail) else ...[
-              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 4, children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: Theme.of(context).colorScheme.error, borderRadius: BorderRadius.circular(4)),
-                  child: Text(statusLabel, style: TextStyle(color: Theme.of(context).colorScheme.onError)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _documentHeading(item),
+                Text(
+                  'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
                 ),
-                Text(detail),
-              ]),
-              Text('เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}'),
+                if (status == 'PENDING')
+                  Text(detail)
+                else ...[
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [_pendingStatusBadge(statusLabel), Text(detail)],
+                  ),
+                  Text(
+                    'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _detailLink(() => _viewPendingDetail(item)),
+              if (returned)
+                _detailLink(
+                  () => context.go(
+                    '/company/my-system/travel?claimId=${item['id']}',
+                  ),
+                  label: 'ดำเนินการ',
+                ),
+              if (status == 'HOLD' && item['canResume'] == true)
+                _detailLink(() => _resumeForEditing(item), label: 'ดำเนินการ'),
+              if (acknowledge)
+                TextButton(
+                  onPressed: () => _acknowledgePending(item),
+                  child: const Text('รับทราบ'),
+                ),
             ],
-          ])),
-        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-          _detailLink(() => _viewPendingDetail(item)),
-          if (returned) _detailLink(() => context.go('/company/my-system/travel?claimId=${item['id']}'), label: 'ดำเนินการ'),
-          if (status == 'HOLD' && item['canResume'] == true) _detailLink(() => _resumeForEditing(item), label: 'ดำเนินการ'),
-          if (acknowledge) TextButton(onPressed: () => _acknowledgePending(item), child: const Text('รับทราบ')),
-        ]),
-      ]),
+          ),
+        ],
+      ),
     );
   }
 
+  Widget _pendingStatusBadge(String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.error,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(color: Theme.of(context).colorScheme.onError),
+    ),
+  );
+
   Future<void> _viewPendingDetail(Map<String, dynamic> item) async {
-    final action = await showDialog<String>(context: context, builder: (_) => TravelApprovalDetailDialog(api: _api, summary: item, readOnly: true));
+    final action = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          TravelApprovalDetailDialog(api: _api, summary: item, readOnly: true),
+    );
     if (action != null && mounted) {
       await _loadPending();
-      if (mounted) showTimedSnackBar(context, message: travelApprovalResultMessage(action));
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: travelApprovalResultMessage(action),
+        );
     }
   }
 
   Future<void> _resumeForEditing(Map<String, dynamic> item) async {
-    final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
-      title: const Text('ยืนยันดำเนินการ'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Divider(thickness: .6),
-        Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('ปลด Hold เอกสาร ${item['number']} เพื่อแก้ไขหรือไม่? หากเอกสารรออนุมัติ ระบบจะย้อนเป็นฉบับร่างและต้องส่งอนุมัติใหม่')),
-        const Divider(thickness: .6),
-      ]),
-      actions: [OutlinedButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ยกเลิก')),
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('ยืนยัน'))],
-    ));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('ยืนยันดำเนินการ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Divider(thickness: .6),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'ปลด Hold เอกสาร ${item['number']} เพื่อแก้ไขหรือไม่? หากเอกสารรออนุมัติ ระบบจะย้อนเป็นฉบับร่างและต้องส่งอนุมัติใหม่',
+              ),
+            ),
+            const Divider(thickness: .6),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('ยืนยัน'),
+          ),
+        ],
+      ),
+    );
     if (confirmed != true || !mounted) return;
     try {
-      await _api.post('/api/company/travel-claims/${item['id']}/document-action', body: {'action': 'RESUME_EDIT'});
-      if (mounted) context.go('/company/my-system/travel?claimId=${item['id']}');
+      await _api.post(
+        '/api/company/travel-claims/${item['id']}/document-action',
+        body: {'action': 'RESUME_EDIT'},
+      );
+      if (mounted)
+        context.go('/company/my-system/travel?claimId=${item['id']}');
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'ไม่สามารถปลด Hold เพื่อแก้ไขได้ กรุณาตรวจสอบสถานะและสิทธิ์', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'ไม่สามารถปลด Hold เพื่อแก้ไขได้ กรุณาตรวจสอบสถานะและสิทธิ์',
+          error: true,
+        );
     }
   }
 
   Future<void> _acknowledgePending(Map<String, dynamic> item) async {
     try {
-      await _api.post('/api/company/travel-claims/${item['id']}/acknowledge-approval-event/${item['historyId']}', body: {});
+      await _api.post(
+        '/api/company/travel-claims/${item['id']}/acknowledge-approval-event/${item['historyId']}',
+        body: {},
+      );
       await _loadPending();
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'บันทึกการรับทราบไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกการรับทราบไม่สำเร็จ กรุณาลองอีกครั้ง',
+          error: true,
+        );
     }
   }
 
   Future<void> _reviewApproval(Map<String, dynamic> item) async {
-    final changed = await showDialog<String>(context: context, builder: (_) =>
-        TravelApprovalDetailDialog(api: _api, summary: item));
+    final changed = await showDialog<String>(
+      context: context,
+      builder: (_) => TravelApprovalDetailDialog(api: _api, summary: item),
+    );
     if (changed != null && mounted) {
       await _loadApprovals();
-      if (mounted) showTimedSnackBar(context, message: travelApprovalResultMessage(changed));
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: travelApprovalResultMessage(changed),
+        );
     }
   }
 
   Widget _approvalCard() {
-    if (_approvalLoading) return const Center(child: CircularProgressIndicator());
-    if (_approvalError) return TextButton(onPressed: _loadApprovals, child: const Text('โหลดรายการอนุมัติอีกครั้ง'));
-    if (_approvals.isEmpty) return const Text('ไม่มีเอกสารรออนุมัติ');
-    return Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
-      child: ExpansionTile(
-        initiallyExpanded: false,
-        title: _approvalGroupTitle(_approvals.length),
-        children: [for (final item in _approvals) ...[
-          const Divider(height: 1, thickness: .6),
-          ListTile(
-            title: _documentHeading(item),
-            subtitle: Text('${item['department'] ?? '–'} / ${item['ownerName'] ?? '–'}\nวันที่–เวลาที่ขอ: ${_approvalDate(item['submittedAt'])}   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'),
-            isThreeLine: true,
-            trailing: _detailLink(() => _reviewApproval(item)),
+    if (_approvalLoading)
+      return const Center(child: CircularProgressIndicator());
+    if (_approvals.isEmpty &&
+        _purchaseApprovals.isEmpty &&
+        !_purchaseApprovalError &&
+        !_approvalError)
+      return const Text('ไม่มีเอกสารรออนุมัติ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_approvalError)
+          TextButton(
+            onPressed: _loadApprovals,
+            child: const Text('โหลดรายการอนุมัติค่าเดินทางอีกครั้ง'),
           ),
-        ]],
-      ),
+        if (_approvals.isNotEmpty)
+          Card(
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              title: _approvalGroupTitle(_approvals.length),
+              children: [
+                for (final item in _approvals) ...[
+                  const Divider(height: 1, thickness: .6),
+                  ListTile(
+                    title: _approvalDocumentHeading(item),
+                    subtitle: Text(
+                      '${_approvalOwner(item)}\nวันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                    ),
+                    isThreeLine: true,
+                    trailing: _detailLink(() => _reviewApproval(item)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (_purchaseApprovals.isNotEmpty)
+          Card(
+            margin: EdgeInsets.only(top: _approvals.isEmpty ? 0 : 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              title: _approvalGroupTitle(
+                _purchaseApprovals.length,
+                label: 'ใบแจ้งความต้องการสินค้า',
+              ),
+              children: [
+                for (final item in _purchaseApprovals) ...[
+                  const Divider(height: 1, thickness: .6),
+                  ListTile(
+                    title: _approvalDocumentHeading(item),
+                    subtitle: Text(
+                      '${_approvalOwner(item)}\n'
+                      'วันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                    ),
+                    isThreeLine: true,
+                    trailing: _detailLink(() => _reviewPurchaseApproval(item)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (_purchaseApprovalError)
+          TextButton(
+            onPressed: _loadPurchaseApprovals,
+            child: const Text(
+              'โหลดรายการอนุมัติใบแจ้งความต้องการสินค้าอีกครั้ง',
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _approvalGroupTitle(int count) {
+  Widget _approvalGroupTitle(int count, {String label = 'เบิกค่าเดินทาง'}) {
     final colors = Theme.of(context).colorScheme;
-    return Row(children: [
-      const Expanded(child: Text('เบิกค่าเดินทาง')),
-      const SizedBox(width: 8),
-      Chip(
-        label: Text('$count เอกสาร', style: TextStyle(color: colors.onPrimaryContainer)),
-        backgroundColor: colors.primaryContainer,
-        side: BorderSide.none,
-        visualDensity: VisualDensity.compact,
-      ),
-    ]);
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 8),
+        Chip(
+          label: Text(
+            '$count เอกสาร',
+            style: TextStyle(color: colors.onPrimaryContainer),
+          ),
+          backgroundColor: colors.primaryContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          side: BorderSide.none,
+          visualDensity: VisualDensity.compact,
+        ),
+      ],
+    );
   }
 
-  Widget _detailLink(VoidCallback onPressed, {String label = 'ดูรายละเอียด'}) => TextButton(
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      minimumSize: const Size(0, 36),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
-    ),
-    child: Text(label),
+  Widget _detailLink(VoidCallback onPressed, {String label = 'ดูรายละเอียด'}) =>
+      TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          minimumSize: const Size(0, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        ),
+        child: Text(label),
+      );
+
+  Widget _approvalDocumentHeading(Map<String, dynamic> item) => Wrap(
+    spacing: 16,
+    children: [
+      Text('${item['number'] ?? '-'}'),
+      Text('วันที่–เวลาบันทึก: ${_approvalDate(item['createdAt'])}'),
+    ],
   );
+
+  String _approvalOwner(Map<String, dynamic> item) {
+    final department = '${item['department'] ?? ''}'.trim();
+    final name =
+        '${item['ownerFullName'] ?? item['ownerName'] ?? item['requesterName'] ?? ''}'
+            .trim();
+    final nickname = '${item['ownerNickname'] ?? ''}'.trim();
+    final displayName = nickname.isEmpty ? name : '$name ($nickname)';
+    return '${department.isEmpty ? '-' : department} / ${displayName.isEmpty ? '-' : displayName}';
+  }
 
   Widget _documentHeading(Map<String, dynamic> item) => Wrap(
     spacing: 16,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       Text('${item['number']}'),
-      Text('วันที่จัดทำ: ${_documentDate(item['createdAt'] ?? item['date'])}',
-          style: Theme.of(context).textTheme.bodyMedium),
+      Text(
+        'วันที่จัดทำ: ${_documentDate(item['createdAt'] ?? item['date'])}',
+        style: Theme.of(context).textTheme.bodyMedium,
+      ),
     ],
   );
 
   String _approvalDate(dynamic value) {
-    final date=DateTime.tryParse('$value');
-    if (date==null) return 'ไม่มีข้อมูลเดิม';
-    final local=date.isUtc ? date.toLocal() : date;
+    final date = DateTime.tryParse('$value');
+    if (date == null) return 'ไม่มีข้อมูลเดิม';
+    final local = date.isUtc ? date.toLocal() : date;
     return '${CompanyDateFormatter.formatDateByYearFormat(local, companySetupController.current?.yearFormat ?? 'AD')} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 
   String _documentDate(dynamic value) {
     final date = DateTime.tryParse('$value');
-    return date == null ? 'ไม่มีข้อมูลเดิม' : CompanyDateFormatter.formatDateByYearFormat(date.isUtc ? date.toLocal() : date, companySetupController.current?.yearFormat ?? 'AD');
+    return date == null
+        ? 'ไม่มีข้อมูลเดิม'
+        : CompanyDateFormatter.formatDateByYearFormat(
+            date.isUtc ? date.toLocal() : date,
+            companySetupController.current?.yearFormat ?? 'AD',
+          );
   }
 
-  String _approvalMoney(dynamic value) => ((value as num?) ?? 0).toStringAsFixed(2)
+  String _approvalMoney(dynamic value) => ((value as num?) ?? 0)
+      .toStringAsFixed(2)
       .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
   Future<void> _loadFavorites() async {
@@ -444,8 +980,12 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     }
     final indexed = _favorites.asMap().entries.toList();
     indexed.sort((a, b) {
-      final left = positions[a.value.menuCode.toUpperCase()] ?? _shortcutOrder.length + a.key;
-      final right = positions[b.value.menuCode.toUpperCase()] ?? _shortcutOrder.length + b.key;
+      final left =
+          positions[a.value.menuCode.toUpperCase()] ??
+          _shortcutOrder.length + a.key;
+      final right =
+          positions[b.value.menuCode.toUpperCase()] ??
+          _shortcutOrder.length + b.key;
       return left.compareTo(right);
     });
     return indexed.map((entry) => entry.value).toList();
@@ -458,10 +998,14 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     if (from < 0 || to < 0) return;
     visible.insert(to, visible.removeAt(from));
     final visibleKeys = visible.map((code) => code.toUpperCase()).toSet();
-    setState(() => _shortcutOrder = [
-      ...visible,
-      ..._shortcutOrder.where((code) => !visibleKeys.contains(code.toUpperCase())),
-    ]);
+    setState(
+      () => _shortcutOrder = [
+        ...visible,
+        ..._shortcutOrder.where(
+          (code) => !visibleKeys.contains(code.toUpperCase()),
+        ),
+      ],
+    );
     await _savePreferences();
   }
 
@@ -533,8 +1077,13 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
         });
       }
     } catch (error) {
-      if (mounted && error is ApiException && (error.isUnauthorized || error.isForbidden)) {
-        setState(() { _announcements = []; _newsError = null; });
+      if (mounted &&
+          error is ApiException &&
+          (error.isUnauthorized || error.isForbidden)) {
+        setState(() {
+          _announcements = [];
+          _newsError = null;
+        });
       } else if (mounted && !background) {
         setState(() => _newsError = 'โหลดประกาศไม่สำเร็จ');
       }
@@ -605,9 +1154,10 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     );
     if (!mounted || name == null) return;
     final random = Random.secure();
-    final taskId = List.generate(16, (_) => random.nextInt(256))
-        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final taskId = List.generate(
+      16,
+      (_) => random.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     setState(() => _personal.add({'id': taskId, 'name': name, 'done': false}));
     await _savePreferences();
   }
@@ -624,9 +1174,10 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     if (!mounted || choice == null) return;
     final random = Random.secure();
     setState(() {
-      _personal[index]['id'] ??= List.generate(16, (_) => random.nextInt(256))
-          .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-          .join();
+      _personal[index]['id'] ??= List.generate(
+        16,
+        (_) => random.nextInt(256),
+      ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
       _personal[index]['dueDate'] =
           '${choice.year.toString().padLeft(4, '0')}-${choice.month.toString().padLeft(2, '0')}-${choice.day.toString().padLeft(2, '0')}';
     });
@@ -656,8 +1207,10 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
       builder: (context, constraints) {
         final visibleCards = [
           for (var i = 0; i < _order.length; i++)
-            if ((_order[i] != 'approval' && _order[i] != 'pending' || _approvalHomeDisplay) &&
-                (_editing || !_hidden.contains(_order[i]))) i,
+            if ((_order[i] != 'approval' && _order[i] != 'pending' ||
+                    _approvalHomeDisplay) &&
+                (_editing || !_hidden.contains(_order[i])))
+              i,
         ];
         final wide = constraints.maxWidth >= 900 && visibleCards.length > 1;
         return ListView(
@@ -731,14 +1284,37 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
             ),
             const SizedBox(height: 12),
             if (_externalServices.isNotEmpty) ...[
-              Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const ListTile(leading: Icon(Icons.open_in_new), title: Text('บริการภายนอก')),
-                const Divider(height: 1, thickness: .6),
-                Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: _externalServices.map((item) => OutlinedButton.icon(
-                  onPressed: () => launchUrl(Uri.parse(item['url'] as String), mode: LaunchMode.externalApplication),
-                  icon: const Icon(Icons.open_in_new), label: Text('${item['name']}'),
-                )).toList())),
-              ])),
+              Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const ListTile(
+                      leading: Icon(Icons.open_in_new),
+                      title: Text('บริการภายนอก'),
+                    ),
+                    const Divider(height: 1, thickness: .6),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _externalServices
+                            .map(
+                              (item) => OutlinedButton.icon(
+                                onPressed: () => launchUrl(
+                                  Uri.parse(item['url'] as String),
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                                icon: const Icon(Icons.open_in_new),
+                                label: Text('${item['name']}'),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
             ],
             if (_loadFailed)
@@ -748,24 +1324,47 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
                 label: const Text('โหลดการจัดหน้าและงานส่วนตัวอีกครั้ง'),
               ),
             if (wide)
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (var column = 0; column < 2; column++) ...[
-                  if (column > 0) const SizedBox(width: 16),
-                  Expanded(child: Column(children: [
-                    for (var position = column; position < visibleCards.length; position += 2) ...[
-                      if (position >= 2) const SizedBox(height: 16),
-                      _card(_order[visibleCards[position]], visibleCards[position]),
-                    ],
-                  ])),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var column = 0; column < 2; column++) ...[
+                    if (column > 0) const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          for (
+                            var position = column;
+                            position < visibleCards.length;
+                            position += 2
+                          ) ...[
+                            if (position >= 2) const SizedBox(height: 16),
+                            _card(
+                              _order[visibleCards[position]],
+                              visibleCards[position],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-              ])
+              )
             else
-              Column(children: [
-                for (var position = 0; position < visibleCards.length; position++) ...[
-                  if (position > 0) const SizedBox(height: 16),
-                  _card(_order[visibleCards[position]], visibleCards[position]),
+              Column(
+                children: [
+                  for (
+                    var position = 0;
+                    position < visibleCards.length;
+                    position++
+                  ) ...[
+                    if (position > 0) const SizedBox(height: 16),
+                    _card(
+                      _order[visibleCards[position]],
+                      visibleCards[position],
+                    ),
+                  ],
                 ],
-              ]),
+              ),
             if (!_editing && _order.every(_hidden.contains))
               const Padding(
                 padding: EdgeInsets.all(24),
@@ -897,17 +1496,29 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   }
 
   Widget? _pendingStatusSummary() {
-    final labels = <String, String>{'RETURNED': 'ตีกลับ', 'CANCELLED': 'ยกเลิก', 'HOLD': 'พักเอกสาร'};
+    final labels = <String, String>{
+      'RETURNED': 'ตีกลับ',
+      'CANCELLED': 'ยกเลิก',
+      'HOLD': 'พักเอกสาร',
+    };
     final summaries = <String>[];
     for (final entry in labels.entries) {
-      final count = _pending.where((item) => item['status'] == entry.key).length;
+      final count = [
+        ..._pending,
+        ..._purchasePending,
+      ].where((item) => item['status'] == entry.key).length;
       if (count > 0) summaries.add('${entry.value} $count เอกสาร');
     }
     if (summaries.isEmpty) return null;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 260),
-      child: Text(summaries.join(' · '), textAlign: TextAlign.end,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+      child: Text(
+        summaries.join(' · '),
+        textAlign: TextAlign.end,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.error,
+        ),
+      ),
     );
   }
 
@@ -930,21 +1541,48 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
         children: [
           for (final item in _sortedFavorites)
             SizedBox(
-              width: ((constraints.maxWidth - 16) / 3).clamp(0, double.infinity),
+              width: ((constraints.maxWidth - 16) / 3).clamp(
+                0,
+                double.infinity,
+              ),
               child: DragTarget<String>(
-                onWillAcceptWithDetails: (details) => !_saving && _revision != null && details.data != item.menuCode,
-                onAcceptWithDetails: (details) => _reorderShortcut(details.data, item.menuCode),
+                onWillAcceptWithDetails: (details) =>
+                    !_saving &&
+                    _revision != null &&
+                    details.data != item.menuCode,
+                onAcceptWithDetails: (details) =>
+                    _reorderShortcut(details.data, item.menuCode),
                 builder: (context, candidates, rejected) => Draggable<String>(
                   data: item.menuCode,
                   maxSimultaneousDrags: _saving || _revision == null ? 0 : 1,
-                  feedback: Material(color: Colors.transparent, child: Container(
-                    width: ((constraints.maxWidth - 16) / 3).clamp(0, double.infinity),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(8)),
-                    child: Text(item.menuName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  )),
-                  childWhenDragging: Opacity(opacity: .35, child: _shortcutTile(item, colors)),
-                  child: _shortcutTile(item, colors, highlighted: candidates.isNotEmpty),
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      width: ((constraints.maxWidth - 16) / 3).clamp(
+                        0,
+                        double.infinity,
+                      ),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        item.menuName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  childWhenDragging: Opacity(
+                    opacity: .35,
+                    child: _shortcutTile(item, colors),
+                  ),
+                  child: _shortcutTile(
+                    item,
+                    colors,
+                    highlighted: candidates.isNotEmpty,
+                  ),
                 ),
               ),
             ),
@@ -953,57 +1591,61 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     );
   }
 
-  Widget _shortcutTile(UserFavorite item, ColorScheme colors, {bool highlighted = false}) => Material(
-                color: colors.primaryContainer.withValues(alpha: highlighted ? 0.75 : 0.22),
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () {
-                    final path =
-                        AppMenuRouteRegistry.byMenuCode(item.menuCode)?.path ??
-                        item.routePath;
-                    if (path != null && path.trim().isNotEmpty)
-                      context.go(path.trim());
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          resolveNavigationIcon(
-                            item.iconName,
-                            fallback: Icons.star_outline_rounded,
-                          ),
-                          color: colors.primary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            item.menuName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
+  Widget _shortcutTile(
+    UserFavorite item,
+    ColorScheme colors, {
+    bool highlighted = false,
+  }) => Material(
+    color: colors.primaryContainer.withValues(alpha: highlighted ? 0.75 : 0.22),
+    borderRadius: BorderRadius.circular(8),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () {
+        final path =
+            AppMenuRouteRegistry.byMenuCode(item.menuCode)?.path ??
+            item.routePath;
+        if (path != null && path.trim().isNotEmpty) context.go(path.trim());
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Row(
+          children: [
+            Icon(
+              resolveNavigationIcon(
+                item.iconName,
+                fallback: Icons.star_outline_rounded,
+              ),
+              color: colors.primary,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                item.menuName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _notifications() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final item in _taskNotifications) ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.event_available_outlined),
-        title: Text('${item['title'] ?? 'งานส่วนตัว'}'),
-        subtitle: Text('${item['message'] ?? ''}'),
-        trailing: TextButton(onPressed: () => _readTaskNotification(item), child: const Text('รับทราบ')),
-      ),
+      for (final item in _taskNotifications)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.event_available_outlined),
+          title: Text('${item['title'] ?? 'งานส่วนตัว'}'),
+          subtitle: Text('${item['message'] ?? ''}'),
+          trailing: TextButton(
+            onPressed: () => _readTaskNotification(item),
+            child: const Text('รับทราบ'),
+          ),
+        ),
       if (_announcementDisplay) _news(),
       if (!_announcementDisplay && _taskNotifications.isEmpty)
         const Text('ไม่มีแจ้งเตือนสำหรับคุณ'),

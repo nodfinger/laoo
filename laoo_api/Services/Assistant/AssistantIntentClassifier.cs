@@ -28,12 +28,13 @@ public static class AssistantIntentClassifier
     {
         var normalized = Regex.Replace(Normalize(text), @"[\s\p{P}\p{S}]+", "");
         string[] phrases = [
-            "จำไม่ได้", "ลืมแล้ว", "ลืมวิธีใช้", "นึกไม่ออก", "ช่วยหน่อย", "ช่วยด้วย", "ช่วยที", "ขอความช่วยเหลือ",
+            "จำไม่ได้", "ลืมแล้ว", "ลืมวิธีใช้", "นึกไม่ออก",
             "แนะนำหน่อย", "ทำไม่เป็น", "ไม่รู้ทำยังไง", "สอนหน่อย", "สอนใช้", "วิธีใช้", "วิธีใช้งาน", "ใช้อย่างไร", "เริ่มตรงไหน", "เริ่มใช้งาน", "เริ่มใช้",
             "จะใช้งาน", "อยากใช้งาน", "ขอใช้งาน", "เข้าใช้งาน", "เข้าเมนู", "เปิดเมนู", "สิทธิ์ใช้งาน", "สิทธิ์เข้าใช้", "สิทธิ์เมนู", "เช็คสิทธิ์", "ตรวจสิทธิ์", "หาเมนู", "หาหน้าจอ", "หาไม่เจอ",
             "อยู่ไหน", "เมนูหาย", "ทำต่อ", "งานเมื่อวาน", "เปิดงานเดิม", "กลับหน้าเก่า", "เข้าไม่ได้", "กดไม่ได้", "ใช้ไม่ได้", "มีปัญหา"
         ];
-        return phrases.Any(normalized.Contains);
+        return Regex.IsMatch(normalized, @"^(ช่วยหน่อย|ช่วยด้วย|ช่วยที|ขอความช่วยเหลือ)(นะ)?(ครับ|ค่ะ|คะ)?$") ||
+            phrases.Any(normalized.Contains);
     }
     public static bool IsMenuGuideRequest(string text)
     {
@@ -94,7 +95,7 @@ public static class AssistantIntentClassifier
     {
         var target = Normalize(text);
         return examples.Where(group => group.Examples.Any(example =>
-                string.Equals(Normalize(example), target, StringComparison.OrdinalIgnoreCase)))
+                !example.StartsWith('!') && string.Equals(Normalize(example), target, StringComparison.OrdinalIgnoreCase)))
             .Select(group => group.Code).Distinct(StringComparer.Ordinal).ToArray();
     }
 

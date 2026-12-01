@@ -20,7 +20,7 @@ Check(AssistantCapabilities.Find("repair.create_own")?.MenuCode == "20001", "Cre
 Check(AssistantCapabilities.Find("repair.track_own")?.MenuCode == "20002", "Track must use self-service permission.");
 Check(AssistantCapabilities.Find("repair.parts_cost")?.MenuCode == "19002", "Cost summary requires repair history permission.");
 Check(AssistantCapabilities.Find("sql.execute") is null, "Unknown capabilities must not be accepted.");
-Check(AssistantAgentRegistry.All.Count == 3 && AssistantAgentRegistry.Service.Id == "service" && AssistantAgentRegistry.Stock.CapabilityIds.SequenceEqual(new[] { "stock.serial_lookup" }), "Stock exposes only its registered lookup capability.");
+Check(AssistantAgentRegistry.All.Count == 4 && AssistantAgentRegistry.Service.Id == "service" && AssistantAgentRegistry.Stock.CapabilityIds.SequenceEqual(new[] { "stock.serial_lookup" }), "Stock exposes only its registered lookup capability.");
 Check(!AssistantAgentRegistry.AvailableTo(Array.Empty<string>()).Any(), "An agent without permitted capabilities must be hidden.");
 Check(AssistantAgentRegistry.AvailableTo(new[] { "repair.track_own" }).Count() == 1, "The Service agent is visible for permitted capabilities.");
 var visibleAgent = System.Text.Json.JsonSerializer.Serialize(AssistantAgentRegistry.AvailableTo(new[] { "repair.track_own" }));
@@ -36,6 +36,11 @@ Check(MenuGuideSearch.Score("จะเพิ่มคนใหม่", "พน�
 Check(MenuGuideSearch.Score("หา PO", "คำขอจัดซื้อ") == 0 && MenuGuideSearch.Score("report", "คำขอจัดซื้อ") == 0, "Aliases do not match unrelated or partial English words.");
 Check(!AssistantIntentClassifier.IsSmartHelpRequest("ช่วยซ่อมเครื่องพิมพ์") && !AssistantIntentClassifier.IsSmartHelpRequest("ลบรายการนี้"), "Concrete requests must not be captured as generic help.");
 Check(!AssistantIntentClassifier.IsMenuGuideRequest("ติดตามงานซ่อมของฉัน"), "Tracking must not be mistaken for menu guidance.");
+Check(AssistantIntentClassifier.IsSmartHelpRequest("ช่วยหน่อยค่ะ") &&
+    !AssistantIntentClassifier.IsMenuGuideRequest("ช่วยหน่อย จองห้องประชุมพรุ่งนี้") &&
+    !AssistantIntentClassifier.IsMenuGuideRequest("ช่วยที สร้างใบเบิกค่าเดินทาง") &&
+    !AssistantIntentClassifier.IsMenuGuideRequest("ช่วยด้วย ขอซื้อกระดาษสองกล่อง"),
+    "Polite prefixes on business requests must reach skill recognition.");
 Check(AssistantIntentClassifier.ResolveAuthorizedIntent("core.menu_guide", Array.Empty<string>()) == "denied", "Menu guidance must not bypass capability access.");
 Check(AssistantIntentClassifier.Parse("track") == "repair.track_own", "Track intent must map to the approved capability.");
 Check(AssistantIntentClassifier.Parse("COST") == "repair.parts_cost", "Cost intent must map to the approved capability.");

@@ -197,8 +197,13 @@ ORDER BY CreatedAt DESC,ReviewID DESC OFFSET @skip ROWS FETCH NEXT 30 ROWS ONLY
         }
         var visible=new List<(string Code,IReadOnlyList<string> Examples)>();
         foreach(var entry in examples) if(await AssistantCapabilityAccess.IsAllowed(db,User,entry.Code,token)) visible.Add(entry);
-        var matches=ChatReviewPolicy.PreviewMatches(text,codes,visible);
-        var passed=codes.All(matches.Contains);
+        var negative=text.StartsWith('!');
+        var question=negative?text[1..].Trim():text;
+        if(question.Length==0) return BadRequest(new { message="กรุณาระบุตัวอย่างข้อความ" });
+        var matches=negative
+            ? AssistantIntentClassifier.FindExactMatches(question,visible)
+            : ChatReviewPolicy.PreviewMatches(text,codes,visible);
+        var passed=negative ? !codes.Any(matches.Contains) : codes.All(matches.Contains);
         var expected=JsonSerializer.Serialize(codes);
         await using var update=new SqlCommand("""
 UPDATE dbo.TDADAiChatReview SET StatusCode=@status,TestedText=@tested,TestedCapability=@first,TestedCapabilitiesJson=@testedCodes,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user
@@ -209,23 +214,25 @@ WHERE ReviewID=@id AND CompanyID=@company AND ReviewText=@text AND SelectedCapab
         update.Parameters.AddWithValue("@user",UserId!.Value);update.Parameters.AddWithValue("@id",id);update.Parameters.AddWithValue("@company",Company!.Value);
         update.Parameters.AddWithValue("@text",text);update.Parameters.AddWithValue("@legacy",legacy);update.Parameters.Add("@original",SqlDbType.NVarChar,-1).Value=(object?)codesJson??DBNull.Value;
         if(await update.ExecuteNonQueryAsync(token)!=1)return Conflict(new {message="ข้อมูลเปลี่ยนระหว่างทดลอง กรุณาลองใหม่"});
-        return Ok(new {intent=matches.Length==1?matches[0]:"ambiguous",matches,expected=codes,passed,simulated=true});
+        return Ok(new {intent=matches.Length switch {0=>"unknown",1=>matches[0],_=>"ambiguous"},matches,expected=codes,negative,passed,simulated=true});
     }
 
     [HttpPost("{id:long}/approve")]
     public async Task<IActionResult> Approve(long id,CancellationToken token)
     {
         await using var db=await Open(token);if(!await Admin(db,"EDIT",token))return Forbid();
-        string text,legacy; string? selectedJson,testedJson,testedLegacy;
-        await using(var read=new SqlCommand("SELECT ReviewText,SelectedCapability,SelectedCapabilitiesJson,TestedCapabilitiesJson,TestedCapability FROM dbo.TDADAiChatReview WHERE ReviewID=@id AND CompanyID=@company AND StatusCode='AWAITING_APPROVAL' AND ReviewText=TestedText",db))
+        string text,legacy; string? selectedJson,testedJson,testedLegacy,detected;
+        await using(var read=new SqlCommand("SELECT ReviewText,SelectedCapability,SelectedCapabilitiesJson,TestedCapabilitiesJson,TestedCapability,DetectedCapability FROM dbo.TDADAiChatReview WHERE ReviewID=@id AND CompanyID=@company AND StatusCode='AWAITING_APPROVAL' AND ReviewText=TestedText",db))
         {
             read.Parameters.AddWithValue("@id",id);read.Parameters.AddWithValue("@company",Company!.Value);await using var r=await read.ExecuteReaderAsync(token);
             if(!await r.ReadAsync(token)||r.IsDBNull(0)||r.IsDBNull(1))return Conflict(new {message="ต้องทดลองผ่านก่อนอนุมัติ"});
-            text=r.GetString(0);legacy=r.GetString(1);selectedJson=r.IsDBNull(2)?null:r.GetString(2);testedJson=r.IsDBNull(3)?null:r.GetString(3);testedLegacy=r.IsDBNull(4)?null:r.GetString(4);
+            text=r.GetString(0);legacy=r.GetString(1);selectedJson=r.IsDBNull(2)?null:r.GetString(2);testedJson=r.IsDBNull(3)?null:r.GetString(3);testedLegacy=r.IsDBNull(4)?null:r.GetString(4);detected=r.IsDBNull(5)?null:r.GetString(5);
         }
         var codes=NormalizeCodes(ReadCodes(selectedJson,legacy));
         if(codes.Length==0 || !codes.SequenceEqual(NormalizeCodes(ReadCodes(testedJson,testedLegacy))))return Conflict(new {message="ข้อมูลเปลี่ยน กรุณาทดลองอีกครั้ง"});
         foreach(var code in codes) if(!await AssistantCapabilityAccess.IsAllowed(db,User,code,token))return Forbid();
+        var correctPrevious=!text.StartsWith('!') && detected is not null && AssistantCapabilities.Find(detected) is not null && !codes.Contains(detected);
+        if(correctPrevious && !await AssistantCapabilityAccess.IsAllowed(db,User,detected!,token)) return Forbid();
         await using var tx=(SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,token);
         await using(var claim=new SqlCommand("""
 UPDATE dbo.TDADAiChatReview WITH(UPDLOCK,HOLDLOCK) SET StatusCode='ACTIVE',UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user
@@ -252,6 +259,23 @@ AND ((TestedCapabilitiesJson IS NULL AND @tested IS NULL AND TestedCapability=@t
             await using var save=new SqlCommand("UPDATE dbo.TDADAiCapabilityCompany SET ExamplesJson=@examples,UpdateDate=SYSUTCDATETIME(),UpdateBy=@user,LastApprovedAt=SYSUTCDATETIME(),LastApprovedByUsername=(SELECT U.Username FROM dbo.TDADUser U WHERE U.UserID=@user AND U.CompanyID=@company) WHERE CompanyID=@company AND CapabilityCode=@code",db,tx);
             save.Parameters.Add("@examples",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(values);save.Parameters.AddWithValue("@user",UserId!.Value);save.Parameters.AddWithValue("@company",Company!.Value);save.Parameters.AddWithValue("@code",code);
             await save.ExecuteNonQueryAsync(token);
+        }
+        if(correctPrevious)
+        {
+            await using var readPrevious=new SqlCommand("SELECT ExamplesJson FROM dbo.TDADAiCapabilityCompany WITH(UPDLOCK,HOLDLOCK) WHERE CompanyID=@company AND CapabilityCode=@code",db,tx);
+            readPrevious.Parameters.AddWithValue("@company",Company!.Value);
+            readPrevious.Parameters.AddWithValue("@code",detected!);
+            if(await readPrevious.ExecuteScalarAsync(token) is string json)
+            {
+                var previous=JsonSerializer.Deserialize<List<string>>(json)??[];
+                if(previous.RemoveAll(e=>!e.StartsWith('!') && ChatReviewPolicy.QuestionKey(e)==ChatReviewPolicy.QuestionKey(text))>0)
+                {
+                    readPrevious.CommandText="UPDATE dbo.TDADAiCapabilityCompany SET ExamplesJson=@examples,UpdateDate=SYSUTCDATETIME(),UpdateBy=@user WHERE CompanyID=@company AND CapabilityCode=@code";
+                    readPrevious.Parameters.AddWithValue("@examples",JsonSerializer.Serialize(previous));
+                    readPrevious.Parameters.AddWithValue("@user",UserId!.Value);
+                    await readPrevious.ExecuteNonQueryAsync(token);
+                }
+            }
         }
         await tx.CommitAsync(token);return NoContent();
     }

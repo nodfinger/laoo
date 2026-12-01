@@ -45,12 +45,19 @@ WHERE A.CompanyID=@company AND A.MenuCode=N'66001';
                 submitAfterSave = reader.GetBoolean(3);
             }
         }
-        if (code is null) return Ok(new { enabled = true, configured = false, personal = false });
         var immediate = await IsImmediateApproval(db, null, UserId, token);
-        var missingPositionLevel = !immediate && type == "LEVEL" && !await HasPositionLevel(db, null, token);
+        if (code is null) return Ok(new { enabled = true, configured = immediate, personal = false, immediate, missingPositionLevel = false, submitAfterSave = false });
         try
         {
             var steps = await PersonalApprovalResolver.ReadAsync(db, null, CompanyId, UserId, "66001", token);
+            var requiresOwnerLevel = type == "LEVEL";
+            if (type == "SPECIAL")
+            {
+                await using var first = new SqlCommand("SELECT TOP(1) SegmentType FROM dbo.TDSTSpecialApprovalSegment WHERE CompanyID=@company AND PatternCode=@code ORDER BY SegmentNo", db);
+                first.Parameters.AddWithValue("@company", CompanyId); first.Parameters.AddWithValue("@code", code);
+                requiresOwnerLevel = Convert.ToString(await first.ExecuteScalarAsync(token)) == "LEVEL";
+            }
+            var missingPositionLevel = !immediate && steps is null && requiresOwnerLevel && !await HasPositionLevel(db, null, token);
             return Ok(new { enabled = true, configured = true, patternCode = code, patternName = name, patternType = type, personal = steps is not null, personalSteps = steps?.Count ?? 0, missingPositionLevel, submitAfterSave, immediate });
         }
         catch (InvalidOperationException)
@@ -59,21 +66,8 @@ WHERE A.CompanyID=@company AND A.MenuCode=N'66001';
         }
     }
 
-    private async Task<bool> IsImmediateApproval(SqlConnection db, SqlTransaction? tx,long userId,CancellationToken token)
-    {
-        await using var q=new SqlCommand("""
-SELECT CASE WHEN EXISTS (
- SELECT 1 FROM dbo.TDSTMenuApprovalAssignment A
- JOIN dbo.TDSTApprovalImmediatePattern P ON P.CompanyID=A.CompanyID AND P.PatternCode=A.PatternCode
- JOIN dbo.TDSTApprovalImmediateEmployee I ON I.CompanyID=P.CompanyID AND I.PatternCode=P.PatternCode
- JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=I.CompanyID AND UE.EmployeeID=I.EmployeeID AND UE.IsActive=1
- JOIN dbo.TDADEmployee E ON E.CompanyID=I.CompanyID AND E.EmployeeID=I.EmployeeID AND E.IsActive=1
- WHERE A.CompanyID=@company AND A.MenuCode='66001' AND UE.UserID=@user
-) THEN 1 ELSE 0 END
-""",db,tx);
-        q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@user",userId);
-        return Convert.ToInt32(await q.ExecuteScalarAsync(token))==1;
-    }
+    private Task<bool> IsImmediateApproval(SqlConnection db, SqlTransaction? tx,long userId,CancellationToken token) =>
+        ImmediateApprovalPolicy.IsSelectedAsync(db, tx, CompanyId, "66001", userId, token);
 
     private async Task<bool> HasPositionLevel(SqlConnection db, SqlTransaction? tx, CancellationToken token)
     {
@@ -256,10 +250,11 @@ WHERE o.OwnerType='C' AND o.CompanyID=@company AND o.IsActive=1 AND o.UnitType I
             var canSubmit = edit && approvalEnabled && !isImmediate && editable && await CanSubmitForOwner(db, null, row.OwnerId, token);
             items.Add(new { id=row.Id, number=row.Number, date=row.Date, origin=row.Origin, destination=row.Destination, total=row.Total,
                 purpose=row.Purpose, workPlace=row.WorkPlace, claimant=row.Claimant, department=row.Department, claimantId=row.OwnerId, divisionId=row.DivisionId, division=row.Division, departmentId=row.DepartmentId, flatRouteId=row.FlatRouteId, travelStart=row.TravelStart.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), travelEnd=row.TravelEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), lastSavedAt=row.LastSavedAt, lastSavedBy=row.LastSavedBy,
-                status=approvalEnabled ? row.ApprovalStatus ?? "DRAFT" : null,
+                status=approvalEnabled ? row.ApprovalStatus ?? "DRAFT" : null, approvalStatus=row.ApprovalStatus,
                 canSubmit, submittedOnBehalf=row.SubmittedBy is > 0 && row.SubmittedBy != row.OwnerId,
                 ownDraft=row.OwnerId==UserId && row.ApprovalStatus is (null or "DRAFT"),
                 ownPending=row.OwnerId==UserId && row.ApprovalStatus=="PENDING",
+                canWithdraw=row.OwnerId==UserId && row.ApprovalStatus=="PENDING" && edit && MenuDataAccessPolicy.Allows(editRule,context),
                 canEdit=editable && edit && MenuDataAccessPolicy.Allows(editRule, context),
                 canHold=approvalEnabled && allowHold && row.OwnerId==UserId && edit && MenuDataAccessPolicy.Allows(editRule,context) && row.ApprovalStatus is (null or "DRAFT" or "RETURNED" or "PENDING"),
                 canResume=row.OwnerId==UserId && edit && MenuDataAccessPolicy.Allows(editRule,context) && row.ApprovalStatus=="HOLD",
@@ -745,6 +740,7 @@ INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID,Rea
 """,db,tx);
                 approve.Parameters.AddWithValue("@company",CompanyId);approve.Parameters.AddWithValue("@id",savedId);approve.Parameters.AddWithValue("@user",UserId);await approve.ExecuteNonQueryAsync(token);
             }
+            if (immediate) await PostApprovalWorkflow.BeginAsync(db, tx, CompanyId, "66001", savedId, UserId, null, token);
             await tx.CommitAsync(token);return Ok(new { id=savedId,number,total=amounts.Total,immediateApproved=immediate });
         } catch(ArgumentException ex) { return BadRequest(new { message=ex.Message }); }
         catch(SqlException ex) when(ex.Number is 54080 or 54081) { return BadRequest(new { message="ไม่พบเส้นทางหรือประเภทรถของบริษัท กรุณาโหลดข้อมูลใหม่" }); }

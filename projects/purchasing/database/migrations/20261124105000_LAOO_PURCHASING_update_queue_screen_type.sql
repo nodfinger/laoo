@@ -1,0 +1,4 @@
+SET NOCOUNT ON;
+UPDATE dbo.TDADMainMenu
+SET ScreenType=3,UpdateDate=SYSUTCDATETIME()
+WHERE MenuCode IN(N'69003',N'69004');

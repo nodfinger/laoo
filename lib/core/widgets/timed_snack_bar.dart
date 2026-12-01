@@ -13,9 +13,9 @@ void showTimedSnackBar(
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
   final previousEntry = _topRightAlerts.remove(overlay);
-  if (previousEntry?.mounted == true) {
-    previousEntry!.remove();
-  }
+  // An inserted entry can still be unmounted before the next frame.
+  // Remove it even then, otherwise its timer cannot dismiss the orphan.
+  previousEntry?.remove();
 
   late final OverlayEntry entry;
   entry = OverlayEntry(

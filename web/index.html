@@ -42,6 +42,24 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="startup" lang="th" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;font:16px system-ui,sans-serif;color:#33443e;background:white">
+    <p id="startup-message" role="status">กำลังเปิดระบบ…</p>
+    <button id="startup-retry" type="button" hidden>โหลดใหม่</button>
+  </div>
+  <script>
+    const startup = document.getElementById('startup');
+    const retry = document.getElementById('startup-retry');
+    function showRetry(message) {
+      document.getElementById('startup-message').textContent = message;
+      retry.hidden = false;
+    }
+    retry.onclick = () => location.reload();
+    const slowStart = setTimeout(() => showRetry('ระบบกำลังใช้เวลาโหลดนานกว่าปกติ'), 90000);
+    window.addEventListener('flutter-first-frame', () => {
+      clearTimeout(slowStart);
+      startup.remove();
+    }, {once: true});
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="clearTimeout(slowStart); showRetry('โหลดระบบไม่สำเร็จ กรุณาลองใหม่')"></script>
 </body>
 </html>

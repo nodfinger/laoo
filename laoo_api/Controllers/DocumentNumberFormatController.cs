@@ -11,7 +11,7 @@ namespace LaooApi.Controllers;
 public sealed class DocumentNumberFormatController(IConfiguration configuration) : ControllerBase
 {
     private long CompanyId => long.TryParse(User.FindFirstValue("company_id"), out var id) ? id : 0;
-    private static readonly HashSet<string> Supported = ["08003", "08005", "09003", "09004", "09005", "09006", "09007", "09009", "09010", "09015", "20001", "66001", "38003"];
+    private static readonly HashSet<string> Supported = ["08003", "08005", "09003", "09004", "09005", "09006", "09007", "09009", "09010", "09015", "20001", "66001", "38003", "69002"];
     private static readonly HashSet<string> DateFormats = ["NONE", "yy", "yyyy", "MM", "dd", "MMdd", "yyMM", "yydd", "yyMMdd", "yyyyMM", "yyyydd", "yyyyMMdd"];
     public sealed record FormatUpdate(string MenuCode, string Prefix, string DateFormat, int Digits, string? AfterPrefix, string? BeforeSequence);
 
@@ -23,11 +23,12 @@ public sealed class DocumentNumberFormatController(IConfiguration configuration)
         if (CompanyId <= 0 || !await CompanyMenuAccess.IsAllowedForProjectAsync(db, User, "LAOO", "05004", "VIEW", token)) return Forbid();
         var canEdit = await CompanyMenuAccess.IsAllowedForProjectAsync(db, User, "LAOO", "05004", "EDIT", token);
         var rows = new List<object>();
-        foreach (var code in Supported)
+        var hasPurchaseRequest = false;
+        foreach (var code in Supported.OrderBy(code => code == "69002" ? 0 : 1).ThenBy(code => code, StringComparer.Ordinal))
         {
             if (!await CanViewDocument(db, code, token)) continue;
             await using var cmd = new SqlCommand("""
-SELECT M.MenuCode,M.MenuName,G.MenuGroupName,COALESCE(F.Prefix,CASE M.MenuCode WHEN N'38003' THEN N'GP' WHEN N'66001' THEN N'OI' WHEN N'20001' THEN N'SR' WHEN N'08003' THEN N'IS' WHEN N'08005' THEN N'SR' WHEN N'09004' THEN N'PO' WHEN N'09005' THEN N'TR' WHEN N'09006' THEN N'DN' WHEN N'09007' THEN N'TI' WHEN N'09009' THEN N'PD' WHEN N'09010' THEN N'PI' WHEN N'09015' THEN N'PP' ELSE N'QT' END),COALESCE(F.DateFormat,CASE WHEN M.MenuCode IN (N'20001',N'38003') THEN 'yyyyMMdd' WHEN M.MenuCode=N'66001' THEN 'yyyy' ELSE 'NONE' END),COALESCE(F.Digits,CASE WHEN M.MenuCode IN (N'66001',N'38003') THEN 4 ELSE 3 END),COALESCE(F.AfterPrefix,N''),COALESCE(F.BeforeSequence,N''),CAST(CASE WHEN F.CompanyID IS NULL THEN 0 ELSE 1 END AS bit)
+SELECT M.MenuCode,M.MenuName,G.MenuGroupName,COALESCE(F.Prefix,CASE M.MenuCode WHEN N'38003' THEN N'GP' WHEN N'66001' THEN N'OI' WHEN N'20001' THEN N'SR' WHEN N'08003' THEN N'IS' WHEN N'08005' THEN N'SR' WHEN N'09004' THEN N'PO' WHEN N'09005' THEN N'TR' WHEN N'09006' THEN N'DN' WHEN N'09007' THEN N'TI' WHEN N'09009' THEN N'PD' WHEN N'09010' THEN N'PI' WHEN N'09015' THEN N'PP' WHEN N'69002' THEN N'PR' ELSE N'QT' END),COALESCE(F.DateFormat,CASE WHEN M.MenuCode IN (N'20001',N'38003') THEN 'yyyyMMdd' WHEN M.MenuCode=N'66001' THEN 'yyyy' ELSE 'NONE' END),COALESCE(F.Digits,CASE WHEN M.MenuCode IN (N'66001',N'38003') THEN 4 ELSE 3 END),COALESCE(F.AfterPrefix,N''),COALESCE(F.BeforeSequence,N''),CAST(CASE WHEN F.CompanyID IS NULL THEN 0 ELSE 1 END AS bit)
 FROM dbo.TDADMainMenu M JOIN dbo.TDADMenuGroup G ON G.MenuGroupCode=M.MenuGroupCode AND G.IsActive=1
 LEFT JOIN dbo.TDADDocumentNumberFormat F ON F.CompanyID=@company AND F.MenuCode=M.MenuCode
 WHERE M.MenuCode=@menu AND (M.ScreenType=4 OR (M.MenuCode=N'20001' AND M.ScreenType=1)) AND M.RunData=1 AND M.IsActive=1
@@ -35,8 +36,14 @@ WHERE M.MenuCode=@menu AND (M.ScreenType=4 OR (M.MenuCode=N'20001' AND M.ScreenT
             cmd.Parameters.Add("@company",SqlDbType.BigInt).Value=CompanyId;
             cmd.Parameters.Add("@menu",SqlDbType.NVarChar,20).Value=code;
             await using var r=await cmd.ExecuteReaderAsync(token);
-            if(await r.ReadAsync(token)) rows.Add(new { menuCode=r.GetString(0), name=r.GetString(1), group=r.GetString(2), prefix=r.GetString(3), dateFormat=r.GetString(4), digits=r.GetInt32(5), afterPrefix=r.GetString(6), beforeSequence=r.GetString(7), hasConfig=r.GetBoolean(8) });
+            if(await r.ReadAsync(token))
+            {
+                hasPurchaseRequest |= code == "69002";
+                rows.Add(new { menuCode=r.GetString(0), name=r.GetString(1), group=r.GetString(2), prefix=r.GetString(3), dateFormat=r.GetString(4), digits=r.GetInt32(5), afterPrefix=r.GetString(6), beforeSequence=r.GetString(7), hasConfig=r.GetBoolean(8) });
+            }
         }
+        if (!hasPurchaseRequest)
+            rows.Add(new { menuCode="69002", name="ใบแจ้งความต้องการสินค้า", group="ระบบจัดซื้อ", prefix="PR", dateFormat="NONE", digits=3, afterPrefix="", beforeSequence="", hasConfig=false });
         return Ok(new { canEdit, rows });
     }
 
@@ -79,5 +86,8 @@ IF @@ROWCOUNT=0 INSERT dbo.TDADDocumentNumberFormat(CompanyID,MenuCode,Prefix,Da
 
     private async Task<bool> CanViewDocument(SqlConnection db,string code,CancellationToken token) =>
         await CompanyMenuAccess.IsAllowedAsync(db,User,code,"VIEW",token) ||
-        (code=="20001" && await CompanyMenuAccess.IsAllowedAsync(db,User,"15001","VIEW",token));
+        (code=="20001" && await CompanyMenuAccess.IsAllowedAsync(db,User,"15001","VIEW",token)) ||
+        (code=="69002" &&
+            (await CompanyMenuAccess.IsAllowedForProjectAsync(db,User,"LAOO","05004","VIEW",token) ||
+             await CompanyMenuAccess.IsAllowedAsync(db,User,"05004","VIEW",token)));
 }

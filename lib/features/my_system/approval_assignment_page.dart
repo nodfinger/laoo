@@ -12,6 +12,7 @@ import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
 import 'personal_approval_dialog.dart';
 import 'approval_ending_dialog.dart';
+import 'post_approval_events_dialog.dart';
 
 class ApprovalAssignmentPage extends StatefulWidget {
   const ApprovalAssignmentPage({super.key});
@@ -77,35 +78,238 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         : null,
   );
 
-  Widget submitAfterSaveSwitch(Map<String, dynamic> row) => Switch(
-    value: row['submitAfterSave'] == true,
-    activeThumbColor: businessCardOcrUi(context).primaryColor,
-    onChanged:
-        canManage &&
-            row['approvalEnabled'] != false &&
-            !savingSwitches.contains(row['code'])
-        ? (value) async {
-            final code = row['code'] as String;
-            setState(() => savingSwitches.add(code));
-            try {
-              await api.put(
-                '/api/company/approval-assignment/${Uri.encodeComponent(code)}/submit-after-save',
-                body: {'enabled': value},
-              );
-              if (mounted) setState(() => row['submitAfterSave'] = value);
-            } catch (_) {
-              if (mounted)
-                showTimedSnackBar(
-                  context,
-                  message: 'บันทึกตัวเลือกไม่สำเร็จ',
-                  error: true,
-                );
-            } finally {
-              if (mounted) setState(() => savingSwitches.remove(code));
-            }
-          }
-        : null,
+  Future<void> editPostApprovalEvents(Map<String, dynamic> row) async {
+    final path =
+        '/api/company/approval-assignment/${Uri.encodeComponent(row['code'])}/post-approval';
+    try {
+      final data = await api.get(path);
+      if (!mounted) return;
+      final selected = await showDialog<Set<String>>(
+        context: context,
+        builder: (_) => PostApprovalEventsDialog(
+          purchase: row['code'].toString() == '69002',
+          initial: (data['events'] as List).map((e) => '$e').toSet(),
+          canEdit: canEditOptions(row),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await api.put(path, body: {'events': selected.toList()});
+      if (mounted)
+        showTimedSnackBar(context, message: 'บันทึกเหตุการณ์หลังอนุมัติแล้ว');
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'ไม่สามารถกำหนดเหตุการณ์หลังอนุมัติได้',
+          error: true,
+        );
+    }
+  }
+
+  Widget postApprovalButton(Map<String, dynamic> row) => IconButton(
+    tooltip: 'กำหนดหลังอนุมัติ',
+    icon: const Icon(Icons.checklist),
+    onPressed: canEditOptions(row) ? () => editPostApprovalEvents(row) : null,
   );
+
+  bool isSaveAndApprove(Map<String, dynamic> row) {
+    final type = '${row['patternType'] ?? ''}'.trim().toUpperCase();
+    final name = '${row['patternName'] ?? ''}';
+    return type == 'IMMEDIATE' ||
+        type == 'SAVE_AND_APPROVE' ||
+        name.contains('บันทึกและอนุมัติ');
+  }
+
+  bool canEditOptions(Map<String, dynamic> row) =>
+      canManage &&
+      row['approvalEnabled'] != false &&
+      !savingSwitches.contains(row['code']);
+
+  Widget immediateApprovalControl(Map<String, dynamic> row) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        tooltip: 'กำหนดพนักงานอนุมัติทันที',
+        icon: const Icon(Icons.person_outline),
+        onPressed:
+            canManage &&
+                row['approvalEnabled'] != false &&
+                const ['66001', '69002'].contains(row['code'])
+            ? () => editImmediateEmployees(row)
+            : null,
+      ),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: businessCardOcrUi(context).primaryColor.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          '${row['immediateCount'] ?? 0} คน',
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
+    ],
+  );
+
+  Future<void> editImmediateEmployees(Map<String, dynamic> row) async {
+    try {
+      final path =
+          '/api/company/approval-assignment/${Uri.encodeComponent(row['code'])}/immediate-employees';
+      final data = await api.get(path);
+      final employees = List<Map<String, dynamic>>.from(
+        data['employees'] as List,
+      );
+      final selected = employees
+          .where((e) => e['selected'] == true)
+          .map((e) => e['id'])
+          .toSet();
+      if (!mounted) return;
+      var term = '';
+      final departments =
+          employees
+              .map((e) => '${e['department'] ?? ''}'.trim())
+              .where((name) => name.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+      String? department = departments.isEmpty ? null : departments.first;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dc) => StatefulBuilder(
+          builder: (dc, update) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            title: Text('อนุมัติทันที · ${row['name']}'),
+            content: SizedBox(
+              width: 600,
+              height: 420,
+              child: Column(
+                children: [
+                  const Divider(),
+                  const Text(
+                    'พนักงานที่เลือกบันทึกเอกสารของตนเองแล้วอนุมัติทันที เฉพาะเมนูนี้',
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: department,
+                    isExpanded: true,
+                    decoration: ocrInput(dc, 'แผนก'),
+                    items: departments
+                        .map(
+                          (name) =>
+                              DropdownMenuItem(value: name, child: Text(name)),
+                        )
+                        .toList(),
+                    onChanged: (value) => update(() => department = value),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'ค้นหาพนักงาน / แผนก',
+                    ),
+                    onChanged: (v) =>
+                        update(() => term = v.trim().toLowerCase()),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final employee in employees.where(
+                          (e) =>
+                              (department == null ||
+                                  '${e['department'] ?? ''}'.trim() ==
+                                      department) &&
+                              '${e['name']} ${e['department']}'
+                                  .toLowerCase()
+                                  .contains(term),
+                        )) ...[
+                          CheckboxListTile(
+                            value: selected.contains(employee['id']),
+                            title: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text('${employee['name']}'),
+                                if ('${employee['department'] ?? ''}'
+                                    .trim()
+                                    .isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: businessCardOcrUi(
+                                        dc,
+                                      ).primaryColor.withValues(alpha: .12),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '${employee['department']}',
+                                      style: TextStyle(
+                                        color: businessCardOcrUi(
+                                          dc,
+                                        ).primaryColor,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            onChanged: (v) => update(() {
+                              if (v == true) {
+                                selected.add(employee['id']);
+                              } else {
+                                selected.remove(employee['id']);
+                              }
+                            }),
+                          ),
+                          const Divider(height: 1),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                onPressed: () => Navigator.pop(dc, false),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                onPressed: () => Navigator.pop(dc, true),
+                child: const Text('บันทึก'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (accepted != true) return;
+      await api.put(path, body: {'employeeIds': selected.toList()});
+      await load();
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกพนักงานอนุมัติทันทีไม่สำเร็จ',
+          error: true,
+        );
+    }
+  }
 
   Future<void> configureDocumentActions(Map<String, dynamic> row) async {
     var allowReturn = row['allowReturn'] == true;
@@ -220,7 +424,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
 
   Widget documentActionsButton(Map<String, dynamic> row) => IconButton(
     tooltip: 'กำหนดรูปแบบเอกสาร',
-    onPressed: canManage ? () => configureDocumentActions(row) : null,
+    onPressed: canEditOptions(row) ? () => configureDocumentActions(row) : null,
     icon: const Icon(Icons.tune_outlined),
   );
 
@@ -232,7 +436,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
       DropdownMenuItem(value: 'DEPARTMENT', child: Text('แผนกเดียวกัน')),
       DropdownMenuItem(value: 'DIVISION', child: Text('ฝ่ายเดียวกัน')),
     ],
-    onChanged: !canManage || savingSwitches.contains(row['code'])
+    onChanged: !canEditOptions(row) || savingSwitches.contains(row['code'])
         ? null
         : (value) async {
             if (value == null) return;
@@ -243,7 +447,10 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                 '/api/company/approval-assignment/${Uri.encodeComponent(code)}/delegate-scope',
                 body: {'scope': value},
               );
-              if (mounted) setState(() => row['delegateScope'] = value);
+              if (mounted) {
+                setState(() => row['delegateScope'] = value);
+                showTimedSnackBar(context, message: 'ทำรายการสำเร็จ');
+              }
             } catch (_) {
               if (mounted)
                 showTimedSnackBar(
@@ -445,20 +652,27 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
   Widget personalAction(Map<String, dynamic> row, {bool card = false}) {
     final primary = businessCardOcrUi(context).primaryColor;
     final count = (row['personalCount'] as num?)?.toInt() ?? 0;
+    final lockedBySaveAndApprove = isSaveAndApprove(row);
+    final canConfigure = canEditOptions(row);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (card)
           TextButton(
-            onPressed: canManage ? () => configurePersonal(row) : null,
+            onPressed: canConfigure ? () => configurePersonal(row) : null,
             child: const Text('เฉพาะบุคคล'),
           )
         else
           IconButton(
-            tooltip: 'กำหนดการอนุมัติเฉพาะบุคคล',
-            onPressed: canManage ? () => configurePersonal(row) : null,
-            icon: Icon(Icons.person_outline, color: canManage ? primary : null),
+            tooltip: lockedBySaveAndApprove
+                ? 'บันทึกและอนุมัติทันทีไม่รองรับการกำหนดเฉพาะบุคคล'
+                : 'กำหนดการอนุมัติเฉพาะบุคคล',
+            onPressed: canConfigure ? () => configurePersonal(row) : null,
+            icon: Icon(
+              Icons.person_outline,
+              color: canConfigure ? primary : null,
+            ),
           ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -514,16 +728,17 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             const columnWidths = <double>[
+              72,
               55,
               110,
               90,
-              72,
-              100,
+              130,
+              90,
               65,
+              95,
               120,
               100,
-              55,
-              110,
+              150,
               120,
               135,
             ];
@@ -700,7 +915,8 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                       ),
                                                     ),
                                                     TextButton(
-                                                      onPressed: canManage
+                                                      onPressed:
+                                                          canEditOptions(row)
                                                           ? () => configure(row)
                                                           : null,
                                                       child: const Text(
@@ -710,6 +926,12 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                   ],
                                                 ),
                                                 personalAction(row, card: true),
+                                                Row(
+                                                  children: [
+                                                    const Text('หลังอนุมัติ'),
+                                                    postApprovalButton(row),
+                                                  ],
+                                                ),
                                                 TextButton.icon(
                                                   onPressed: () =>
                                                       configureEnding(row),
@@ -734,8 +956,10 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                   mainAxisSize:
                                                       MainAxisSize.min,
                                                   children: [
-                                                    const Text('ส่งอนุมัติ'),
-                                                    submitAfterSaveSwitch(row),
+                                                    const Text('อนุมัติทันที'),
+                                                    immediateApprovalControl(
+                                                      row,
+                                                    ),
                                                   ],
                                                 ),
                                                 Row(
@@ -791,11 +1015,12 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                             columns: [
                                               for (final (index, label)
                                                   in <String>[
+                                                    'เปิดใช้งาน',
                                                     'กำหนดค่า',
                                                     'เฉพาะบุคคล',
                                                     'ระบบ',
-                                                    'เปิดใช้งาน',
-                                                    'ส่งอนุมัติ',
+                                                    'อนุมัติทันที',
+                                                    'หลังอนุมัติ',
                                                     'รูปแบบ',
                                                     'ส่งแทน',
                                                     'เมนู',
@@ -826,10 +1051,16 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                   (row) => DataRow(
                                                     cells: [
                                                       DataCell(
+                                                        approvalSwitch(row),
+                                                      ),
+                                                      DataCell(
                                                         IconButton(
                                                           tooltip:
                                                               'กำหนดการอนุมัติ',
-                                                          onPressed: canManage
+                                                          onPressed:
+                                                              canEditOptions(
+                                                                row,
+                                                              )
                                                               ? () => configure(
                                                                   row,
                                                                 )
@@ -837,7 +1068,10 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                           icon: Icon(
                                                             Icons
                                                                 .settings_outlined,
-                                                            color: canManage
+                                                            color:
+                                                                canEditOptions(
+                                                                  row,
+                                                                )
                                                                 ? tokens
                                                                       .primaryColor
                                                                 : null,
@@ -853,12 +1087,12 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                         ),
                                                       ),
                                                       DataCell(
-                                                        approvalSwitch(row),
-                                                      ),
-                                                      DataCell(
-                                                        submitAfterSaveSwitch(
+                                                        immediateApprovalControl(
                                                           row,
                                                         ),
+                                                      ),
+                                                      DataCell(
+                                                        postApprovalButton(row),
                                                       ),
                                                       DataCell(
                                                         documentActionsButton(

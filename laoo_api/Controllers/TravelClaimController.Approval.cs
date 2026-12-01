@@ -8,8 +8,8 @@ namespace LaooApi.Controllers;
 
 public sealed partial class TravelClaimController
 {
-    public sealed record ConfirmPersonalApproval(IReadOnlyList<long> EmployeeIds);
-    private sealed record Recipient(long EmployeeId, string Name, int Step);
+    public sealed record ConfirmPersonalApproval(IReadOnlyList<long> EmployeeIds, string? RouteKey=null);
+    private sealed record Recipient(long EmployeeId, string Name, int Step, string? Position=null, string? Condition=null, string? PositionName=null);
 
     [HttpPost("{id:long}/withdraw-approval")]
     public async Task<IActionResult> WithdrawApproval(long id, CancellationToken token)
@@ -20,10 +20,13 @@ public sealed partial class TravelClaimController
         var owner = await ClaimOwner(db, tx, id, true, token);
         if (owner is null) return NotFound();
         if (owner != UserId || !await RowAllowed(db, tx, UserId, "EDIT", token)) return Forbid();
+        var special = await LockSpecialIfAvailableAsync(db, tx, id, token);
+        if (special is not null)
+            await SpecialApprovalInstanceStore.CloseAsync(db, tx, CompanyId, "66001", id, special, "WITHDRAWN", token);
         await using var q = new SqlCommand("""
 IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelClaim WHERE CompanyID=@company AND Id=@id AND ApprovalStatus='PENDING')
  THROW 54232,N'Approval is not pending.',1;
-DELETE FROM dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id;
+DELETE dbo.TDSTTravelApprovalStageCandidate WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStagePosition WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStage WHERE CompanyID=@company AND ClaimID=@id; DELETE FROM dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id;
 UPDATE dbo.TDSTTravelClaim SET ApprovalStatus='DRAFT',SubmittedBy=NULL,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user WHERE CompanyID=@company AND Id=@id;
 INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID) VALUES(@company,@id,N'WITHDRAWN',@user);
 """, db, tx);
@@ -35,14 +38,13 @@ INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID) VA
     // Only the first undecided step belongs in an approver's queue.
     private const string InboxFrom = """
         FROM dbo.TDSTTravelClaim C
-        CROSS APPLY (SELECT TOP(1) S.StepNo,S.ApproverEmployeeID
-          FROM dbo.TDSTTravelApprovalStep S WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id
-          AND S.Decision IS NULL ORDER BY S.StepNo) NextStep
+        CROSS APPLY (SELECT TOP(1) S.StepNo,S.PositionCode,S.ApproverEmployeeID
+          FROM dbo.VTravelCurrentApprover S
+          JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=S.CompanyID AND UE.EmployeeID=S.ApproverEmployeeID AND UE.IsActive=1
+          JOIN dbo.TDADEmployee E ON E.CompanyID=S.CompanyID AND E.EmployeeID=S.ApproverEmployeeID AND E.IsActive=1
+          WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id AND UE.UserID=@user
+          ORDER BY S.PositionCode,S.ApproverEmployeeID) NextStep
         WHERE C.CompanyID=@company AND C.ApprovalStatus='PENDING' AND C.UserID<>@user
-          AND EXISTS (SELECT 1 FROM dbo.TDADUserEmployee UE
-            JOIN dbo.TDADEmployee E ON E.CompanyID=UE.CompanyID AND E.EmployeeID=UE.EmployeeID AND E.IsActive=1
-            WHERE UE.CompanyID=C.CompanyID AND UE.UserID=@user AND UE.IsActive=1
-              AND UE.EmployeeID=NextStep.ApproverEmployeeID)
         """;
 
     [HttpGet("approval-inbox")]
@@ -76,7 +78,7 @@ SELECT C.Id,C.ClaimNo,C.Purpose,C.TotalAmount,NextStep.StepNo,C.Origin,C.Destina
                 origin=reader.GetString(5), destination=reader.GetString(6), workPlace=reader.GetString(7),
                 start=reader.GetDateTime(8), end=reader.GetDateTime(9), ownerId=reader.GetInt64(10),
                 ownerName=reader.GetString(15)=="NICK" && !string.IsNullOrWhiteSpace(reader.GetString(14)) ? reader.GetString(14) : reader.GetString(15)=="BOTH" && !string.IsNullOrWhiteSpace(reader.GetString(14)) ? $"{reader.GetString(11)} ({reader.GetString(14)})" : reader.GetString(11),
-                submittedAt=reader.IsDBNull(12)?(DateTime?)null:DateTime.SpecifyKind(reader.GetDateTime(12),DateTimeKind.Utc), department=reader.GetString(13), createdAt=DateTime.SpecifyKind(reader.GetDateTime(16),DateTimeKind.Utc),allowReturn=reader.GetBoolean(17),allowCancel=reader.GetBoolean(18),allowHold=reader.GetBoolean(19),returnRestartMode=reader.GetString(20) });
+                ownerFullName=reader.GetString(11), ownerNickname=reader.GetString(14), submittedAt=reader.IsDBNull(12)?(DateTime?)null:DateTime.SpecifyKind(reader.GetDateTime(12),DateTimeKind.Utc), department=reader.GetString(13), createdAt=DateTime.SpecifyKind(reader.GetDateTime(16),DateTimeKind.Utc),allowReturn=reader.GetBoolean(17),allowCancel=reader.GetBoolean(18),allowHold=reader.GetBoolean(19),returnRestartMode=reader.GetString(20) });
         return Ok(items);
     }
 
@@ -89,13 +91,15 @@ SELECT C.Id,C.ClaimNo,C.Purpose,C.TotalAmount,NextStep.StepNo,C.Origin,C.Destina
         await using var cmd = new SqlCommand("""
 SELECT C.Id,C.ClaimNo,C.ClaimDate,C.CreatedAt,C.TotalAmount,
  (SELECT TOP(1) H.EventAt FROM dbo.TDSTTravelApprovalHistory H WHERE H.CompanyID=C.CompanyID AND H.ClaimID=C.Id AND H.EventCode=N'SUBMITTED' ORDER BY H.HistoryID DESC),
- NextStep.StepNo,COALESCE(E.FullName,N''),
+ NextStep.StepNo,COALESCE(NextStep.Names,N''),
  COALESCE((SELECT TOP(1) OE.FullName FROM dbo.TDADUserEmployee UE JOIN dbo.TDADEmployee OE ON OE.CompanyID=UE.CompanyID AND OE.EmployeeID=UE.EmployeeID WHERE UE.CompanyID=C.CompanyID AND UE.UserID=C.UserID AND UE.IsActive=1 ORDER BY OE.EmployeeID),N''),
  COALESCE((SELECT TOP(1) D.NameTH FROM dbo.TDADUserEmployee UE JOIN dbo.TDADEmployee OE ON OE.CompanyID=UE.CompanyID AND OE.EmployeeID=UE.EmployeeID LEFT JOIN dbo.TDADOrganizationUnit D ON D.CompanyID=OE.CompanyID AND D.OrgUnitID=OE.DepartmentOrgUnitID WHERE UE.CompanyID=C.CompanyID AND UE.UserID=C.UserID AND UE.IsActive=1 ORDER BY OE.EmployeeID),N''),
  C.ApprovalStatus,H.HistoryID,H.Reason,H.EventAt,COALESCE(Actor.FullName,U.Username,N''),CASE WHEN H.ActorUserID<>C.UserID THEN 1 ELSE 0 END
 FROM dbo.TDSTTravelClaim C
-OUTER APPLY (SELECT TOP(1) S.StepNo,S.ApproverEmployeeID FROM dbo.TDSTTravelApprovalStep S WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id AND S.Decision IS NULL ORDER BY S.StepNo) NextStep
-LEFT JOIN dbo.TDADEmployee E ON E.CompanyID=C.CompanyID AND E.EmployeeID=NextStep.ApproverEmployeeID
+OUTER APPLY (SELECT MIN(X.StepNo) StepNo,STRING_AGG(CONVERT(nvarchar(max),X.FullName),N', ') Names FROM
+ (SELECT DISTINCT S.StepNo,E.EmployeeID,E.FullName FROM dbo.VTravelCurrentApprover S
+ JOIN dbo.TDADEmployee E ON E.CompanyID=S.CompanyID AND E.EmployeeID=S.ApproverEmployeeID AND E.IsActive=1
+ WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id) X) NextStep
 OUTER APPLY (SELECT TOP(1) X.HistoryID,X.ActorUserID,X.Reason,X.EventAt FROM dbo.TDSTTravelApprovalHistory X WHERE X.CompanyID=C.CompanyID AND X.ClaimID=C.Id AND X.EventCode=CASE C.ApprovalStatus WHEN 'RETURNED' THEN 'RETURN' WHEN 'CANCELLED' THEN 'CANCEL' WHEN 'HOLD' THEN 'HOLD' END ORDER BY X.HistoryID DESC) H
 LEFT JOIN dbo.TDADUser U ON U.CompanyID=C.CompanyID AND U.UserID=H.ActorUserID
 OUTER APPLY (SELECT TOP(1) A.FullName FROM dbo.TDADUserEmployee UE JOIN dbo.TDADEmployee A ON A.CompanyID=UE.CompanyID AND A.EmployeeID=UE.EmployeeID WHERE UE.CompanyID=C.CompanyID AND UE.UserID=H.ActorUserID ORDER BY UE.IsActive DESC,A.EmployeeID) Actor
@@ -124,7 +128,7 @@ IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalAcknowledgement WITH(UPDLOCK,H
         catch(SqlException ex) when(ex.Number==54531){return NotFound();}
     }
 
-    public sealed record ApprovalDecision(int Step, bool Approve, string? Reason);
+    public sealed record ApprovalDecision(int Step, bool Approve, string? Reason, string? PositionCode=null);
 
     [HttpPost("{id:long}/approval-decision")]
     public async Task<IActionResult> Decide(long id, ApprovalDecision decision, CancellationToken token)
@@ -144,10 +148,65 @@ IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalAcknowledgement WITH(UPDLOCK,H
         if (!Equals(await cmd.ExecuteScalarAsync(token), decision.Step))
             return Conflict(new { message = "รายการนี้ไม่ได้รอการพิจารณาของคุณแล้ว" });
         cmd.CommandText = """
+            SELECT DISTINCT V.PositionCode,V.ApproverEmployeeID FROM dbo.VTravelCurrentApprover V
+            JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=V.CompanyID AND UE.EmployeeID=V.ApproverEmployeeID AND UE.IsActive=1
+            JOIN dbo.TDADEmployee E ON E.CompanyID=V.CompanyID AND E.EmployeeID=V.ApproverEmployeeID AND E.IsActive=1
+            WHERE V.CompanyID=@company AND V.ClaimID=@id AND UE.UserID=@user AND (V.PositionCode=@position OR V.PositionCode IS NULL AND @position IS NULL)
+            ORDER BY V.ApproverEmployeeID
+            """;
+        cmd.Parameters.Add("@position", SqlDbType.NVarChar,20).Value=(object?)decision.PositionCode ?? DBNull.Value;
+        string? position;
+        long employeeId;
+        await using (var candidate = await cmd.ExecuteReaderAsync(token))
+        {
+            if (!await candidate.ReadAsync(token)) return Conflict();
+            position = candidate.IsDBNull(0) ? null : candidate.GetString(0);
+            employeeId = candidate.GetInt64(1);
+        }
+        var notifyNext = decision.Approve;
+        var pendingStage = false;
+        if (position is not null)
+        {
+            var result = await TravelApprovalStageStore.DecideAsync(db, tx, CompanyId, id,
+                decision.Step, position, employeeId, UserId, decision.Approve, token);
+            pendingStage = !result.AllComplete;
+            notifyNext = decision.Approve && result.StageComplete && pendingStage;
+            var special = await LockSpecialIfAvailableAsync(db, tx, id, token);
+            if (special is not null)
+            {
+                try
+                {
+                    if (!decision.Approve)
+                        await SpecialApprovalInstanceStore.CloseAsync(db, tx, CompanyId, "66001", id, special, "REJECTED", token);
+                    else if (result.StageComplete && decision.Step == special.SegmentEndStep)
+                    {
+                        await SpecialApprovalInstanceStore.AdvanceAsync(db, tx, CompanyId, "66001", id, special, decision.Step, employeeId, token);
+                        if (special.SegmentIndex + 1 < special.Definition.Segments.Count)
+                        {
+                            var next = special with { SegmentIndex = special.SegmentIndex + 1, SegmentEndStep = 0, FinalApproverEmployeeId = employeeId };
+                            var owner = await ClaimOwner(db, tx, id, true, token) ?? throw new InvalidOperationException("ไม่พบเจ้าของเอกสาร");
+                            var stages = await ResolveSpecialSegmentAsync(db, tx, id, owner, next, decision.Step + 1, token);
+                            await TravelApprovalStageStore.AppendAsync(db, tx, CompanyId, id, stages, token);
+                            await SpecialApprovalInstanceStore.SetSegmentEndAsync(db, tx, CompanyId, "66001", id, next, stages[^1].Number, token);
+                            await using var submission = new SqlCommand("SELECT TOP(1) SubmissionID FROM dbo.TDSTTravelApprovalSubmission WHERE CompanyID=@company AND ClaimID=@id ORDER BY SubmissionID DESC", db, tx);
+                            submission.Parameters.AddWithValue("@company", CompanyId); submission.Parameters.AddWithValue("@id", id);
+                            var submissionId = await submission.ExecuteScalarAsync(token);
+                            if (submissionId is null or DBNull) throw new InvalidOperationException("ไม่พบประวัติการส่งอนุมัติ");
+                            await TravelApprovalStageStore.ArchiveResolvedAsync(db, tx, CompanyId, id, Convert.ToInt64(submissionId), stages, token);
+                            pendingStage = true;
+                            notifyNext = true;
+                        }
+                    }
+                }
+                catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+            }
+        }
+        cmd.Parameters.AddWithValue("@pendingStage", pendingStage);
+        cmd.CommandText = """
             UPDATE dbo.TDSTTravelApprovalStep SET Decision=@decision,DecidedAt=SYSUTCDATETIME(),DecidedBy=@user,Reason=@reason
             WHERE CompanyID=@company AND ClaimID=@id AND StepNo=@step AND Decision IS NULL;
             UPDATE dbo.TDSTTravelClaim SET ApprovalStatus=CASE WHEN @decision='REJECTED' THEN 'REJECTED'
-              WHEN EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id AND Decision IS NULL)
+              WHEN @pendingStage=1 OR EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id AND Decision IS NULL)
               THEN 'PENDING' ELSE 'APPROVED' END,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user WHERE CompanyID=@company AND Id=@id;
             INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID,StepNo,Reason)
               VALUES(@company,@id,@decision,@user,@step,@reason);
@@ -156,8 +215,14 @@ IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalAcknowledgement WITH(UPDLOCK,H
         cmd.Parameters.AddWithValue("@decision", decision.Approve ? "APPROVED" : "REJECTED");
         cmd.Parameters.Add("@reason", SqlDbType.NVarChar, 500).Value = decision.Approve ? DBNull.Value : reason!;
         await cmd.ExecuteNonQueryAsync(token);
-        if (decision.Approve)
+        if (notifyNext)
             await TravelApprovalNotification.EnqueueAsync(db, tx, CompanyId, id, UserId, token);
+        await using (var completed = new SqlCommand("SELECT ApprovalStatus FROM dbo.TDSTTravelClaim WHERE CompanyID=@company AND Id=@id", db, tx))
+        {
+            completed.Parameters.AddWithValue("@company", CompanyId); completed.Parameters.AddWithValue("@id", id);
+            if (Convert.ToString(await completed.ExecuteScalarAsync(token)) == "APPROVED")
+                await PostApprovalWorkflow.BeginAsync(db, tx, CompanyId, "66001", id, UserId, null, token);
+        }
         await tx.CommitAsync(token);
         return Ok(new { saved = true });
     }
@@ -190,11 +255,13 @@ IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalAcknowledgement WITH(UPDLOCK,H
             """, db, tx);
         pattern.Parameters.AddWithValue("@company", CompanyId);
         string? type;
+        string patternCode;
         string order;
         int levelsUp;
         await using (var r = await pattern.ExecuteReaderAsync(token))
         {
             if (!await r.ReadAsync(token)) return Conflict(new { message = "ยังไม่ได้กำหนดรูปแบบการอนุมัติของเอกสาร" });
+            patternCode = r.GetString(0);
             type = r.IsDBNull(1) ? null : r.GetString(1);
             levelsUp = r.IsDBNull(2) ? 0 : r.GetInt32(2);
             order = r.GetString(3);
@@ -205,7 +272,17 @@ IF NOT EXISTS(SELECT 1 FROM dbo.TDSTTravelApprovalAcknowledgement WITH(UPDLOCK,H
             var value=await resume.ExecuteScalarAsync(token);if(value is not null and not DBNull)resumeStep=Convert.ToInt32(value);
         }
         IReadOnlyList<long>? ids=null;
-        if(resumeStep is > 1) {
+        IReadOnlyList<ApprovalPositionResolver.Stage>? positionStages=null;
+        IReadOnlyList<SpecialApprovalPlan.Segment>? specialSegments=null;
+        if (resumeStep is > 1)
+        {
+            try { positionStages = await TravelApprovalStageStore.ReadRemainingAsync(db, tx, CompanyId, id, resumeStep.Value, token); }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+            if (positionStages.Count > 0)
+                ids = positionStages.SelectMany(s => s.Positions).SelectMany(p => p.Employees).ToArray();
+            else positionStages = null;
+        }
+        if(resumeStep is > 1 && positionStages is null) {
             var retained=new List<long>();
             await using var stepsQuery=new SqlCommand("""
 SELECT S.StepNo,S.ApproverEmployeeID,S.Decision,
@@ -223,7 +300,7 @@ WHERE S.CompanyID=@company AND S.ClaimID=@id ORDER BY S.StepNo
             }
             if(!found)return Conflict(new {message="ไม่พบลำดับที่ตีกลับ กรุณาติดต่อผู้ดูแลระบบ"});
             ids=retained;
-        } else {
+        } else if (positionStages is null) {
         try { ids = await PersonalApprovalResolver.ReadAsync(db, tx, CompanyId, owner.Value, "66001", token); }
         catch (InvalidOperationException) { return Conflict(new { message = "กรุณาตรวจลำดับผู้อนุมัติเฉพาะบุคคล" }); }
         if (ids is null && type == "LEVEL")
@@ -231,29 +308,118 @@ WHERE S.CompanyID=@company AND S.ClaimID=@id ORDER BY S.StepNo
             try { ids = await ResolveLevelApprovers(db, tx, owner.Value, levelsUp, order, token); }
             catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         }
+        if (ids is null && type is ("POSITION" or "SPECIFIC"))
+        {
+            try
+            {
+                var resolved = await ApprovalPositionResolver.ResolveAsync(db, tx, CompanyId, owner.Value, patternCode, token);
+                ids = resolved.SelectMany(stage => stage.Positions).SelectMany(p => p.Employees).ToArray();
+                positionStages = resolved;
+            }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         }
-        if (ids is null) return Conflict(new { message = "ผู้ใช้นี้ไม่ได้กำหนดลำดับอนุมัติเฉพาะบุคคล" });
+        if (ids is null && type == "SPECIAL")
+        {
+            try
+            {
+                specialSegments = await SpecialApprovalConfigurationStore.ReadAsync(db, tx, CompanyId, patternCode, token);
+                var preview = new SpecialApprovalInstanceStore.Instance(0, 0, 0, null,
+                    new SpecialApprovalSnapshot.Snapshot(1, specialSegments, order));
+                positionStages = await ResolveSpecialSegmentAsync(db, tx, id, owner.Value, preview, 1, token);
+                ids = positionStages.SelectMany(s => s.Positions).SelectMany(p => p.Employees).ToArray();
+            }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        }
+        }
+        if (ids is null && type == "MANUAL" && resumeStep is not > 1)
+        {
+            if (confirmation is null)
+            {
+                var options = await ManualApprovalOptions(db, tx, owner.Value, token);
+                await tx.CommitAsync(token);
+                return Ok(options);
+            }
+            if (!await ValidateManualApprovers(db, tx, owner.Value, confirmation.EmployeeIds, token))
+                return Conflict(new { message = "กรุณาเลือกผู้อนุมัติที่ยังใช้งานได้ โดยไม่ซ้ำกัน" });
+            ids = confirmation.EmployeeIds;
+        }
+        if (ids is null) return Conflict(new { message = "ไม่พบลำดับผู้อนุมัติสำหรับรูปแบบนี้ กรุณาตรวจสอบการตั้งค่า" });
+        var slots = positionStages?.SelectMany(s => s.Positions.SelectMany(p =>
+            p.Employees.Select(employee => (Step:s.Number, Position:p.Code, Condition:s.Condition, Employee:employee)))).ToArray();
+        var routeKey = positionStages is null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { positionStages, specialSegments, order })));
         if (confirmation is null)
         {
             var recipients = new List<Recipient>();
-            await using var names = new SqlCommand("SELECT FullName FROM dbo.TDADEmployee WHERE CompanyID=@company AND EmployeeID=@employee", db, tx);
+            await using var names = new SqlCommand("""
+SELECT E.FullName,COALESCE(M.Name,N'')
+FROM dbo.TDADEmployee E
+LEFT JOIN dbo.TDSTMaster M ON M.OwnerType=N'C' AND ISNULL(M.OwnerPartnerID,0)=0
+ AND M.OwnerCompanyID=E.CompanyID AND M.MasterGroupCode=N'008' AND M.MasterCode=E.PositionCode
+WHERE E.CompanyID=@company AND E.EmployeeID=@employee
+""", db, tx);
             names.Parameters.AddWithValue("@company", CompanyId);
             var employee = names.Parameters.Add("@employee", SqlDbType.BigInt);
             for(var index=0;index<ids.Count;index++)
             {
                 var employeeId=ids[index];
                 employee.Value = employeeId;
-                recipients.Add(new(employeeId, Convert.ToString(await names.ExecuteScalarAsync(token)) ?? "", (resumeStep is > 1 ? resumeStep.Value : 1)+index));
+                await using var reader = await names.ExecuteReaderAsync(token);
+                if (!await reader.ReadAsync(token)) return Conflict(new { message = "ไม่พบข้อมูลผู้อนุมัติ กรุณาตรวจสอบอีกครั้ง" });
+                recipients.Add(new(employeeId, reader.GetString(0), slots?[index].Step ?? (resumeStep ?? 1)+index, slots?[index].Position, slots?[index].Condition, reader.GetString(1)));
+            }
+            var futureSegments = new List<object>();
+            if (specialSegments is not null)
+            {
+                for (var segmentIndex = 1; segmentIndex < specialSegments.Count; segmentIndex++)
+                {
+                    var segment = specialSegments[segmentIndex];
+                    var labels = new List<string>();
+                    if (segment.Type == SpecialApprovalPlan.Kind.Employee)
+                    {
+                        foreach (var employeeId in segment.Employees)
+                        {
+                            employee.Value = employeeId;
+                            await using var reader = await names.ExecuteReaderAsync(token);
+                            labels.Add(await reader.ReadAsync(token) ? reader.GetString(0) : "ไม่พบข้อมูลพนักงาน");
+                        }
+                    }
+                    else if (segment.Type == SpecialApprovalPlan.Kind.Position)
+                    {
+                        await using var positionName = new SqlCommand("SELECT TOP(1) Name FROM dbo.TDSTMaster WHERE OwnerType=N'C' AND ISNULL(OwnerPartnerID,0)=0 AND OwnerCompanyID=@company AND MasterGroupCode=N'008' AND MasterCode=@code", db, tx);
+                        positionName.Parameters.AddWithValue("@company", CompanyId);
+                        var code = positionName.Parameters.Add("@code", SqlDbType.NVarChar, 20);
+                        foreach (var position in segment.Positions)
+                        {
+                            code.Value = position;
+                            labels.Add(Convert.ToString(await positionName.ExecuteScalarAsync(token)) ?? position);
+                        }
+                    }
+                    else labels.Add($"ตามผู้บังคับบัญชาขึ้นไป {segment.LevelsUp} ระดับ จากผู้อนุมัติคนสุดท้ายของขั้นก่อนหน้า");
+                    futureSegments.Add(new { segment = segmentIndex + 1, type = segment.Type.ToString(), condition = segment.Condition, labels });
+                }
             }
             await tx.CommitAsync(token);
-            return Ok(new { recipients });
+            return Ok(new { recipients, routeKey, futureSegments });
         }
-        if (confirmation.EmployeeIds is null || !ids.SequenceEqual(confirmation.EmployeeIds))
+        if (confirmation.EmployeeIds is null || !ids.SequenceEqual(confirmation.EmployeeIds) || routeKey != confirmation.RouteKey)
             return Conflict(new { message = "ลำดับผู้อนุมัติมีการเปลี่ยนแปลง กรุณาตรวจสอบอีกครั้ง" });
         if(resumeStep is not > 1) {
-        await using(var clear=new SqlCommand("DELETE dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id",db,tx)) {
+        await using(var clear=new SqlCommand("DELETE dbo.TDSTTravelApprovalStageCandidate WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStagePosition WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStage WHERE CompanyID=@company AND ClaimID=@id; DELETE dbo.TDSTTravelApprovalStep WHERE CompanyID=@company AND ClaimID=@id",db,tx)) {
             clear.Parameters.AddWithValue("@company",CompanyId);clear.Parameters.AddWithValue("@id",id);await clear.ExecuteNonQueryAsync(token);
         }
+        if (positionStages is not null)
+        {
+            await TravelApprovalStageStore.ReplaceAsync(db, tx, CompanyId, id, positionStages, token);
+            if (specialSegments is not null)
+            {
+                await SpecialApprovalInstanceStore.CreateAsync(db, tx, CompanyId, "66001", id, UserId, specialSegments, order, token);
+                var specialInstance = await SpecialApprovalInstanceStore.LockActiveAsync(db, tx, CompanyId, "66001", id, token)
+                    ?? throw new InvalidOperationException("ไม่พบสายอนุมัติที่สร้างไว้");
+                await SpecialApprovalInstanceStore.SetSegmentEndAsync(db, tx, CompanyId, "66001", id, specialInstance, positionStages[^1].Number, token);
+            }
+        }
+        else {
         await using var insert = new SqlCommand("INSERT dbo.TDSTTravelApprovalStep(CompanyID,ClaimID,StepNo,ApproverEmployeeID) VALUES(@company,@id,@step,@employee)", db, tx);
         insert.Parameters.AddWithValue("@company", CompanyId);
         insert.Parameters.AddWithValue("@id", id);
@@ -265,7 +431,8 @@ WHERE S.CompanyID=@company AND S.ClaimID=@id ORDER BY S.StepNo
             approver.Value = ids[i];
             await insert.ExecuteNonQueryAsync(token);
         }
-        } else {
+        }
+        } else if (positionStages is null) {
             await using var reset=new SqlCommand("UPDATE dbo.TDSTTravelApprovalStep SET Decision=NULL,DecidedAt=NULL,Reason=NULL WHERE CompanyID=@company AND ClaimID=@id AND StepNo>=@step",db,tx);
             reset.Parameters.AddWithValue("@company",CompanyId);reset.Parameters.AddWithValue("@id",id);reset.Parameters.AddWithValue("@step",resumeStep.Value);await reset.ExecuteNonQueryAsync(token);
         }
@@ -274,62 +441,16 @@ WHERE S.CompanyID=@company AND S.ClaimID=@id ORDER BY S.StepNo
         update.Parameters.AddWithValue("@id", id);
         update.Parameters.AddWithValue("@user", UserId);
         await update.ExecuteNonQueryAsync(token);
+        var submissionId = await SaveApprovalSnapshot(db, tx, id, owner.Value, token);
+        if (positionStages is not null)
+            await TravelApprovalStageStore.ArchiveAsync(db, tx, CompanyId, id, submissionId, token);
         await TravelApprovalNotification.EnqueueAsync(db, tx, CompanyId, id, UserId, token);
         await tx.CommitAsync(token);
         return Ok(new { status = "PENDING" });
     }
 
-    private async Task<IReadOnlyList<long>> ResolveLevelApprovers(
-        SqlConnection db, SqlTransaction tx, long requesterUserId, int count, string order, CancellationToken token)
-    {
-        if (count <= 0) throw new InvalidOperationException("กรุณากำหนดจำนวนระดับอนุมัติ");
-        await using var cmd = new SqlCommand("""
-SELECT M.MasterCode,M.Name,M.ShortCode,M.Seq
-FROM dbo.TDSTMaster M WHERE M.OwnerType='C' AND ISNULL(M.OwnerPartnerID,0)=0
- AND M.OwnerCompanyID=@company AND M.MasterGroupCode='016';
-SELECT E.EmployeeID,P.PositionLevelCode,E.DepartmentOrgUnitID,E.DivisionOrgUnitID
-FROM dbo.TDADUserEmployee UE JOIN dbo.TDADEmployee E ON E.CompanyID=UE.CompanyID AND E.EmployeeID=UE.EmployeeID AND E.IsActive=1
-JOIN dbo.TDSTTravelPositionLevel P ON P.CompanyID=E.CompanyID AND P.PositionCode=E.PositionCode
-WHERE UE.CompanyID=@company AND UE.UserID=@user AND UE.IsActive=1;
-SELECT DISTINCT S.EmployeeID,P.PositionLevelCode
-FROM dbo.TDADUserEmployee UE
-JOIN dbo.TDADEmployee E ON E.CompanyID=UE.CompanyID AND E.EmployeeID=UE.EmployeeID AND E.IsActive=1
-JOIN dbo.TDADOrganizationSupervisor S ON S.CompanyID=E.CompanyID AND S.IsActive=1
- AND ((S.OrgUnitID=E.DepartmentOrgUnitID AND S.SupervisorType='DEPARTMENT_HEAD')
- OR (S.OrgUnitID=E.DivisionOrgUnitID AND S.SupervisorType='DIVISION_MANAGER'))
-JOIN dbo.TDADEmployee A ON A.CompanyID=S.CompanyID AND A.EmployeeID=S.EmployeeID AND A.IsActive=1
-JOIN dbo.TDSTTravelPositionLevel P ON P.CompanyID=A.CompanyID AND P.PositionCode=A.PositionCode
-WHERE UE.CompanyID=@company AND UE.UserID=@user AND UE.IsActive=1 AND S.EmployeeID<>E.EmployeeID
- AND EXISTS(SELECT 1 FROM dbo.TDADUserEmployee AU JOIN dbo.TDADUser U ON U.CompanyID=AU.CompanyID AND U.UserID=AU.UserID AND U.IsActive=1
- WHERE AU.CompanyID=S.CompanyID AND AU.EmployeeID=S.EmployeeID AND AU.IsActive=1);
-""", db, tx);
-        cmd.Parameters.AddWithValue("@company", CompanyId);
-        cmd.Parameters.AddWithValue("@user", requesterUserId);
-        var levels = new List<ApprovalLevel>();
-        await using var r = await cmd.ExecuteReaderAsync(token);
-        while (await r.ReadAsync(token)) levels.Add(new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), Convert.ToInt32(r.GetValue(3))));
-        await r.NextResultAsync(token);
-        if (!await r.ReadAsync(token)) throw new InvalidOperationException("ไม่พบระดับตำแหน่งของผู้ขอ");
-        var current = r.GetString(1);
-        if (await r.ReadAsync(token)) throw new InvalidOperationException("บัญชีผู้ใช้เชื่อมกับพนักงานหลายคน");
-        await r.NextResultAsync(token);
-        var supervisors = new List<(long Id,string Level)>();
-        while (await r.ReadAsync(token)) supervisors.Add((r.GetInt64(0),r.GetString(1)));
-        IReadOnlyList<string> sorted;
-        try { sorted = ApprovalPatternResolver.OrderLevels(levels, order); }
-        catch (ArgumentException) { throw new InvalidOperationException("ลำดับระดับตำแหน่งไม่ครบหรือซ้ำ กรุณาตรวจการตั้งค่า"); }
-        var position = sorted.ToList().FindIndex(x => string.Equals(x, current, StringComparison.OrdinalIgnoreCase));
-        if (position < 0) throw new InvalidOperationException("ไม่พบระดับตำแหน่งของผู้ขอในรายการระดับ");
-        var result = new List<long>();
-        for (var i = position - 1; i >= 0 && result.Count < count; i--)
-        {
-            var matches = supervisors.Where(x => string.Equals(x.Level, sorted[i], StringComparison.OrdinalIgnoreCase)).Select(x => x.Id).Distinct().ToArray();
-            if (matches.Length > 1) throw new InvalidOperationException("พบผู้บังคับบัญชาหลายคนในระดับเดียวกัน กรุณาตรวจการตั้งค่า");
-            if (matches.Length == 1) result.Add(matches[0]);
-        }
-        if (result.Count != count) throw new InvalidOperationException("ไม่พบผู้บังคับบัญชาที่มีระดับสูงกว่าครบตามจำนวนที่กำหนด");
-        return result;
-    }
+    private Task<IReadOnlyList<long>> ResolveLevelApprovers(SqlConnection db, SqlTransaction tx, long requesterUserId, int count, string order, CancellationToken token) =>
+        ApprovalLevelResolver.ResolveAsync(db, tx, CompanyId, requesterUserId, count, order, token);
 
     private async Task<bool> CanSubmitForOwner(SqlConnection db, SqlTransaction? tx, long owner, CancellationToken token)
     {

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
@@ -21,6 +22,7 @@ import '../../core/widgets/timed_snack_bar.dart';
 import 'travel_attachment_open.dart';
 import 'travel_claim_table_columns.dart';
 import 'travel_approval_confirmation_dialog.dart';
+import 'approval_manual_selection_dialog.dart';
 import 'travel_approval_timeline_dialog.dart';
 import 'travel_attachment_selection.dart';
 import '../../core/notifications/notification_revision.dart';
@@ -28,7 +30,11 @@ import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
 
 class TravelClaimPage extends StatefulWidget {
-  const TravelClaimPage({super.key, this.initialClaimId, this.initialNotificationId});
+  const TravelClaimPage({
+    super.key,
+    this.initialClaimId,
+    this.initialNotificationId,
+  });
   final int? initialClaimId;
   final int? initialNotificationId;
   @override
@@ -74,7 +80,10 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   String title = 'เบิกค่าเดินทาง', query = '';
   Map<String, dynamic>? approvalConfiguration;
   bool approvalConfigurationFailed = false;
-  String? filterDivision, filterDepartment, filterClaimant, filterDate, filterFlatRoute, filterStatus;
+  String? filterDivision, filterDepartment, filterFlatRoute;
+  final filterClaimants = <String>{},
+      filterDates = <String>{},
+      filterStatuses = <String>{};
   bool loading = true,
       cards = false,
       editing = false,
@@ -119,7 +128,8 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   void didUpdateWidget(covariant TravelClaimPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialClaimId != null &&
-        (widget.initialClaimId != oldWidget.initialClaimId || widget.initialNotificationId != oldWidget.initialNotificationId)) {
+        (widget.initialClaimId != oldWidget.initialClaimId ||
+            widget.initialNotificationId != oldWidget.initialNotificationId)) {
       _initialClaimHandled = false;
       load();
     }
@@ -155,12 +165,21 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   Future<void> load() async {
     cardDetails.clear();
     try {
-      final config = await api.get('/api/company/travel-claims/approval-configuration');
+      final config = await api.get(
+        '/api/company/travel-claims/approval-configuration',
+      );
       if (mounted && config is Map) {
-        setState(() { approvalConfiguration = Map<String, dynamic>.from(config); approvalConfigurationFailed = false; });
+        setState(() {
+          approvalConfiguration = Map<String, dynamic>.from(config);
+          approvalConfigurationFailed = false;
+        });
       }
     } catch (_) {
-      if (mounted) setState(() { approvalConfiguration = null; approvalConfigurationFailed = true; });
+      if (mounted)
+        setState(() {
+          approvalConfiguration = null;
+          approvalConfigurationFailed = true;
+        });
     }
     try {
       final menu = await NavigationMenuRepository().findMenu(menuCode: '66001');
@@ -177,7 +196,7 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
       setState(() {
         items = maps(data['items']);
         approvalEnabled = data['approvalEnabled'] == true;
-        if (!approvalEnabled) filterStatus = null;
+        if (!approvalEnabled) filterStatuses.clear();
         organizations = maps(data['organizations']);
         if (filterDivision != null &&
             !organizations.any(
@@ -195,21 +214,19 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
             )) {
           filterDepartment = null;
         }
-        if (filterClaimant != null &&
-            !items.any(
-              (r) =>
-                  '${r['claimantId']}' == filterClaimant &&
-                  (filterDivision == null ||
-                      '${r['divisionId']}' == filterDivision) &&
-                  (filterDepartment == null ||
-                      '${r['departmentId']}' == filterDepartment),
-            )) {
-          filterClaimant = null;
-        }
-        if (filterDate != null &&
-            !items.any((r) => '${r['date']}' == filterDate)) {
-          filterDate = null;
-        }
+        filterClaimants.removeWhere(
+          (id) => !items.any(
+            (r) =>
+                '${r['claimantId']}' == id &&
+                (filterDivision == null ||
+                    '${r['divisionId']}' == filterDivision) &&
+                (filterDepartment == null ||
+                    '${r['departmentId']}' == filterDepartment),
+          ),
+        );
+        filterDates.removeWhere(
+          (date) => !items.any((r) => '${r['date']}' == date),
+        );
         vehicles = maps(data['vehicles']);
         routes = maps(data['routes']);
         rates = maps(data['rates']);
@@ -224,19 +241,39 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
       await loadPreferences();
       if (mounted && !_initialClaimHandled && widget.initialClaimId != null) {
         _initialClaimHandled = true;
-        final matches = items.where((row) => row['id'] == widget.initialClaimId).toList();
-        if (matches.isNotEmpty && (matches.first['status'] == 'RETURNED' || matches.first['status'] == 'DRAFT') && matches.first['canEdit'] == true) {
+        final matches = items
+            .where((row) => row['id'] == widget.initialClaimId)
+            .toList();
+        if (matches.isNotEmpty &&
+            (matches.first['status'] == 'RETURNED' ||
+                matches.first['status'] == 'DRAFT') &&
+            matches.first['canEdit'] == true) {
           await open(matches.first);
-          if (mounted && editing && claimId == widget.initialClaimId && widget.initialNotificationId != null) {
+          if (mounted &&
+              editing &&
+              claimId == widget.initialClaimId &&
+              widget.initialNotificationId != null) {
             try {
-              await api.post('/api/notifications/${widget.initialNotificationId}/read');
+              await api.post(
+                '/api/notifications/${widget.initialNotificationId}/read',
+              );
               notificationRevision.value++;
             } catch (_) {
-              if (mounted) showTimedSnackBar(context, message: 'เปิดเอกสารแล้ว แต่บันทึกการรับทราบไม่สำเร็จ', error: true);
+              if (mounted)
+                showTimedSnackBar(
+                  context,
+                  message: 'เปิดเอกสารแล้ว แต่บันทึกการรับทราบไม่สำเร็จ',
+                  error: true,
+                );
             }
           }
         } else if (mounted) {
-          showTimedSnackBar(context, message: 'ไม่พบเอกสารตีกลับที่สามารถแก้ไขได้ กรุณาตรวจสอบสิทธิ์หรือสถานะเอกสาร', error: true);
+          showTimedSnackBar(
+            context,
+            message:
+                'ไม่พบเอกสารตีกลับที่สามารถแก้ไขได้ กรุณาตรวจสอบสิทธิ์หรือสถานะเอกสาร',
+            error: true,
+          );
         }
       }
     } catch (error) {
@@ -268,13 +305,18 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         final value = '${row[field] ?? ''}'.trim();
         return value.isEmpty ? '-' : value;
       }
+
       return '${place('origin')} - ${place('destination')}';
     }
     if (key == 'status') {
       return switch (row['status']) {
-        'DRAFT' => 'ฉบับร่าง', 'PENDING' => 'รออนุมัติ',
-        'APPROVED' => 'อนุมัติแล้ว', 'REJECTED' => 'ไม่อนุมัติ',
-        'RETURNED' => 'ตีกลับ', 'CANCELLED' => 'ยกเลิก', 'HOLD' => 'Hold',
+        'DRAFT' => 'ฉบับร่าง',
+        'PENDING' => 'รออนุมัติ',
+        'APPROVED' => 'อนุมัติแล้ว',
+        'REJECTED' => 'ไม่อนุมัติ',
+        'RETURNED' => 'ตีกลับ',
+        'CANCELLED' => 'ยกเลิก',
+        'HOLD' => 'Hold',
         _ => '${row['status'] ?? '-'}',
       };
     }
@@ -301,15 +343,18 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
 
   String formatMoney(num value) {
     final parts = value.toStringAsFixed(2).split('.');
-    final integer = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+    final integer = parts[0].replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
     return '$integer.${parts[1]}';
   }
 
   String displayTableField(Map<String, dynamic> row, String key) {
     if (key == 'total' && row[key] is num) {
-      return (row[key] as num).toStringAsFixed(0).replaceAllMapped(
-        RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',',
-      );
+      return (row[key] as num)
+          .toStringAsFixed(0)
+          .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
     }
     return displayField(row, key);
   }
@@ -341,7 +386,8 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     return null;
   }
 
-  int get days => start == null || end == null ? 0 : end!.difference(start!).inDays + 1;
+  int get days =>
+      start == null || end == null ? 0 : end!.difference(start!).inDays + 1;
   double get fuel =>
       (flat ?? (amount('distance') * (rate ?? 0))) * (days < 0 ? 0 : days);
   double get total =>
@@ -446,27 +492,112 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     if (mounted) setState(() => editing = true);
   }
 
+  Future<void> choosePreviousClaim() async {
+    final approved = items
+        .where((item) => item['approvalStatus'] == 'APPROVED')
+        .toList();
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('เลือกจากรายการที่ผ่านมา'),
+        content: SizedBox(
+          width: 900,
+          child: approved.isEmpty
+              ? const Text('ไม่มีรายการที่ผ่านการอนุมัติ')
+              : SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Divider(thickness: .6),
+                      for (final item in approved) ...[
+                        ListTile(
+                          title: Text(
+                            '${item['number']}  ·  ${displayDate(DateTime.parse(item['date']))}',
+                          ),
+                          subtitle: Text(
+                            '${item['origin']} → ${item['destination']}  ·  ${NumberFormat('#,##0.00').format(item['total'] ?? 0)} บาท\nวัตถุประสงค์: ${item['purpose'] ?? '-'}',
+                          ),
+                          trailing: TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: businessCardOcrUi(
+                                context,
+                              ).primaryColor,
+                            ),
+                            onPressed: () => Navigator.pop(dialogContext, item),
+                            child: const Text('เลือก'),
+                          ),
+                        ),
+                        const Divider(thickness: .6, height: 1),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+        actions: [
+          const Divider(thickness: .6),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    try {
+      final response = await api.get(
+        '/api/company/travel-claims/${selected['id']}',
+      );
+      if (response is! Map || response['item'] is! Map)
+        throw StateError('response');
+      final item = Map<String, dynamic>.from(response['item']);
+      if (!mounted) return;
+      setState(() {
+        routeId = item['routeId'] as int?;
+        isInterbranch = item['isInterbranch'] == true;
+        vehicle = item['vehicle'] as String?;
+        for (final key in fields.keys) {
+          fields[key]!.text = '${item[key] ?? ''}';
+        }
+      });
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'โหลดรายการที่ผ่านมาไม่สำเร็จ กรุณาลองใหม่',
+          error: true,
+        );
+    }
+  }
+
   Future<void> chooseFiles() async {
     if (pickingFiles) return;
     setState(() => pickingFiles = true);
     FilePickerResult? result;
     try {
       result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
-      allowMultiple: true,
-      withData: true,
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+        allowMultiple: true,
+        withData: true,
       );
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'เลือกไฟล์ไม่สำเร็จ กรุณาตรวจสอบไฟล์และลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'เลือกไฟล์ไม่สำเร็จ กรุณาตรวจสอบไฟล์และลองอีกครั้ง',
+          error: true,
+        );
       return;
     } finally {
       if (mounted) setState(() => pickingFiles = false);
     }
     if (result == null) return;
     if (!mounted) return;
-    final selection = validateTravelAttachments(result.files,
-      pendingBytes: pendingFiles.fold<int>(0, (sum, file) => sum + file.size));
+    final selection = validateTravelAttachments(
+      result.files,
+      pendingBytes: pendingFiles.fold<int>(0, (sum, file) => sum + file.size),
+    );
     final valid = selection.accepted;
     setState(() {
       pendingFiles.addAll(valid);
@@ -481,7 +612,12 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     });
     if (selection.rejected.isNotEmpty) {
       final rejected = selection.rejected.map((f) => f.name).join(', ');
-      showTimedSnackBar(context, message: 'แนบไฟล์ไม่ได้: $rejected\nไฟล์ต้องอ่านได้และมีขนาดไม่เกิน 2 MB ต่อไฟล์ รวมไม่เกิน 20 MB', error: true);
+      showTimedSnackBar(
+        context,
+        message:
+            'แนบไฟล์ไม่ได้: $rejected\nไฟล์ต้องอ่านได้และมีขนาดไม่เกิน 2 MB ต่อไฟล์ รวมไม่เกิน 20 MB',
+        error: true,
+      );
     }
   }
 
@@ -490,7 +626,11 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     final startDate = start;
     final endDate = end;
     if (startDate == null || endDate == null) {
-      showTimedSnackBar(context, message: 'กรุณาเลือกวันที่เริ่มและวันที่สิ้นสุด', error: true);
+      showTimedSnackBar(
+        context,
+        message: 'กรุณาเลือกวันที่เริ่มและวันที่สิ้นสุด',
+        error: true,
+      );
       return;
     }
     if (endDate.isBefore(startDate)) {
@@ -571,7 +711,9 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
       if (!mounted) return;
       showTimedSnackBar(
         context,
-        message: response['immediateApproved'] == true ? 'บันทึกและอนุมัติใบเบิกค่าเดินทางแล้ว' : 'บันทึกใบเบิกค่าเดินทางเรียบร้อยแล้ว',
+        message: response['immediateApproved'] == true
+            ? 'บันทึกและอนุมัติใบเบิกค่าเดินทางแล้ว'
+            : 'บันทึกใบเบิกค่าเดินทางเรียบร้อยแล้ว',
       );
       try {
         final refreshed = await api.get('/api/company/travel-claims/$claimId');
@@ -588,11 +730,19 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
           break;
         }
       }
-      if (mounted && response['immediateApproved'] != true && (submitAfterSaving || approvalConfiguration?['submitAfterSave'] == true) &&
+      if (mounted &&
+          response['immediateApproved'] != true &&
+          submitAfterSaving &&
+          approvalEnabled &&
           editingRow?['canSubmit'] == true) {
         await reviewAndSubmit({'id': claimId, 'number': number});
       } else if (mounted && submitAfterSaving) {
-        showTimedSnackBar(context, message: 'บันทึกเอกสารแล้ว แต่ยังส่งอนุมัติไม่ได้ กรุณาตรวจสอบสิทธิ์และสถานะ', error: true);
+        showTimedSnackBar(
+          context,
+          message:
+              'บันทึกเอกสารแล้ว แต่ยังส่งอนุมัติไม่ได้ กรุณาตรวจสอบสิทธิ์และสถานะ',
+          error: true,
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -661,11 +811,16 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     }
   }
 
-  Future<void> previewCardAttachment(int documentId, Map<String, dynamic> file) async {
+  Future<void> previewCardAttachment(
+    int documentId,
+    Map<String, dynamic> file,
+  ) async {
     final name = '${file['name']}';
-    Future<Uint8List> bytes() async => Uint8List.fromList(await api.getBytes(
-      '/api/company/travel-claims/$documentId/attachments/${file['id']}',
-    ));
+    Future<Uint8List> bytes() async => Uint8List.fromList(
+      await api.getBytes(
+        '/api/company/travel-claims/$documentId/attachments/${file['id']}',
+      ),
+    );
     try {
       if (isImageAttachment(name)) {
         final image = await bytes();
@@ -674,7 +829,12 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         await openTravelPdf(name, bytes);
       }
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'เปิดไฟล์แนบไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'เปิดไฟล์แนบไม่สำเร็จ กรุณาลองอีกครั้ง',
+          error: true,
+        );
     }
   }
 
@@ -1110,46 +1270,92 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   final _approvalInProgress = <int>{};
 
   Future<bool> confirmApprovalAction(String title, String message) async =>
-      await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
-        title: Text(title),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Divider(thickness: .6),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(message)),
-          const Divider(thickness: .6),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ยกเลิก')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('ยืนยัน')),
-        ],
-      )) ?? false;
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Divider(thickness: .6),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(message),
+              ),
+              const Divider(thickness: .6),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('ยืนยัน'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   Future<void> withdrawApproval(Map<String, dynamic> row) async {
     if (!await confirmApprovalAction(
           'ย้อนกลับ',
           'ต้องการนำใบเบิก ${row['number']} กลับเป็นฉบับร่างหรือไม่',
-        ) || !mounted) return;
+        ) ||
+        !mounted)
+      return;
     try {
-      await api.post('/api/company/travel-claims/${row['id']}/withdraw-approval', body: {});
+      await api.post(
+        '/api/company/travel-claims/${row['id']}/withdraw-approval',
+        body: {},
+      );
       if (!mounted) return;
       setState(() => editing = false);
       showTimedSnackBar(context, message: 'นำใบเบิกกลับเป็นฉบับร่างแล้ว');
       await load();
     } catch (error) {
-      if (mounted) showTimedSnackBar(context, message: error is ApiException ? error.message : 'ย้อนกลับไม่สำเร็จ', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: error is ApiException ? error.message : 'ย้อนกลับไม่สำเร็จ',
+          error: true,
+        );
     }
   }
 
   Future<void> documentAction(Map<String, dynamic> row, String action) async {
-    final label = switch (action) { 'HOLD' => 'พักเอกสาร', 'RESUME' => 'ปลด Hold', _ => 'ยกเลิกเอกสาร' };
-    if (!await confirmApprovalAction(label, 'ต้องการ$label ${row['number']} หรือไม่') || !mounted) return;
+    final label = switch (action) {
+      'HOLD' => 'พักเอกสาร',
+      'RESUME' => 'ปลด Hold',
+      _ => 'ยกเลิกเอกสาร',
+    };
+    if (!await confirmApprovalAction(
+          label,
+          'ต้องการ$label ${row['number']} หรือไม่',
+        ) ||
+        !mounted)
+      return;
     try {
-      await api.post('/api/company/travel-claims/${row['id']}/document-action', body: {'action': action});
+      await api.post(
+        '/api/company/travel-claims/${row['id']}/document-action',
+        body: {'action': action},
+      );
       if (!mounted) return;
-      setState(() { editing = false; editingRow = null; });
+      setState(() {
+        editing = false;
+        editingRow = null;
+      });
       showTimedSnackBar(context, message: '$label เรียบร้อยแล้ว');
       await load();
     } catch (error) {
-      if (mounted) showTimedSnackBar(context, message: error is ApiException ? error.message : 'ดำเนินการไม่สำเร็จ', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: error is ApiException ? error.message : 'ดำเนินการไม่สำเร็จ',
+          error: true,
+        );
     }
   }
 
@@ -1159,9 +1365,12 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     iconSize: 22,
     onSelected: (value) => documentAction(row, value),
     itemBuilder: (_) => [
-      if (row['canHold'] == true) const PopupMenuItem(value: 'HOLD', child: Text('Hold')),
-      if (row['canResume'] == true) const PopupMenuItem(value: 'RESUME', child: Text('ปลด Hold')),
-      if (row['canCancel'] == true) const PopupMenuItem(value: 'CANCEL', child: Text('ยกเลิกเอกสาร')),
+      if (row['canHold'] == true)
+        const PopupMenuItem(value: 'HOLD', child: Text('Hold')),
+      if (row['canResume'] == true)
+        const PopupMenuItem(value: 'RESUME', child: Text('ปลด Hold')),
+      if (row['canCancel'] == true)
+        const PopupMenuItem(value: 'CANCEL', child: Text('ยกเลิกเอกสาร')),
     ],
   );
 
@@ -1172,24 +1381,77 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     try {
       final path = '/api/company/travel-claims/$id/personal-approval';
       final review = await api.get(path);
-      final recipients = (review['recipients'] as List).cast<Map>();
+      var recipients = (review['recipients'] as List).cast<Map>();
+      var historyConfirmed = false;
       if (!mounted) return;
+      if (review['mode'] == 'MANUAL') {
+        final employees = (review['employees'] as List).cast<Map>();
+        final history = (review['history'] as List).cast<Map>();
+        final chosen = await showDialog<List<int>>(
+          context: context,
+          builder: (_) => ApprovalManualSelectionDialog(
+            documentNumber: '${row['number']}',
+            employees: employees,
+            history: history,
+            onConfirmedHistory: () => historyConfirmed = true,
+            historySummary: (item) =>
+                'การเดินทาง: ${item['origin']} → ${item['destination']}\nวัตถุประสงค์: ${item['purpose'] ?? '-'}',
+          ),
+        );
+        if (chosen == null || !mounted) return;
+        recipients = [
+          for (final id in chosen)
+            employees.firstWhere((employee) => employee['employeeId'] == id),
+        ];
+      }
       if (recipients.isEmpty) {
-        showTimedSnackBar(context, message: 'ไม่พบลำดับผู้อนุมัติ กรุณาตรวจสอบการตั้งค่า', error: true);
+        showTimedSnackBar(
+          context,
+          message: 'ไม่พบลำดับผู้อนุมัติ กรุณาตรวจสอบการตั้งค่า',
+          error: true,
+        );
         return;
       }
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (_) => TravelApprovalConfirmationDialog(number: '${row['number']}', recipients: recipients),
+      final confirmed =
+          historyConfirmed ||
+          (await showDialog<bool>(
+                context: context,
+                builder: (_) => TravelApprovalConfirmationDialog(
+                  number: '${row['number']}',
+                  recipients: recipients,
+                  futureSegments:
+                      (review['futureSegments'] as List? ?? const [])
+                          .cast<Map>(),
+                ),
+              )) ==
+              true;
+      if (!confirmed || !mounted) return;
+      await api.post(
+        path,
+        body: {
+          'routeKey': review['routeKey'],
+          'employeeIds': [for (final p in recipients) p['employeeId']],
+        },
       );
-      if (confirmed != true || !mounted) return;
-      await api.post(path, body: {'employeeIds': [for (final p in recipients) p['employeeId']]});
       if (!mounted) return;
-      setState(() { editing = false; editingRow = null; });
-      showTimedSnackBar(context, message: 'ส่งใบเบิกค่าเดินทางเพื่ออนุมัติแล้ว');
+      setState(() {
+        editing = false;
+        editingRow = null;
+      });
+      showTimedSnackBar(
+        context,
+        message: 'ส่งใบเบิกค่าเดินทางเพื่ออนุมัติแล้ว',
+      );
       await load();
     } catch (error) {
-      if (mounted) showTimedSnackBar(context, message: error is ApiException ? error.message : 'ตรวจสอบการส่งอนุมัติไม่สำเร็จ', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: error is ApiException
+              ? error.message
+              : 'ตรวจสอบการส่งอนุมัติไม่สำเร็จ',
+          error: true,
+        );
     } finally {
       _approvalInProgress.remove(id);
       if (mounted) setState(() {});
@@ -1197,66 +1459,124 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   }
 
   Widget rowActions(Map<String, dynamic> row) => IconButtonTheme(
-    data: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(32, 36), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap)),
+    data: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(32, 36),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    ),
     child: Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (canPrint && row['id'] is num)
-        IconButton(
-          onPressed: () => printClaim((row['id'] as num).toInt()),
-          icon: Icon(
-            Icons.print_outlined,
-            color: businessCardOcrUi(context).primaryColor,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (canPrint && row['id'] is num)
+          IconButton(
+            onPressed: () => printClaim((row['id'] as num).toInt()),
+            icon: Icon(
+              Icons.print_outlined,
+              color: businessCardOcrUi(context).primaryColor,
+            ),
+            tooltip: 'พิมพ์',
           ),
-          tooltip: 'พิมพ์',
-        ),
-      if (row['canEdit'] != true)
-        IconButton(
-          onPressed: () => open(row),
-          icon: Icon(
-            Icons.visibility_outlined,
-            color: businessCardOcrUi(context).primaryColor,
+        if (row['approvalStatus'] == 'APPROVED')
+          IconButton(
+            tooltip: 'ดำเนินงานหลังอนุมัติ',
+            icon: const Icon(Icons.checklist),
+            onPressed: () => showDialog<void>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => DocumentWorkflowDialog(
+                dateFormatter: (date) =>
+                    CompanyDateFormatter.formatDateByYearFormat(
+                      date,
+                      companySetupController.current?.yearFormat ?? 'AD',
+                    ),
+                documentNumber: row['number']?.toString(),
+                createdAt: row['createdAt'],
+                creatorName: row['ownerName']?.toString(),
+                loadApproval: () => api.get(
+                  '/api/company/travel-claims/${row['id']}/approval-timeline',
+                ),
+                read: (query) => api.get(
+                  '/api/document-workflow/66001/${row['id']}',
+                  query: query,
+                ),
+                load: () =>
+                    api.get('/api/document-workflow/66001/${row['id']}'),
+                perform: (body) => api.post(
+                  '/api/document-workflow/66001/${row['id']}/actions',
+                  body: body,
+                ),
+                onMessage: (message, error) =>
+                    showTimedSnackBar(context, message: message, error: error),
+                onSuccess: () =>
+                    showTimedSnackBar(context, message: 'ทำรายการสำเร็จ'),
+              ),
+            ),
           ),
-          tooltip: 'ดูข้อมูล',
-        ),
-      if (row['canEdit'] == true)
-        IconButton(
-          onPressed: () => open(row),
-          icon: Icon(
-            Icons.edit_outlined,
-            color: businessCardOcrUi(context).primaryColor,
+        if (row['canEdit'] != true)
+          IconButton(
+            onPressed: () => open(row),
+            icon: Icon(
+              Icons.visibility_outlined,
+              color: businessCardOcrUi(context).primaryColor,
+            ),
+            tooltip: 'ดูข้อมูล',
           ),
-          tooltip: 'แก้ไข',
-        ),
-      if (row['canDelete'] == true)
-        IconButton(
-          onPressed: () => removeClaim(row),
-          icon: Icon(
-            Icons.delete_outline,
-            color: Theme.of(context).colorScheme.error,
+        if (row['canEdit'] == true)
+          IconButton(
+            onPressed: () => open(row),
+            icon: Icon(
+              Icons.edit_outlined,
+              color: businessCardOcrUi(context).primaryColor,
+            ),
+            tooltip: 'แก้ไข',
           ),
-          tooltip: 'ลบ',
-        ),
-      if (row['canSubmit'] == true && approvalEnabled)
-        IconButton(
-          tooltip: 'ส่งอนุมัติ',
-          icon: const Icon(Icons.send_outlined),
-          onPressed: _approvalInProgress.contains(row['id']) ? null : () => reviewAndSubmit(row),
-        ),
-      if (row['ownPending'] == true)
-        IconButton(tooltip: 'ย้อนกลับเป็นฉบับร่าง', icon: const Icon(Icons.undo),
-          onPressed: () => withdrawApproval(row)),
-      if (approvalEnabled && row['id'] is num)
-        IconButton(
-          tooltip: 'สายการอนุมัติ',
-          icon: Icon(Icons.account_tree_outlined, color: businessCardOcrUi(context).primaryColor),
-          onPressed: () => showDialog<void>(context: context, builder: (_) =>
-            TravelApprovalTimelineDialog(api: api, id: (row['id'] as num).toInt())),
-        ),
-      if (row['canHold'] == true || row['canResume'] == true || row['canCancel'] == true)
-        SizedBox(width: 32, height: 36, child: documentActions(row)),
-    ],
-  ));
+        if (row['canDelete'] == true)
+          IconButton(
+            onPressed: () => removeClaim(row),
+            icon: Icon(
+              Icons.delete_outline,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            tooltip: 'ลบ',
+          ),
+        if (row['canSubmit'] == true && approvalEnabled)
+          IconButton(
+            tooltip: 'ส่งอนุมัติ',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: _approvalInProgress.contains(row['id'])
+                ? null
+                : () => reviewAndSubmit(row),
+          ),
+        if (row['canWithdraw'] == true)
+          IconButton(
+            tooltip: 'ย้อนกลับเป็นฉบับร่าง',
+            icon: const Icon(Icons.undo),
+            onPressed: () => withdrawApproval(row),
+          ),
+        if (approvalEnabled && row['id'] is num)
+          IconButton(
+            tooltip: 'สายการอนุมัติ',
+            icon: Icon(
+              Icons.account_tree_outlined,
+              color: businessCardOcrUi(context).primaryColor,
+            ),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => TravelApprovalTimelineDialog(
+                api: api,
+                id: (row['id'] as num).toInt(),
+              ),
+            ),
+          ),
+        if (row['canHold'] == true ||
+            row['canResume'] == true ||
+            row['canCancel'] == true)
+          SizedBox(width: 32, height: 36, child: documentActions(row)),
+      ],
+    ),
+  );
 
   Widget input(
     BuildContext context,
@@ -1271,7 +1591,11 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         : TextInputType.text,
     decoration: ocrInput(context, label).copyWith(
       suffixIcon: key == 'purpose' && !readOnly
-          ? IconButton(icon: const Icon(Icons.search), tooltip: 'ค้นหาวัตถุประสงค์', onPressed: _choosePurpose)
+          ? IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: 'ค้นหาวัตถุประสงค์',
+              onPressed: _choosePurpose,
+            )
           : null,
     ),
     style: businessCardOcrUi(context).inputStyle,
@@ -1304,31 +1628,68 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     try {
       final response = await api.get('/api/company/travel-claims/purposes');
       if (!mounted) return;
-      final choices = response is List ? response.whereType<String>().toList() : <String>[];
+      final choices = response is List
+          ? response.whereType<String>().toList()
+          : <String>[];
       var query = '';
       final selected = await showDialog<String>(
         context: context,
-        builder: (dialog) => StatefulBuilder(builder: (context, update) => AlertDialog(
-          title: const Text('ค้นหาวัตถุประสงค์ปฏิบัติงาน'),
-          content: SizedBox(width: 480, height: 360, child: Column(children: [
-            TextField(autofocus: true, decoration: ocrInput(context, 'ค้นหา', icon: Icons.search),
-              onChanged: (value) => update(() => query = value.trim().toLowerCase())),
-            Expanded(child: ListView(children: [
-              for (final value in choices.where((value) => value.toLowerCase().contains(query)))
-                ...[
-                  ListTile(title: Text(value, style: const TextStyle(fontSize: 16)), onTap: () => Navigator.pop(dialog, value)),
-                  const Divider(height: 1, thickness: .6),
+        builder: (dialog) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('ค้นหาวัตถุประสงค์ปฏิบัติงาน'),
+            content: SizedBox(
+              width: 480,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: ocrInput(context, 'ค้นหา', icon: Icons.search),
+                    onChanged: (value) =>
+                        update(() => query = value.trim().toLowerCase()),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final value in choices.where(
+                          (value) => value.toLowerCase().contains(query),
+                        )) ...[
+                          ListTile(
+                            title: Text(
+                              value,
+                              style: const TextStyle(fontSize: 16),
+                            ),
+                            onTap: () => Navigator.pop(dialog, value),
+                          ),
+                          const Divider(height: 1, thickness: .6),
+                        ],
+                      ],
+                    ),
+                  ),
                 ],
-            ])),
-          ])),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('ปิด'))],
-        )),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('ปิด'),
+              ),
+            ],
+          ),
+        ),
       );
-      if (mounted && selected != null) setState(() => fields['purpose']!.text = selected);
+      if (mounted && selected != null)
+        setState(() => fields['purpose']!.text = selected);
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'โหลดวัตถุประสงค์ไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'โหลดวัตถุประสงค์ไม่สำเร็จ กรุณาลองอีกครั้ง',
+          error: true,
+        );
     }
   }
+
   Widget dateInput(
     BuildContext context,
     String label,
@@ -1389,7 +1750,9 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
               builder: (context, child) {
                 final theme = Theme.of(context);
                 return MediaQuery(
-                  data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(alwaysUse24HourFormat: true),
                   child: Theme(
                     data: theme.copyWith(
                       timePickerTheme: theme.timePickerTheme.copyWith(
@@ -1421,7 +1784,10 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     );
   }
 
-  Widget fieldRow(List<Widget> children, {double threeColumnBreakpoint = 1000}) => LayoutBuilder(
+  Widget fieldRow(
+    List<Widget> children, {
+    double threeColumnBreakpoint = 1000,
+  }) => LayoutBuilder(
     builder: (context, constraints) {
       final columns = constraints.maxWidth < 600
           ? 1
@@ -1483,6 +1849,14 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                 final actions = Wrap(
                   spacing: 8,
                   children: [
+                    if (claimId == null)
+                      OutlinedButton.icon(
+                        onPressed: saving || pickingFiles
+                            ? null
+                            : choosePreviousClaim,
+                        icon: const Icon(Icons.history),
+                        label: const Text('เลือกจากรายการที่ผ่านมา'),
+                      ),
                     OutlinedButton(
                       onPressed: saving || pickingFiles
                           ? null
@@ -1497,21 +1871,36 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                         ),
                         onPressed: saving || pickingFiles ? null : save,
                         icon: const Icon(Icons.save_outlined),
-                        label: Text(approvalConfiguration?['immediate'] == true ? 'บันทึกและอนุมัติ' : 'บันทึก'),
+                        label: Text(
+                          approvalConfiguration?['immediate'] == true
+                              ? 'บันทึกพร้อมอนุมัติ'
+                              : 'บันทึก',
+                        ),
                       ),
-                    if (approvalEnabled && approvalConfiguration?['immediate'] != true && (claimId == null ? canCreate : editingRow?['canSubmit'] == true))
+                    if (approvalEnabled &&
+                        approvalConfiguration?['immediate'] != true &&
+                        (claimId == null
+                            ? canCreate
+                            : editingRow?['canSubmit'] == true))
                       OutlinedButton.icon(
-                        onPressed: saving || pickingFiles ? null : () => save(submitAfterSaving: true),
+                        onPressed: saving || pickingFiles
+                            ? null
+                            : () => save(submitAfterSaving: true),
                         icon: const Icon(Icons.send_outlined),
                         label: const Text('ส่งอนุมัติ'),
                       ),
-                    if (claimId != null && editingRow?['ownPending'] == true)
+                    if (claimId != null && editingRow?['canWithdraw'] == true)
                       OutlinedButton.icon(
-                        onPressed: saving ? null : () => withdrawApproval(editingRow!),
+                        onPressed: saving
+                            ? null
+                            : () => withdrawApproval(editingRow!),
                         icon: const Icon(Icons.undo),
                         label: const Text('ย้อนกลับ'),
                       ),
-                    if (claimId != null && (editingRow?['canHold'] == true || editingRow?['canResume'] == true || editingRow?['canCancel'] == true))
+                    if (claimId != null &&
+                        (editingRow?['canHold'] == true ||
+                            editingRow?['canResume'] == true ||
+                            editingRow?['canCancel'] == true))
                       documentActions(editingRow!),
                     if (claimId != null && canPrint)
                       OutlinedButton.icon(
@@ -1562,27 +1951,17 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                     style: t.inputStyle,
                   ),
                 ),
-                dateInput(
-                  context,
-                  'วันที่บันทึกเอกสาร',
-                  claimDate,
-                  (d) {
-                    claimDate = d;
-                    if (claimId == null) {
-                      start ??= d;
-                      end ??= d;
-                    }
-                  },
-                ),
-                dateInput(
-                  context,
-                  'วันที่เริ่มเดินทาง',
-                  start,
-                  (d) {
-                    start = d;
-                    end = d;
-                  },
-                ),
+                dateInput(context, 'วันที่บันทึกเอกสาร', claimDate, (d) {
+                  claimDate = d;
+                  if (claimId == null) {
+                    start ??= d;
+                    end ??= d;
+                  }
+                }),
+                dateInput(context, 'วันที่เริ่มเดินทาง', start, (d) {
+                  start = d;
+                  end = d;
+                }),
                 timeInput(context, 'startTime', 'เวลาเริ่ม'),
                 dateInput(context, 'วันที่สิ้นสุด', end, (d) => end = d),
                 timeInput(context, 'endTime', 'เวลาสิ้นสุด'),
@@ -1716,241 +2095,353 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
             ]),
           ),
           gap(),
-          LayoutBuilder(builder: (context, constraints) {
-            final sideBySide = constraints.maxWidth >= 1100;
-            final expenseWidth = sideBySide ? (constraints.maxWidth - 12) * .62 : constraints.maxWidth;
-            final attachmentWidth = sideBySide ? (constraints.maxWidth - 12) * .38 : constraints.maxWidth;
-            return Wrap(spacing: 12, runSpacing: 14, crossAxisAlignment: WrapCrossAlignment.start, children: [
-          SizedBox(width: expenseWidth, child: IgnorePointer(
-            ignoring: readOnly,
-            child: block(context, 'ข้อมูลการเบิกจ่าย', [
-              fieldRow([
-                input(context, 'toll', 'ค่าทางด่วน (บาท)', numeric: true),
-                input(context, 'parking', 'ค่าที่จอดรถ (บาท)', numeric: true),
-                input(
-                  context,
-                  'transport',
-                  'ค่ายานพาหนะสาธารณะ (บาท)',
-                  numeric: true,
-                ),
-              ], threeColumnBreakpoint: 700),
-              gap(),
-              fieldRow([
-                InputDecorator(
-                  decoration: ocrInput(context, 'ค่าที่พักต่อคืน (บาท)'),
-                  child: Text(
-                    effectiveLodging?.toStringAsFixed(2) ?? 'ไม่กำหนด',
-                    style: t.inputStyle,
-                  ),
-                ),
-                input(context, 'nights', 'จำนวนคืนที่พัก', numeric: true),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.primaryColor.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'รวมค่าที่พัก (บาท)',
-                        style: t.tableStyle.copyWith(color: t.primaryColor),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        ((effectiveLodging ?? 0) * amount('nights'))
-                            .toStringAsFixed(2),
-                        style: t.inputStyle.copyWith(
-                          color: t.primaryColor,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ], threeColumnBreakpoint: 700),
-            ]),
-          )),
-          SizedBox(width: attachmentWidth, child: block(context, 'ไฟล์ประกอบ', [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 700;
-                final left = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!readOnly)
-                      OutlinedButton.icon(
-                        onPressed: saving || pickingFiles ? null : chooseFiles,
-                        icon: const Icon(Icons.attach_file),
-                        label: const Text('เลือกไฟล์รูปหรือ PDF'),
-                      ),
-                    const SizedBox(height: 8),
-                    if (pickingFiles || saving) ...[
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 6),
-                      Text(pickingFiles ? 'กำลังเตรียมไฟล์' : 'กำลังบันทึกข้อมูลและไฟล์'),
-                      const SizedBox(height: 8),
-                    ],
-                    const Text(
-                      'รองรับ JPG, PNG, WEBP และ PDF ไม่เกิน 2 MB ต่อไฟล์ รวมไม่เกิน 20 MB',
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide = constraints.maxWidth >= 1100;
+              final expenseWidth = sideBySide
+                  ? (constraints.maxWidth - 12) * .62
+                  : constraints.maxWidth;
+              final attachmentWidth = sideBySide
+                  ? (constraints.maxWidth - 12) * .38
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 14,
+                crossAxisAlignment: WrapCrossAlignment.start,
+                children: [
+                  SizedBox(
+                    width: expenseWidth,
+                    child: IgnorePointer(
+                      ignoring: readOnly,
+                      child: block(context, 'ข้อมูลการเบิกจ่าย', [
+                        fieldRow([
+                          input(
+                            context,
+                            'toll',
+                            'ค่าทางด่วน (บาท)',
+                            numeric: true,
+                          ),
+                          input(
+                            context,
+                            'parking',
+                            'ค่าที่จอดรถ (บาท)',
+                            numeric: true,
+                          ),
+                          input(
+                            context,
+                            'transport',
+                            'ค่ายานพาหนะสาธารณะ (บาท)',
+                            numeric: true,
+                          ),
+                        ], threeColumnBreakpoint: 700),
+                        gap(),
+                        fieldRow([
+                          InputDecorator(
+                            decoration: ocrInput(
+                              context,
+                              'ค่าที่พักต่อคืน (บาท)',
+                            ),
+                            child: Text(
+                              effectiveLodging?.toStringAsFixed(2) ??
+                                  'ไม่กำหนด',
+                              style: t.inputStyle,
+                            ),
+                          ),
+                          input(
+                            context,
+                            'nights',
+                            'จำนวนคืนที่พัก',
+                            numeric: true,
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: t.primaryColor.withValues(alpha: .10),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'รวมค่าที่พัก (บาท)',
+                                  style: t.tableStyle.copyWith(
+                                    color: t.primaryColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  ((effectiveLodging ?? 0) * amount('nights'))
+                                      .toStringAsFixed(2),
+                                  style: t.inputStyle.copyWith(
+                                    color: t.primaryColor,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ], threeColumnBreakpoint: 700),
+                      ]),
                     ),
-                  ],
-                );
-                final right = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (pendingFiles.isEmpty && attachments.isEmpty)
-                      const Text('ยังไม่มีไฟล์ประกอบ'),
-                    for (final f in pendingFiles)
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                        leading: isImageAttachment(f.name) && f.bytes != null
-                            ? InkWell(
-                                onTap: () =>
-                                    showAttachmentImage(f.bytes!, f.name),
-                                child: Image.memory(
-                                  f.bytes!,
-                                  width: 64,
-                                  height: 64,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) =>
-                                      const Icon(Icons.broken_image_outlined),
+                  ),
+                  SizedBox(
+                    width: attachmentWidth,
+                    child: block(context, 'ไฟล์ประกอบ', [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final narrow = constraints.maxWidth < 700;
+                          final left = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (!readOnly)
+                                OutlinedButton.icon(
+                                  onPressed: saving || pickingFiles
+                                      ? null
+                                      : chooseFiles,
+                                  icon: const Icon(Icons.attach_file),
+                                  label: const Text('เลือกไฟล์รูปหรือ PDF'),
                                 ),
-                              )
-                            : const Icon(Icons.picture_as_pdf_outlined),
-                        title: Text(f.name),
-                        onTap: f.bytes == null
-                            ? null
-                            : () async {
-                                if (isImageAttachment(f.name)) {
-                                  showAttachmentImage(f.bytes!, f.name);
-                                } else {
-                                  try {
-                                    await openTravelPdf(
-                                      f.name,
-                                      () async => f.bytes!,
-                                    );
-                                  } catch (_) {
-                                    if (mounted) {
-                                      showTimedSnackBar(
-                                        this.context,
-                                        message:
-                                            'เปิดไฟล์ไม่สำเร็จ กรุณาลองใหม่',
-                                        error: true,
-                                      );
-                                    }
-                                  }
-                                }
-                              },
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            tooltip: isImageAttachment(f.name) ? 'ขยายรูป' : 'เปิดเอกสาร',
-                            onPressed: f.bytes == null ? null : () async {
-                              if (isImageAttachment(f.name)) {
-                                showAttachmentImage(f.bytes!, f.name);
-                              } else {
-                                try { await openTravelPdf(f.name, () async => f.bytes!); }
-                                catch (_) { if (mounted) showTimedSnackBar(this.context, message: 'เปิดเอกสารไม่สำเร็จ', error: true); }
-                              }
-                            },
-                            icon: Icon(isImageAttachment(f.name) ? Icons.zoom_in : Icons.open_in_new),
-                          ),
-                          IconButton(
-                          tooltip: 'ลบไฟล์ที่เลือก',
-                          onPressed: saving || readOnly
-                              ? null
-                              : () => setState(() {
-                                  pendingFiles.remove(f);
-                                  attachmentPreviewRevision++;
-                                  attachmentPreview = null;
-                                  attachmentPreviewName = null;
-                                }),
-                          icon: const Icon(Icons.close),
-                        ),
-                        ]),
-                      )),
-                    for (final f in attachments)
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                        leading: isImageAttachment('${f['name']}')
-                            ? FutureBuilder<Uint8List>(
-                                future: savedImage(f),
-                                builder: (context, snapshot) {
-                                  if (snapshot.hasError) {
-                                    return const Icon(
-                                      Icons.broken_image_outlined,
-                                    );
-                                  }
-                                  if (!snapshot.hasData) {
-                                    return const SizedBox(
-                                      width: 64,
-                                      height: 64,
-                                      child: Center(
-                                        child: CircularProgressIndicator(),
-                                      ),
-                                    );
-                                  }
-                                  return Image.memory(
-                                    snapshot.data!,
-                                    width: 64,
-                                    height: 64,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) =>
-                                        const Icon(Icons.broken_image_outlined),
-                                  );
-                                },
-                              )
-                            : const Icon(Icons.picture_as_pdf_outlined),
-                        title: Text('${f['name']}'),
-                        onTap: () => isImageAttachment('${f['name']}')
-                            ? previewSavedAttachment(f)
-                            : download(f),
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            tooltip: isImageAttachment('${f['name']}') ? 'ขยายรูป' : 'เปิดเอกสาร',
-                            onPressed: () => isImageAttachment('${f['name']}') ? previewSavedAttachment(f) : download(f),
-                            icon: Icon(isImageAttachment('${f['name']}') ? Icons.zoom_in : Icons.open_in_new),
-                          ),
-                          if (!readOnly && canEdit) IconButton(
-                                onPressed: saving
-                                    ? null
-                                    : () => removeAttachment(f),
-                                icon: Icon(
-                                  Icons.delete_outline,
-                                  color: Theme.of(context).colorScheme.error,
+                              const SizedBox(height: 8),
+                              if (pickingFiles || saving) ...[
+                                const LinearProgressIndicator(),
+                                const SizedBox(height: 6),
+                                Text(
+                                  pickingFiles
+                                      ? 'กำลังเตรียมไฟล์'
+                                      : 'กำลังบันทึกข้อมูลและไฟล์',
                                 ),
-                                tooltip: 'ลบไฟล์',
+                                const SizedBox(height: 8),
+                              ],
+                              const Text(
+                                'รองรับ JPG, PNG, WEBP และ PDF ไม่เกิน 2 MB ต่อไฟล์ รวมไม่เกิน 20 MB',
                               ),
-                        ]),
-                      )),
-                  ],
-                );
-                if (narrow) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [left, const SizedBox(height: 16), right],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: left),
-                    const SizedBox(width: 24),
-                    Expanded(child: right),
-                  ],
-                );
-              },
-            ),
-          ])),
-            ]);
-          }),
+                            ],
+                          );
+                          final right = Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (pendingFiles.isEmpty && attachments.isEmpty)
+                                const Text('ยังไม่มีไฟล์ประกอบ'),
+                              for (final f in pendingFiles)
+                                Card(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  child: ListTile(
+                                    leading:
+                                        isImageAttachment(f.name) &&
+                                            f.bytes != null
+                                        ? InkWell(
+                                            onTap: () => showAttachmentImage(
+                                              f.bytes!,
+                                              f.name,
+                                            ),
+                                            child: Image.memory(
+                                              f.bytes!,
+                                              width: 64,
+                                              height: 64,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, _, _) =>
+                                                  const Icon(
+                                                    Icons.broken_image_outlined,
+                                                  ),
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.picture_as_pdf_outlined,
+                                          ),
+                                    title: Text(f.name),
+                                    onTap: f.bytes == null
+                                        ? null
+                                        : () async {
+                                            if (isImageAttachment(f.name)) {
+                                              showAttachmentImage(
+                                                f.bytes!,
+                                                f.name,
+                                              );
+                                            } else {
+                                              try {
+                                                await openTravelPdf(
+                                                  f.name,
+                                                  () async => f.bytes!,
+                                                );
+                                              } catch (_) {
+                                                if (mounted) {
+                                                  showTimedSnackBar(
+                                                    this.context,
+                                                    message:
+                                                        'เปิดไฟล์ไม่สำเร็จ กรุณาลองใหม่',
+                                                    error: true,
+                                                  );
+                                                }
+                                              }
+                                            }
+                                          },
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: isImageAttachment(f.name)
+                                              ? 'ขยายรูป'
+                                              : 'เปิดเอกสาร',
+                                          onPressed: f.bytes == null
+                                              ? null
+                                              : () async {
+                                                  if (isImageAttachment(
+                                                    f.name,
+                                                  )) {
+                                                    showAttachmentImage(
+                                                      f.bytes!,
+                                                      f.name,
+                                                    );
+                                                  } else {
+                                                    try {
+                                                      await openTravelPdf(
+                                                        f.name,
+                                                        () async => f.bytes!,
+                                                      );
+                                                    } catch (_) {
+                                                      if (mounted)
+                                                        showTimedSnackBar(
+                                                          this.context,
+                                                          message:
+                                                              'เปิดเอกสารไม่สำเร็จ',
+                                                          error: true,
+                                                        );
+                                                    }
+                                                  }
+                                                },
+                                          icon: Icon(
+                                            isImageAttachment(f.name)
+                                                ? Icons.zoom_in
+                                                : Icons.open_in_new,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'ลบไฟล์ที่เลือก',
+                                          onPressed: saving || readOnly
+                                              ? null
+                                              : () => setState(() {
+                                                  pendingFiles.remove(f);
+                                                  attachmentPreviewRevision++;
+                                                  attachmentPreview = null;
+                                                  attachmentPreviewName = null;
+                                                }),
+                                          icon: const Icon(Icons.close),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              for (final f in attachments)
+                                Card(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  child: ListTile(
+                                    leading: isImageAttachment('${f['name']}')
+                                        ? FutureBuilder<Uint8List>(
+                                            future: savedImage(f),
+                                            builder: (context, snapshot) {
+                                              if (snapshot.hasError) {
+                                                return const Icon(
+                                                  Icons.broken_image_outlined,
+                                                );
+                                              }
+                                              if (!snapshot.hasData) {
+                                                return const SizedBox(
+                                                  width: 64,
+                                                  height: 64,
+                                                  child: Center(
+                                                    child:
+                                                        CircularProgressIndicator(),
+                                                  ),
+                                                );
+                                              }
+                                              return Image.memory(
+                                                snapshot.data!,
+                                                width: 64,
+                                                height: 64,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, _, _) =>
+                                                    const Icon(
+                                                      Icons
+                                                          .broken_image_outlined,
+                                                    ),
+                                              );
+                                            },
+                                          )
+                                        : const Icon(
+                                            Icons.picture_as_pdf_outlined,
+                                          ),
+                                    title: Text('${f['name']}'),
+                                    onTap: () =>
+                                        isImageAttachment('${f['name']}')
+                                        ? previewSavedAttachment(f)
+                                        : download(f),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip:
+                                              isImageAttachment('${f['name']}')
+                                              ? 'ขยายรูป'
+                                              : 'เปิดเอกสาร',
+                                          onPressed: () =>
+                                              isImageAttachment('${f['name']}')
+                                              ? previewSavedAttachment(f)
+                                              : download(f),
+                                          icon: Icon(
+                                            isImageAttachment('${f['name']}')
+                                                ? Icons.zoom_in
+                                                : Icons.open_in_new,
+                                          ),
+                                        ),
+                                        if (!readOnly && canEdit)
+                                          IconButton(
+                                            onPressed: saving
+                                                ? null
+                                                : () => removeAttachment(f),
+                                            icon: Icon(
+                                              Icons.delete_outline,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.error,
+                                            ),
+                                            tooltip: 'ลบไฟล์',
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                          if (narrow) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                left,
+                                const SizedBox(height: 16),
+                                right,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: left),
+                              const SizedBox(width: 24),
+                              Expanded(child: right),
+                            ],
+                          );
+                        },
+                      ),
+                    ]),
+                  ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
@@ -1975,52 +2466,211 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
       return Map.fromEntries(entries);
     }
 
-    Widget searchFilter(String label, String? selected, Map<String, String> choices, ValueChanged<String?> onSelected, {double width = 150}) {
+    Widget searchFilter(
+      String label,
+      String? selected,
+      Map<String, String> choices,
+      ValueChanged<String?> onSelected, {
+      double width = 150,
+    }) {
       return SizedBox(
         width: width,
         child: TextFormField(
           key: ValueKey('$label:$selected'),
           initialValue: choices[selected] ?? 'ทั้งหมด',
           readOnly: true,
-          decoration: ocrInput(context, label).copyWith(suffixIcon: const Icon(Icons.search)),
+          decoration: ocrInput(
+            context,
+            label,
+          ).copyWith(suffixIcon: const Icon(Icons.search)),
           onTap: () async {
             var term = '';
             final result = await showDialog<String>(
               context: context,
-              builder: (dialog) => StatefulBuilder(builder: (context, update) => AlertDialog(
-                title: Text('ค้นหา$label'),
-                content: SizedBox(width: 420, height: 360, child: Column(children: [
-                  TextField(autofocus: true, decoration: ocrInput(context, 'ค้นหา', icon: Icons.search),
-                    onChanged: (value) => update(() => term = value.trim().toLowerCase())),
-                  Expanded(child: ListView(children: [
-                    ListTile(title: const Text('ทั้งหมด'), onTap: () => Navigator.pop(dialog, '')),
-                    const Divider(height: 1, thickness: .6),
-                    for (final entry in choices.entries.where((entry) => entry.value.toLowerCase().contains(term)))
-                      ...[
-                        ListTile(title: Text(entry.value, style: const TextStyle(fontSize: 16)), onTap: () => Navigator.pop(dialog, entry.key)),
-                        const Divider(height: 1, thickness: .6),
+              builder: (dialog) => StatefulBuilder(
+                builder: (context, update) => AlertDialog(
+                  title: Text('ค้นหา$label'),
+                  content: SizedBox(
+                    width: 420,
+                    height: 360,
+                    child: Column(
+                      children: [
+                        TextField(
+                          autofocus: true,
+                          decoration: ocrInput(
+                            context,
+                            'ค้นหา',
+                            icon: Icons.search,
+                          ),
+                          onChanged: (value) =>
+                              update(() => term = value.trim().toLowerCase()),
+                        ),
+                        Expanded(
+                          child: ListView(
+                            children: [
+                              ListTile(
+                                title: const Text('ทั้งหมด'),
+                                onTap: () => Navigator.pop(dialog, ''),
+                              ),
+                              const Divider(height: 1, thickness: .6),
+                              for (final entry in choices.entries.where(
+                                (entry) =>
+                                    entry.value.toLowerCase().contains(term),
+                              )) ...[
+                                ListTile(
+                                  title: Text(
+                                    entry.value,
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                  onTap: () => Navigator.pop(dialog, entry.key),
+                                ),
+                                const Divider(height: 1, thickness: .6),
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
-                  ])),
-                ])),
-                actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('ปิด'))],
-              )),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('ปิด'),
+                    ),
+                  ],
+                ),
+              ),
             );
-            if (result != null && mounted) onSelected(result.isEmpty ? null : result);
+            if (result != null && mounted)
+              onSelected(result.isEmpty ? null : result);
           },
         ),
       );
     }
 
-    final relatedItems = items.where((row) =>
-        (filterDivision == null || '${row['divisionId']}' == filterDivision) &&
-        (filterDepartment == null || '${row['departmentId']}' == filterDepartment) &&
-        (filterClaimant == null || '${row['claimantId']}' == filterClaimant));
+    Widget multiFilter(
+      String label,
+      Set<String> selected,
+      Map<String, String> choices, {
+      double width = 150,
+    }) {
+      final labels = selected
+          .where(choices.containsKey)
+          .map((key) => choices[key]!)
+          .join(', ');
+      return SizedBox(
+        width: width,
+        child: TextFormField(
+          key: ValueKey('$label:$labels'),
+          initialValue: labels.isEmpty ? 'ทั้งหมด' : labels,
+          readOnly: true,
+          decoration: ocrInput(
+            context,
+            label,
+          ).copyWith(suffixIcon: const Icon(Icons.search)),
+          onTap: () async {
+            final pending = Set<String>.of(selected);
+            var term = '';
+            final result = await showDialog<Set<String>>(
+              context: context,
+              builder: (dialog) => StatefulBuilder(
+                builder: (context, update) => AlertDialog(
+                  title: Text('เลือก$label'),
+                  content: SizedBox(
+                    width: 420,
+                    height: 360,
+                    child: Column(
+                      children: [
+                        TextField(
+                          decoration: ocrInput(
+                            context,
+                            'ค้นหา',
+                            icon: Icons.search,
+                          ),
+                          onChanged: (value) =>
+                              update(() => term = value.trim().toLowerCase()),
+                        ),
+                        Expanded(
+                          child: ListView(
+                            children: [
+                              CheckboxListTile(
+                                title: const Text('ทั้งหมด'),
+                                value: pending.isEmpty,
+                                onChanged: (_) => update(pending.clear),
+                              ),
+                              const Divider(height: 1, thickness: .6),
+                              for (final entry in choices.entries.where(
+                                (entry) =>
+                                    entry.value.toLowerCase().contains(term),
+                              )) ...[
+                                CheckboxListTile(
+                                  title: Text(
+                                    entry.value,
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                  value: pending.contains(entry.key),
+                                  onChanged: (checked) => update(() {
+                                    if (checked == true) {
+                                      pending.add(entry.key);
+                                    } else {
+                                      pending.remove(entry.key);
+                                    }
+                                  }),
+                                ),
+                                const Divider(height: 1, thickness: .6),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('ยกเลิก'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, pending),
+                      child: const Text('เลือก'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+            if (result != null && mounted) {
+              setState(() {
+                selected
+                  ..clear()
+                  ..addAll(result);
+                page = 1;
+              });
+            }
+          },
+        ),
+      );
+    }
+
+    final relatedItems = items.where(
+      (row) =>
+          (filterDivision == null ||
+              '${row['divisionId']}' == filterDivision) &&
+          (filterDepartment == null ||
+              '${row['departmentId']}' == filterDepartment) &&
+          (filterClaimants.isEmpty ||
+              filterClaimants.contains('${row['claimantId']}')),
+    );
     final divisions = options(
       'id',
       'name',
-      organizations.where((r) => r['type'] == 'DIV' &&
-          (filterDepartment == null && filterClaimant == null ||
-              relatedItems.any((item) => '${item['divisionId']}' == '${r['id']}'))),
+      organizations.where(
+        (r) =>
+            r['type'] == 'DIV' &&
+            (filterDepartment == null && filterClaimants.isEmpty ||
+                relatedItems.any(
+                  (item) => '${item['divisionId']}' == '${r['id']}',
+                )),
+      ),
     );
     final departments = options(
       'id',
@@ -2029,7 +2679,10 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         (r) =>
             r['type'] == 'DEP' &&
             (filterDivision == null || '${r['parentId']}' == filterDivision) &&
-            (filterClaimant == null || relatedItems.any((item) => '${item['departmentId']}' == '${r['id']}')),
+            (filterClaimants.isEmpty ||
+                relatedItems.any(
+                  (item) => '${item['departmentId']}' == '${r['id']}',
+                )),
       ),
     );
     final claimants = options(
@@ -2053,7 +2706,8 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     final flatRoutes = <String, String>{};
     for (final item in items) {
       if (item['flatRouteId'] != null) {
-        flatRoutes['${item['flatRouteId']}'] = '${item['origin']} → ${item['destination']}';
+        flatRoutes['${item['flatRouteId']}'] =
+            '${item['origin']} → ${item['destination']}';
       }
     }
     final visible = items
@@ -2066,11 +2720,14 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                   '${r['divisionId']}' == filterDivision) &&
               (filterDepartment == null ||
                   '${r['departmentId']}' == filterDepartment) &&
-              (filterClaimant == null ||
-                  '${r['claimantId']}' == filterClaimant) &&
-              (filterFlatRoute == null || '${r['flatRouteId']}' == filterFlatRoute) &&
-              (filterDate == null || '${r['date']}' == filterDate) &&
-              (!approvalEnabled || filterStatus == null || r['status'] == filterStatus),
+              (filterClaimants.isEmpty ||
+                  filterClaimants.contains('${r['claimantId']}')) &&
+              (filterFlatRoute == null ||
+                  '${r['flatRouteId']}' == filterFlatRoute) &&
+              (filterDates.isEmpty || filterDates.contains('${r['date']}')) &&
+              (!approvalEnabled ||
+                  filterStatuses.isEmpty ||
+                  filterStatuses.contains(r['status'])),
         )
         .toList();
     final pageSize = companySetupController.pageSize > 0
@@ -2084,7 +2741,11 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         .resolve(travelClaimDisplayFields)
         .where((field) => preferences.isVisible(field) && field.key != 'status')
         .toList();
-    final showListStatus=approvalEnabled && preferences.isVisible(travelClaimDisplayFields.firstWhere((field)=>field.key=='status'));
+    final showListStatus =
+        approvalEnabled &&
+        preferences.isVisible(
+          travelClaimDisplayFields.firstWhere((field) => field.key == 'status'),
+        );
     return SupportWorkspaceShell(
       pageTitle: title,
       activeMenu: 'mySystemTravel',
@@ -2122,7 +2783,12 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                               const SizedBox(width: 8),
                             if (canCreate)
                               FilledButton.icon(
-                                onPressed: approvalConfiguration?['missingPositionLevel'] == true || approvalConfigurationFailed ? null : () => open(),
+                                onPressed:
+                                    approvalConfiguration?['missingPositionLevel'] ==
+                                            true ||
+                                        approvalConfigurationFailed
+                                    ? null
+                                    : () => open(),
                                 icon: const Icon(Icons.add),
                                 label: const Text('เพิ่ม'),
                               ),
@@ -2131,24 +2797,49 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                         final caption = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
-                              WorkspacePageTitle(title: title, favoriteKey: '66001'),
-                              if (approvalConfiguration?['missingPositionLevel'] == true)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(color: Theme.of(context).colorScheme.error, borderRadius: BorderRadius.circular(4)),
-                                  child: Text('ไม่พบระดับตำแหน่ง', style: TextStyle(color: Theme.of(context).colorScheme.onError)),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              children: [
+                                WorkspacePageTitle(
+                                  title: title,
+                                  favoriteKey: '66001',
                                 ),
-                            ]),
+                                if (approvalConfiguration?['missingPositionLevel'] ==
+                                    true)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'ไม่พบระดับตำแหน่ง',
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onError,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                             if (approvalConfigurationFailed)
                               const Text('ตรวจสอบการตั้งค่าอนุมัติไม่สำเร็จ'),
                             if (approvalConfiguration?['enabled'] == true)
-                              Text(approvalConfiguration?['configured'] != true
-                                  ? 'ยังไม่ได้กำหนดรูปแบบการอนุมัติ'
-                                  : approvalConfiguration?['personal'] == true
-                                      ? 'การอนุมัติของคุณ: กำหนดผู้อนุมัติเฉพาะบุคคล'
-                                      : 'การอนุมัติของคุณ: ${approvalConfiguration?['patternName'] ?? ''}',
-                                style: Theme.of(context).textTheme.bodySmall),
+                              Text(
+                                approvalConfiguration?['configured'] != true
+                                    ? 'ยังไม่ได้กำหนดรูปแบบการอนุมัติ'
+                                    : approvalConfiguration?['personal'] == true
+                                    ? 'การอนุมัติของคุณ: กำหนดผู้อนุมัติเฉพาะบุคคล'
+                                    : 'การอนุมัติของคุณ: ${approvalConfiguration?['patternName'] ?? ''}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                           ],
                         );
                         if (constraints.maxWidth < 420) {
@@ -2174,99 +2865,149 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                       },
                     ),
                   ),
-                  filter: LayoutBuilder(builder: (context, filterConstraints) {
-                    final filterWidth = filterConstraints.maxWidth;
-                    final firstWidth = filterWidth >= 700 ? (filterWidth - 320) / 2 : filterWidth;
-                    final dateWidth = filterWidth >= 700 ? 170.0 : filterWidth;
-                    final statusWidth = filterWidth >= 700 ? 150.0 : filterWidth;
-                    final secondWidth = filterWidth >= 900
-                        ? (filterWidth - dateWidth - (approvalEnabled ? statusWidth : 0) - (approvalEnabled ? 32 : 24)) / 3
-                        : filterWidth >= 700 ? (filterWidth - 24) / 4 : filterWidth;
-                    return FilterHeightSync(
-                    builder: (context, key, height) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        SizedBox(
-                          width: firstWidth,
-                          child: TextField(
-                            key: key,
-                            controller: search,
-                            decoration: ocrInput(
-                              context,
-                              'ค้นหาเลขที่ เส้นทาง หรือวัตถุประสงค์',
-                              icon: Icons.search,
+                  filter: LayoutBuilder(
+                    builder: (context, filterConstraints) {
+                      final filterWidth = filterConstraints.maxWidth;
+                      final firstWidth = filterWidth >= 700
+                          ? (filterWidth - 320) / 2
+                          : filterWidth;
+                      final dateWidth = filterWidth >= 700
+                          ? 170.0
+                          : filterWidth;
+                      final statusWidth = filterWidth >= 700
+                          ? 150.0
+                          : filterWidth;
+                      final secondWidth = filterWidth >= 900
+                          ? (filterWidth -
+                                    dateWidth -
+                                    (approvalEnabled ? statusWidth : 0) -
+                                    (approvalEnabled ? 32 : 24)) /
+                                3
+                          : filterWidth >= 700
+                          ? (filterWidth - 24) / 4
+                          : filterWidth;
+                      return FilterHeightSync(
+                        builder: (context, key, height) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                SizedBox(
+                                  width: firstWidth,
+                                  child: TextField(
+                                    key: key,
+                                    controller: search,
+                                    decoration: ocrInput(
+                                      context,
+                                      'ค้นหาเลขที่ เส้นทาง หรือวัตถุประสงค์',
+                                      icon: Icons.search,
+                                    ),
+                                    onSubmitted: (_) => setState(() {
+                                      query = search.text;
+                                      page = 1;
+                                    }),
+                                  ),
+                                ),
+                                SizedBox(
+                                  height: height,
+                                  child: FilledButton.icon(
+                                    style: filterActionHeightStyle(height),
+                                    onPressed: () => setState(() {
+                                      query = search.text;
+                                      page = 1;
+                                    }),
+                                    icon: const Icon(Icons.search),
+                                    label: const Text('ค้นหา'),
+                                  ),
+                                ),
+                                SizedBox(
+                                  height: height,
+                                  child: OutlinedButton.icon(
+                                    style: filterActionHeightStyle(height),
+                                    onPressed: () => setState(() {
+                                      search.clear();
+                                      query = '';
+                                      filterDivision = filterDepartment =
+                                          filterFlatRoute = null;
+                                      filterClaimants.clear();
+                                      filterDates.clear();
+                                      filterStatuses.clear();
+                                      page = 1;
+                                    }),
+                                    icon: const Icon(Icons.filter_alt_off),
+                                    label: const Text('ล้าง Filter'),
+                                  ),
+                                ),
+                                searchFilter(
+                                  'เส้นทางเหมาจ่าย',
+                                  filterFlatRoute,
+                                  flatRoutes,
+                                  (value) => setState(() {
+                                    filterFlatRoute = value;
+                                    page = 1;
+                                  }),
+                                  width: firstWidth,
+                                ),
+                              ],
                             ),
-                            onSubmitted: (_) => setState(() {
-                              query = search.text;
-                              page = 1;
-                            }),
-                          ),
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (approvalEnabled)
+                                  multiFilter('สถานะ', filterStatuses, const {
+                                    'DRAFT': 'ฉบับร่าง',
+                                    'PENDING': 'รออนุมัติ',
+                                    'APPROVED': 'อนุมัติแล้ว',
+                                    'REJECTED': 'ไม่อนุมัติ',
+                                    'RETURNED': 'ตีกลับ',
+                                    'CANCELLED': 'ยกเลิก',
+                                    'HOLD': 'Hold',
+                                  }, width: statusWidth),
+                                searchFilter(
+                                  'ฝ่าย',
+                                  filterDivision,
+                                  divisions,
+                                  (value) => setState(() {
+                                    filterDivision = value;
+                                    filterDepartment = null;
+                                    filterClaimants.clear();
+                                    page = 1;
+                                  }),
+                                  width: secondWidth,
+                                ),
+                                searchFilter(
+                                  'แผนก',
+                                  filterDepartment,
+                                  departments,
+                                  (value) => setState(() {
+                                    filterDepartment = value;
+                                    filterClaimants.clear();
+                                    page = 1;
+                                  }),
+                                  width: secondWidth,
+                                ),
+                                multiFilter(
+                                  'ชื่อผู้ทำรายการ',
+                                  filterClaimants,
+                                  claimants,
+                                  width: secondWidth,
+                                ),
+                                multiFilter('วันที่บันทึก', filterDates, {
+                                  for (final date in dates)
+                                    date: displayDate(DateTime.parse(date)),
+                                }, width: dateWidth),
+                              ],
+                            ),
+                          ],
                         ),
-                        SizedBox(height: height, child: FilledButton.icon(
-                          style: filterActionHeightStyle(height),
-                          onPressed: () => setState(() {
-                            query = search.text;
-                            page = 1;
-                          }),
-                          icon: const Icon(Icons.search),
-                          label: const Text('ค้นหา'),
-                        )),
-                        SizedBox(height: height, child: OutlinedButton.icon(
-                          style: filterActionHeightStyle(height),
-                          onPressed: () => setState(() {
-                            search.clear();
-                            query = '';
-                            filterDivision = filterDepartment = filterClaimant =
-                                filterDate = filterFlatRoute = null;
-                            filterStatus = null;
-                            page = 1;
-                          }),
-                          icon: const Icon(Icons.filter_alt_off),
-                          label: const Text('ล้าง Filter'),
-                        )),
-                        searchFilter('เส้นทางเหมาจ่าย', filterFlatRoute, flatRoutes, (value) => setState(() {
-                          filterFlatRoute = value;
-                          page = 1;
-                        }), width: firstWidth),
-                      ],
-                        ),
-                        const SizedBox(height: 16),
-                        Wrap(spacing: 8, runSpacing: 8, children: [
-                        if (approvalEnabled) SizedBox(width:statusWidth,child:DropdownButtonFormField<String>(
-                          key:ValueKey('status-$filterStatus'),initialValue:filterStatus,
-                          isExpanded:true,decoration:ocrInput(context,'สถานะ'),
-                          items:const [DropdownMenuItem<String>(value:null,child:Text('ทั้งหมด')),DropdownMenuItem(value:'DRAFT',child:Text('ฉบับร่าง')),DropdownMenuItem(value:'PENDING',child:Text('รออนุมัติ')),DropdownMenuItem(value:'APPROVED',child:Text('อนุมัติแล้ว')),DropdownMenuItem(value:'REJECTED',child:Text('ไม่อนุมัติ')),DropdownMenuItem(value:'RETURNED',child:Text('ตีกลับ')),DropdownMenuItem(value:'CANCELLED',child:Text('ยกเลิก')),DropdownMenuItem(value:'HOLD',child:Text('Hold'))],
-                          onChanged:(value)=>setState((){filterStatus=value;page=1;}),
-                        )),
-                        searchFilter('ฝ่าย', filterDivision, divisions, (value) => setState(() {
-                          filterDivision = value;
-                          filterDepartment = null;
-                          filterClaimant = null;
-                          page = 1;
-                        }), width: secondWidth),
-                        searchFilter('แผนก', filterDepartment, departments, (value) => setState(() {
-                          filterDepartment = value;
-                          filterClaimant = null;
-                          page = 1;
-                        }), width: secondWidth),
-                        searchFilter('ชื่อผู้ทำรายการ', filterClaimant, claimants, (value) => setState(() {
-                          filterClaimant = value;
-                          page = 1;
-                        }), width: secondWidth),
-                        searchFilter('วันที่บันทึก', filterDate, {for (final date in dates) date: displayDate(DateTime.parse(date))}, (value) => setState(() {
-                          filterDate = value;
-                          page = 1;
-                        }), width: dateWidth),
-                        ]),
-                      ],
-                    ),
-                    );
-                  }),
+                      );
+                    },
+                  ),
                   table: loading
                       ? const Center(child: CircularProgressIndicator())
                       : rows.isEmpty
@@ -2310,61 +3051,159 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                                           spacing: 24,
                                           runSpacing: 6,
                                           children: [
-                                            for (final field in cols)
-                                              ...[
-                                                if (field.key == 'number' && showListStatus)
-                                                  value('สถานะ', displayField(r, 'status')),
-                                                if (field.key == 'submittedOnBehalf' && r['submittedOnBehalf'] == true)
-                                                  value(field.label, '✓')
-                                                else if (field.key != 'submittedOnBehalf')
-                                                  value(field.label, displayField(r, field.key)),
-                                              ],
+                                            for (final field in cols) ...[
+                                              if (field.key == 'number' &&
+                                                  showListStatus)
+                                                value(
+                                                  'สถานะ',
+                                                  displayField(r, 'status'),
+                                                ),
+                                              if (field.key ==
+                                                      'submittedOnBehalf' &&
+                                                  r['submittedOnBehalf'] ==
+                                                      true)
+                                                value(field.label, '✓')
+                                              else if (field.key !=
+                                                  'submittedOnBehalf')
+                                                value(
+                                                  field.label,
+                                                  displayField(r, field.key),
+                                                ),
+                                            ],
                                           ],
                                         ),
                                         FutureBuilder<dynamic>(
-                                          future: cardDetails.putIfAbsent(r['id'] as int, () => api.get('/api/company/travel-claims/${r['id']}')),
+                                          future: cardDetails.putIfAbsent(
+                                            r['id'] as int,
+                                            () => api.get(
+                                              '/api/company/travel-claims/${r['id']}',
+                                            ),
+                                          ),
                                           builder: (context, snapshot) {
-                                            if (snapshot.hasError) return const Text('โหลดรายละเอียดและไฟล์แนบไม่สำเร็จ');
-                                            if (!snapshot.hasData) return const LinearProgressIndicator();
+                                            if (snapshot.hasError)
+                                              return const Text(
+                                                'โหลดรายละเอียดและไฟล์แนบไม่สำเร็จ',
+                                              );
+                                            if (!snapshot.hasData)
+                                              return const LinearProgressIndicator();
                                             final data = snapshot.data;
-                                            if (data is! Map || data['item'] is! Map) return const Text('ไม่พบรายละเอียด');
-                                            final detail = Map<String, dynamic>.from(data['item'] as Map);
-                                            final files = maps(data['attachments']);
+                                            if (data is! Map ||
+                                                data['item'] is! Map)
+                                              return const Text(
+                                                'ไม่พบรายละเอียด',
+                                              );
+                                            final detail =
+                                                Map<String, dynamic>.from(
+                                                  data['item'] as Map,
+                                                );
+                                            final files = maps(
+                                              data['attachments'],
+                                            );
                                             const categories = {
-                                              'fuel': 'ค่าน้ำมัน', 'toll': 'ค่าทางด่วน', 'parking': 'ค่าจอดรถ',
-                                              'transport': 'ค่าพาหนะสาธารณะ', 'lodging': 'ค่าที่พัก',
+                                              'fuel': 'ค่าน้ำมัน',
+                                              'toll': 'ค่าทางด่วน',
+                                              'parking': 'ค่าจอดรถ',
+                                              'transport': 'ค่าพาหนะสาธารณะ',
+                                              'lodging': 'ค่าที่พัก',
                                             };
-                                            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                              const SizedBox(height: 6),
-                                              if (cols.any((field) => field.key == 'travelDates'))
-                                                Wrap(spacing: 24, runSpacing: 6, children: [
-                                                  value('เวลาเริ่ม', '${detail['startTime'] ?? '-'}'),
-                                                  value('เวลาสิ้นสุด', '${detail['endTime'] ?? '-'}'),
-                                                ]),
-                                                    Wrap(spacing: 20, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                                                      Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                                        color: t.primaryColor.withValues(alpha: .12),
-                                                        child: Text('ค่าใช้จ่าย', style: textStyle.copyWith(fontWeight: FontWeight.bold, color: t.primaryColor)),
+                                            return Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const SizedBox(height: 6),
+                                                if (cols.any(
+                                                  (field) =>
+                                                      field.key ==
+                                                      'travelDates',
+                                                ))
+                                                  Wrap(
+                                                    spacing: 24,
+                                                    runSpacing: 6,
+                                                    children: [
+                                                      value(
+                                                        'เวลาเริ่ม',
+                                                        '${detail['startTime'] ?? '-'}',
                                                       ),
-                                                      for (final entry in categories.entries)
-                                                        if ((detail[entry.key] as num? ?? 0) > 0)
-                                                          Text('${entry.value}: ${formatMoney(detail[entry.key] as num)} บาท',
-                                                            style: textStyle.copyWith(fontWeight: FontWeight.w600)),
-                                                      actions,
-                                                    ]),
-                                              if (files.isNotEmpty) Wrap(spacing: 8, children: [
-                                                for (final file in files)
-                                                  TextButton.icon(
-                                                    onPressed: () => previewCardAttachment(r['id'] as int, file),
-                                                    icon: const Icon(Icons.attach_file),
-                                                    label: Text('${file['name']}'),
+                                                      value(
+                                                        'เวลาสิ้นสุด',
+                                                        '${detail['endTime'] ?? '-'}',
+                                                      ),
+                                                    ],
                                                   ),
-                                              ]),
-                                            ]);
+                                                Wrap(
+                                                  spacing: 20,
+                                                  runSpacing: 6,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 4,
+                                                          ),
+                                                      color: t.primaryColor
+                                                          .withValues(
+                                                            alpha: .12,
+                                                          ),
+                                                      child: Text(
+                                                        'ค่าใช้จ่าย',
+                                                        style: textStyle
+                                                            .copyWith(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                              color: t
+                                                                  .primaryColor,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    for (final entry
+                                                        in categories.entries)
+                                                      if ((detail[entry.key]
+                                                                  as num? ??
+                                                              0) >
+                                                          0)
+                                                        Text(
+                                                          '${entry.value}: ${formatMoney(detail[entry.key] as num)} บาท',
+                                                          style: textStyle
+                                                              .copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                        ),
+                                                    actions,
+                                                  ],
+                                                ),
+                                                if (files.isNotEmpty)
+                                                  Wrap(
+                                                    spacing: 8,
+                                                    children: [
+                                                      for (final file in files)
+                                                        TextButton.icon(
+                                                          onPressed: () =>
+                                                              previewCardAttachment(
+                                                                r['id'] as int,
+                                                                file,
+                                                              ),
+                                                          icon: const Icon(
+                                                            Icons.attach_file,
+                                                          ),
+                                                          label: Text(
+                                                            '${file['name']}',
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                              ],
+                                            );
                                           },
                                         ),
-                                        const Divider(height: 12, thickness: .6),
+                                        const Divider(
+                                          height: 12,
+                                          thickness: .6,
+                                        ),
                                       ],
                                     );
                                   },
@@ -2378,100 +3217,153 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: SizedBox(
-                            width: tableWidth,
-                            child: SingleChildScrollView(
-                            child: DataTable(
-                              horizontalMargin: 4,
-                              columnSpacing: 6,
-                              dividerThickness: .6,
-                              headingTextStyle: t.tableStyle.copyWith(
-                                color: t.primaryColor,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              dataTextStyle: t.tableStyle,
-                              headingRowColor: WidgetStatePropertyAll(
-                                t.primaryColor.withValues(alpha: .12),
-                              ),
-                              columns: [
-                                const DataColumn(
-                                  columnWidth: travelClaimIdWidth,
-                                  label: Expanded(
-                                    child: Text(
-                                      'ID',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                              width: tableWidth,
+                              child: SingleChildScrollView(
+                                child: DataTable(
+                                  horizontalMargin: 4,
+                                  columnSpacing: 6,
+                                  dividerThickness: .6,
+                                  headingTextStyle: t.tableStyle.copyWith(
+                                    color: t.primaryColor,
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                ),
-                                if (!preferences.actionOnRight)
-                                  const DataColumn(
-                                    columnWidth: travelClaimActionWidth,
-                                    label: Expanded(
-                                      child: Text(
-                                        'Action',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
+                                  dataTextStyle: t.tableStyle,
+                                  headingRowColor: WidgetStatePropertyAll(
+                                    t.primaryColor.withValues(alpha: .12),
                                   ),
-                                for (final c in cols)
-                                  DataColumn(
-                                    columnWidth: FlexColumnWidth(
-                                      c.key == 'origin' ? 1.6 : c.key == 'number' ? 1.4 : 1,
-                                    ),
-                                    label: Expanded(
-                                      child: Tooltip(
-                                        message: c.label,
+                                  columns: [
+                                    const DataColumn(
+                                      columnWidth: travelClaimIdWidth,
+                                      label: Expanded(
                                         child: Text(
-                                          c.label,
-                                          maxLines: 1,
+                                          'ID',
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                if (preferences.actionOnRight)
-                                  const DataColumn(
-                                    columnWidth: travelClaimActionWidth,
-                                    label: Expanded(
-                                      child: Text(
-                                        'Action',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                              rows: [
-                                for (var i = 0; i < rows.length; i++)
-                                  DataRow(
-                                    cells: [
-                                      DataCell(Text('${startAt + i + 1}')),
-                                      if (!preferences.actionOnRight)
-                                        DataCell(rowActions(rows[i])),
-                                      for (final c in cols)
-                                        DataCell(
-                                          Tooltip(
-                                            message: displayTableField(
-                                              rows[i],
-                                              c.key,
-                                            ),
-                                            child: c.key == 'submittedOnBehalf'
-                                              ? (rows[i]['submittedOnBehalf'] == true
-                                                  ? Icon(Icons.check, color: t.primaryColor)
-                                                  : const SizedBox.shrink())
-                                              : c.key=='number' && showListStatus
-                                              ? Row(mainAxisSize:MainAxisSize.min,children:[
-                                                  Flexible(child:Text(displayField(rows[i],'status'),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:t.primaryColor))),
-                                                  const SizedBox(width:8),
-                                                  Flexible(child:Text(displayTableField(rows[i],c.key),maxLines:1,overflow:TextOverflow.ellipsis)),
-                                                ])
-                                              : Text(displayTableField(rows[i], c.key),maxLines:1,overflow:TextOverflow.ellipsis),
+                                    if (!preferences.actionOnRight)
+                                      const DataColumn(
+                                        columnWidth: travelClaimActionWidth,
+                                        label: Expanded(
+                                          child: Text(
+                                            'Action',
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                      if (preferences.actionOnRight)
-                                        DataCell(rowActions(rows[i])),
-                                    ],
-                                  ),
-                              ],
-                            ))),
+                                      ),
+                                    for (final c in cols)
+                                      DataColumn(
+                                        columnWidth: FlexColumnWidth(
+                                          c.key == 'origin'
+                                              ? 1.6
+                                              : c.key == 'number'
+                                              ? 1.4
+                                              : 1,
+                                        ),
+                                        label: Expanded(
+                                          child: Tooltip(
+                                            message: c.label,
+                                            child: Text(
+                                              c.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    if (preferences.actionOnRight)
+                                      const DataColumn(
+                                        columnWidth: travelClaimActionWidth,
+                                        label: Expanded(
+                                          child: Text(
+                                            'Action',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                  rows: [
+                                    for (var i = 0; i < rows.length; i++)
+                                      DataRow(
+                                        cells: [
+                                          DataCell(Text('${startAt + i + 1}')),
+                                          if (!preferences.actionOnRight)
+                                            DataCell(rowActions(rows[i])),
+                                          for (final c in cols)
+                                            DataCell(
+                                              Tooltip(
+                                                message: displayTableField(
+                                                  rows[i],
+                                                  c.key,
+                                                ),
+                                                child:
+                                                    c.key == 'submittedOnBehalf'
+                                                    ? (rows[i]['submittedOnBehalf'] ==
+                                                              true
+                                                          ? Icon(
+                                                              Icons.check,
+                                                              color: t
+                                                                  .primaryColor,
+                                                            )
+                                                          : const SizedBox.shrink())
+                                                    : c.key == 'number' &&
+                                                          showListStatus
+                                                    ? Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Flexible(
+                                                            child: Text(
+                                                              displayField(
+                                                                rows[i],
+                                                                'status',
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                color: t
+                                                                    .primaryColor,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 8,
+                                                          ),
+                                                          Flexible(
+                                                            child: Text(
+                                                              displayTableField(
+                                                                rows[i],
+                                                                c.key,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      )
+                                                    : Text(
+                                                        displayTableField(
+                                                          rows[i],
+                                                          c.key,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                              ),
+                                            ),
+                                          if (preferences.actionOnRight)
+                                            DataCell(rowActions(rows[i])),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                   pagination: LaooPaginationCard(

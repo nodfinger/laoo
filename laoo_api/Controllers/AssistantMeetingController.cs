@@ -17,6 +17,38 @@ public sealed class AssistantMeetingController(IConfiguration configuration) : C
         return await AssistantCapabilityAccess.IsAllowed(db, User, code, token);
     }
 
+    private async Task<IActionResult> Execute(string skill, Func<MeetingRoomBookingController,Task<IActionResult>> operation, CancellationToken token)
+    {
+        if(!await Allowed(skill,token)) return Forbid();
+        await IntentAudit.Write(configuration,User,"execute",skill,"meeting","started",token);
+        var controller=new MeetingRoomBookingController(configuration){ControllerContext=ControllerContext};
+        IActionResult result;
+        try { result=await operation(controller); }
+        catch {
+            await IntentAudit.Write(configuration,User,"execute",skill,"meeting","failed",CancellationToken.None);
+            throw;
+        }
+        var outcome=result switch { ObjectResult o=>o.StatusCode??200,StatusCodeResult r=>r.StatusCode, ForbidResult=>403,_=>200 };
+        try {
+            await IntentAudit.Write(configuration,User,"execute",skill,"meeting",outcome.ToString(),CancellationToken.None);
+        } catch(SqlException ex) {
+            HttpContext.RequestServices.GetRequiredService<ILogger<AssistantMeetingController>>().LogError(ex,"Meeting skill {Skill} completed with HTTP {Status} but audit write failed",skill,outcome);
+        }
+        return result;
+    }
+
+    [HttpPost("bookings")]
+    public Task<IActionResult> Create(BookingSaveRequest request,CancellationToken token) =>
+        Execute(AssistantCapabilities.MeetingBook.Id,c=>c.Create(request,token),token);
+
+    [HttpPut("bookings/{id:long}")]
+    public Task<IActionResult> Reschedule(long id,BookingSaveRequest request,CancellationToken token) =>
+        Execute(AssistantCapabilities.MeetingReschedule.Id,c=>c.Update(id,request,token),token);
+
+    [HttpDelete("bookings/{id:long}")]
+    public Task<IActionResult> Cancel(long id,BookingCancellationRequest request,CancellationToken token) =>
+        Execute(AssistantCapabilities.MeetingCancel.Id,c=>c.Cancel(id,token,request),token);
+
     [HttpGet("bookings")]
     public async Task<IActionResult> Bookings(CancellationToken token)
     {
@@ -49,12 +81,10 @@ public sealed class AssistantMeetingController(IConfiguration configuration) : C
     [HttpPost("availability")]
     public async Task<IActionResult> Availability(AvailabilityInput request, CancellationToken token)
     {
-        if (!await Allowed(AssistantCapabilities.MeetingAvailability.Id, token)) return Forbid();
         if (request.Start >= request.End || request.Start.Date != request.End.Date)
             return BadRequest(new { message = "กรุณาระบุวันและเวลาเริ่มต้นและสิ้นสุดในวันเดียวกัน" });
-        var controller = new MeetingRoomBookingController(configuration) { ControllerContext = ControllerContext };
-        var result = await controller.Availability(new AvailabilityRequest(
-            [new BookingSlotRequest(request.Start, request.End)], null, null, null, null, null, null), token);
+        var result = await Execute(AssistantCapabilities.MeetingAvailability.Id, c=>c.Availability(new AvailabilityRequest(
+            [new BookingSlotRequest(request.Start, request.End)], null, null, null, null, null, null), token),token);
         if (result is not OkObjectResult ok) return result;
         var rows = JsonSerializer.SerializeToElement(ok.Value).EnumerateArray()
             .Where(x => x.GetProperty("isAvailable").GetBoolean())

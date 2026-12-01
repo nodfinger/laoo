@@ -618,7 +618,7 @@ class _AiCapabilitiesPageState extends State<AiCapabilitiesPage> {
                             cursorColor: workspaceThemeController.value.primary,
                             decoration: _popupInput(
                               context,
-                              'ตัวอย่างคำถาม (หนึ่งคำถามต่อบรรทัด - ต้องผ่านมาอนุมัติก่อน)',
+                              'ตัวอย่างที่อนุมัติแล้ว · หนึ่งข้อต่อบรรทัด · ! นำหน้าตัวอย่างที่ไม่ตรงกับ Skill',
                               value,
                             ),
                           ),
@@ -1028,7 +1028,7 @@ class _AiCapabilitiesPageState extends State<AiCapabilitiesPage> {
                               onPressed: () =>
                                   setState(() => _reviewTab = true),
                               child: Text(
-                                'คำถามจาก Chat',
+                                'ศูนย์การเรียนรู้ · คำถามจาก Chat',
                                 style: TextStyle(
                                   color: primary,
                                   fontSize: LaooTypography.sectionTitle,

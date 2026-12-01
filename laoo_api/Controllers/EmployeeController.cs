@@ -604,9 +604,6 @@ ELSE UPDATE dbo.TDADPartnerUser SET Username=@username,NormalizedUsername=@norma
                     var result = await find.ExecuteScalarAsync(token); userId = result is null or DBNull ? null : Convert.ToInt64(result);
                 }
                 const string sql = """
-IF @userId IS NOT NULL AND EXISTS
-   (SELECT 1 FROM dbo.TDADUser WHERE UserID=@userId AND CompanyID=@company AND NormalizedUsername<>@normalized)
-    THROW 50010,'USERNAME_IMMUTABLE',1;
 IF EXISTS (SELECT 1 FROM dbo.TDADLaooUser WHERE NormalizedUsername=@normalized)
    OR EXISTS (SELECT 1 FROM dbo.TDADPartnerUser WHERE NormalizedUsername=@normalized)
    OR EXISTS (SELECT 1 FROM dbo.TDADUser WHERE NormalizedUsername=@normalized AND (@userId IS NULL OR UserID<>@userId))
@@ -631,11 +628,6 @@ WHERE P.ProjectID=@project AND P.IsActive=1
             if (request.RoleGroupId.HasValue) await AssignRoleGroupAsync(c, (SqlTransaction)transaction, id, employeeCompany, request.RoleGroupId.Value, scope.Value.PartnerId, token);
             await transaction.CommitAsync(token);
             return Ok(new { employeeId = id, username });
-        }
-        catch (SqlException ex) when (ex.Number == 50010)
-        {
-            await transaction.RollbackAsync(token);
-            return BadRequest(new { message = "ไม่สามารถเปลี่ยน Username ได้", description = "Username เป็นรหัสเข้าใช้งานถาวรของ Person" });
         }
         catch (SqlException ex) when (ex.Number is 50008 or 2601 or 2627) { await transaction.RollbackAsync(token); return Conflict(new { message = "Username นี้ถูกใช้งานแล้ว กรุณาใช้ Username อื่น", description = "ระบบไม่อนุญาตให้ Username ซ้ำกันทั้งระบบ" }); }
     }

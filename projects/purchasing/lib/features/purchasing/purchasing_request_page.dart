@@ -5,10 +5,15 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
+import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart'
+    show DocumentWorkflowDialog, LaooPageFavoriteButton;
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'purchase_approval_timeline_dialog.dart';
 import 'purchasing_feature_host.dart';
+import 'purchasing_responsible_badge.dart';
+import 'purchase_approval_selection.dart';
 import 'purchasing_request_repository.dart';
 import 'purchasing_route_contract.dart';
 
@@ -56,8 +61,99 @@ ThemeData _purchasingTheme(BuildContext context) {
   );
 }
 
+Future<Map<String, dynamic>?> _reviewPurchaseApproval(
+  BuildContext context,
+  PurchasingRequestRepository repository,
+  int requestId,
+) async {
+  var ids = <int>[];
+  var preview = await repository.previewApproval(requestId, ids);
+  if (!context.mounted) return null;
+  if (preview['manualRequired'] == true) {
+    final options = await repository.manualApprovalOptions(requestId);
+    if (!context.mounted) return null;
+    final chosen = await showDialog<List<int>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PurchaseApprovalSelection(
+        employees: (options['employees'] as List? ?? const [])
+            .whereType<Map>()
+            .toList(),
+      ),
+    );
+    if (chosen == null || !context.mounted) return null;
+    ids = chosen;
+    preview = await repository.previewApproval(requestId, ids);
+    if (!context.mounted) return null;
+  }
+  final recipients = (preview['recipients'] as List? ?? const [])
+      .whereType<Map>()
+      .toList();
+  final future = (preview['futureSegments'] as List? ?? const [])
+      .whereType<Map>()
+      .toList();
+  if (recipients.isEmpty || preview['routeKey'] is! String) {
+    showPurchasingMessage(
+      context,
+      message: 'ไม่พบสายอนุมัติที่ครบถ้วน กรุณาตรวจสอบการกำหนดอนุมัติ',
+      error: true,
+    );
+    return null;
+  }
+  final timeline = Map<String, dynamic>.from(
+    await repository.api.get(
+          '/api/company/purchase-approval/$requestId/timeline',
+        )
+        as Map,
+  );
+  final document = await repository.get(requestId);
+  final matching = await repository.list(search: '${document['requestNo']}');
+  for (final item
+      in (matching['items'] as List? ?? const []).whereType<Map>()) {
+    if (item['requestId'] == requestId) {
+      document['requesterName'] = item['requesterName'];
+      break;
+    }
+  }
+  if (!context.mounted) return null;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PurchaseApprovalTimelineDialog(
+      row: document,
+      data: {
+        ...timeline,
+        'steps': recipients,
+        'futureSegments': future,
+        'isPreview': true,
+        'previewNotice': 'ตรวจสอบลำดับผู้อนุมัติก่อนส่งเอกสาร',
+      },
+      confirmSubmission: true,
+    ),
+  );
+  if (confirmed != true || !context.mounted) return null;
+  final result = await repository.submit(
+    requestId,
+    employees: ids,
+    routeKey: preview['routeKey'] as String,
+  );
+  if (!context.mounted) return null;
+  final status = result['statusCode'];
+  if (status != 'PENDING' && status != 'SUBMITTED' && status != 'APPROVED') {
+    showPurchasingMessage(
+      context,
+      message: 'ยังส่งอนุมัติไม่สำเร็จ เอกสารที่บันทึกไว้ยังเป็นแบบร่าง',
+      error: true,
+    );
+    return null;
+  }
+  return result;
+}
+
 class PurchasingRequestPage extends StatefulWidget {
-  const PurchasingRequestPage({super.key});
+  const PurchasingRequestPage({super.key, this.initialRequestId, this.actionRequestNo});
+  final int? initialRequestId;
+  final String? actionRequestNo;
   @override
   State<PurchasingRequestPage> createState() => _PurchasingRequestPageState();
 }
@@ -73,6 +169,8 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
   String? _divisionId, _departmentId, _requesterId;
   bool _loading = true;
   bool _editing = false;
+  bool _approvalEnabled = false;
+  final Set<int> _submitting = {};
   Map<String, dynamic>? _editingValue;
   String _caption = 'คำขอจัดซื้อ';
   final _searchKey = GlobalKey();
@@ -111,7 +209,16 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     ) {
       if (mounted) setState(() => _caption = value);
     });
-    _load();
+    _search.text = widget.actionRequestNo ?? '';
+    _load().then((_) {
+      if (!mounted) return;
+      final matches = _rows.where((row) =>
+          widget.initialRequestId != null
+              ? row['requestId'] == widget.initialRequestId
+              : widget.actionRequestNo != null &&
+                  row['requestNo'] == widget.actionRequestNo);
+      if (matches.isNotEmpty) _openExisting(matches.first);
+    });
   }
 
   @override
@@ -164,8 +271,11 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
         requesterId: _requesterId,
         page: _page,
       );
+      final approval = await _repo.approvalConfiguration();
       if (!mounted) return;
       setState(() {
+        _approvalEnabled =
+            approval['enabled'] == true && approval['immediate'] != true;
         _total = (result['total'] as num?)?.toInt() ?? 0;
         _rows = List<Map<String, dynamic>>.from(
           result['items'] as List? ?? const [],
@@ -203,7 +313,21 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     if (id == null) return;
     try {
       final detail = await _repo.get(id);
-      if (mounted) _openEditor(detail);
+      if (!mounted) return;
+      if (detail['statusCode'] == 'DRAFT' && row['canEdit'] == true) {
+        _openEditor({...row, ...detail});
+      } else {
+        final changed = await showDialog<bool>(
+          context: context,
+          builder: (_) => purchasingDetailBuilder(_client, {
+            ...row,
+            ...detail,
+            'id': id,
+            'statusLabel': _status(detail),
+          }),
+        );
+        if (changed == true && mounted) await _load();
+      }
     } catch (_) {
       if (mounted) {
         showPurchasingMessage(
@@ -334,31 +458,334 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     }
   }
 
-  Widget _actions(Map<String, dynamic> row, {bool card = false}) => Wrap(
-    spacing: 8,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      _edit(row, card: card),
-      if (row['canDelete'] == true)
-        if (card)
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-              side: BorderSide(color: Theme.of(context).colorScheme.error),
-            ),
-            onPressed: () => _deleteRequest(row),
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('ลบ'),
-          )
-        else
+  Widget _actions(
+    Map<String, dynamic> row, {
+    bool card = false,
+  }) => IconButtonTheme(
+    data: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(32, 36),
+        padding: EdgeInsets.zero,
+        foregroundColor: purchasingUiTokens.primaryColor,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    ),
+    child: Wrap(
+      spacing: 0,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _edit(row, card: card),
+        if (row['canWithdraw'] == true)
           IconButton(
-            tooltip: 'ลบ',
-            color: Theme.of(context).colorScheme.error,
-            onPressed: () => _deleteRequest(row),
-            icon: const Icon(Icons.delete_outline),
+            tooltip: 'ย้อนกลับเป็นแบบร่าง',
+            icon: const Icon(Icons.undo),
+            onPressed: () => _withdraw(row),
           ),
-    ],
+        if (row['canSubmit'] == true &&
+            (_approvalEnabled || row['isReturnedEditing'] == true))
+          IconButton(
+            tooltip: 'ส่งอนุมัติ',
+            color: purchasingUiTokens.primaryColor,
+            icon: const Icon(Icons.send_outlined),
+            onPressed: _submitting.contains(row['requestId'])
+                ? null
+                : () => _submitRow(row),
+          ),
+        IconButton(
+          tooltip: 'สายการอนุมัติ',
+          icon: const Icon(Icons.account_tree_outlined),
+          onPressed: () => _openApprovalTimeline(row),
+        ),
+        if (_documentActions(row).isNotEmpty)
+          PopupMenuButton<String>(
+            tooltip: 'จัดการสถานะเอกสาร',
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (action) => _openApprovalActions(row, action),
+            itemBuilder: (_) => [
+              for (final entry in _documentActions(row).entries)
+                PopupMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+          ),
+        if (row['statusCode'] == 'APPROVED')
+          IconButton(
+            tooltip: 'ดำเนินงานหลังอนุมัติ',
+            icon: const Icon(Icons.checklist),
+            onPressed: () async {
+              await showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => DocumentWorkflowDialog(
+                  dateFormatter: (date) =>
+                      formatPurchasingDate(date, _yearFormat),
+                  documentNumber: row['requestNo']?.toString(),
+                  loadApproval: () => _client.get(
+                    '/api/company/purchase-approval/${row['requestId']}/timeline',
+                  ),
+                  read: (query) => _client.get(
+                    '/api/document-workflow/69002/${row['requestId']}',
+                    query: query,
+                  ),
+                  load: () => _client.get(
+                    '/api/document-workflow/69002/${row['requestId']}',
+                  ),
+                  perform: (body) => _client.post(
+                    '/api/document-workflow/69002/${row['requestId']}/actions',
+                    body: body,
+                  ),
+                  onMessage: (message, error) => showPurchasingMessage(
+                    context,
+                    message: message,
+                    error: error,
+                  ),
+                  onSuccess: () => showPurchasingMessage(
+                    context,
+                    message: 'ทำรายการสำเร็จ',
+                    error: false,
+                  ),
+                ),
+              );
+              if (mounted) await _load();
+            },
+          ),
+        if (row['canDelete'] == true)
+          if (card)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+                side: BorderSide(color: Theme.of(context).colorScheme.error),
+              ),
+              onPressed: () => _deleteRequest(row),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('ลบ'),
+            )
+          else
+            IconButton(
+              tooltip: 'ลบ',
+              color: Theme.of(context).colorScheme.error,
+              onPressed: () => _deleteRequest(row),
+              icon: const Icon(Icons.delete_outline),
+            ),
+      ],
+    ),
   );
+
+  Future<void> _withdraw(Map<String, dynamic> row) async {
+    final id = (row['requestId'] as num?)?.toInt();
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('ย้อนกลับเป็นแบบร่าง'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Divider(),
+            Text("ต้องการนำเอกสาร ${row['requestNo']} กลับเป็นแบบร่างหรือไม่"),
+            const Divider(),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('ย้อนกลับ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _client.post(
+        '/api/company/purchase-approval/$id/withdraw',
+        body: const {},
+      );
+      if (!mounted) return;
+      showPurchasingMessage(context, message: 'ย้อนกลับเป็นแบบร่างแล้ว');
+      await _load();
+    } catch (error) {
+      if (mounted)
+        showPurchasingMessage(
+          context,
+          message: 'ย้อนกลับไม่สำเร็จ: $error',
+          error: true,
+        );
+    }
+  }
+
+  Future<void> _submitRow(Map<String, dynamic> row) async {
+    final id = (row['requestId'] as num?)?.toInt();
+    if (id == null || !_submitting.add(id)) return;
+    setState(() {});
+    try {
+      final result = await _reviewPurchaseApproval(context, _repo, id);
+      if (!mounted || result == null) return;
+      showPurchasingMessage(context, message: 'ส่งเอกสารขออนุมัติแล้ว');
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        showPurchasingMessage(
+          context,
+          message: 'ส่งอนุมัติไม่สำเร็จ: $error',
+          error: true,
+        );
+      }
+    } finally {
+      _submitting.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _openApprovalTimeline(Map<String, dynamic> row) async {
+    final id = (row['requestId'] as num?)?.toInt();
+    if (id == null) return;
+    try {
+      final data = await _client.get(
+        '/api/company/purchase-approval/$id/timeline',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => PurchaseApprovalTimelineDialog(
+          row: row,
+          data: Map<String, dynamic>.from(data as Map),
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        showPurchasingMessage(
+          context,
+          message: 'ไม่สามารถดูสายอนุมัติ: $e',
+          error: true,
+        );
+    }
+  }
+
+  Map<String, String> _documentActions(Map<String, dynamic> row) => {
+    if (row['canReopen'] == true) 'REOPEN': 'แก้ไขเอกสารที่ถูกตีกลับ',
+    if (row['canResume'] == true) 'RESUME': 'ปลด Hold',
+    if (row['canHold'] == true) 'HOLD': 'พักเอกสาร',
+    if (row['canCancel'] == true) 'CANCEL': 'ยกเลิกเอกสาร',
+  };
+
+  Future<void> _openApprovalActions(
+    Map<String, dynamic> row,
+    String selected,
+  ) async {
+    final id = (row['requestId'] as num?)?.toInt();
+    if (id == null) return;
+    try {
+      final info = await _client.get(
+        '/api/company/purchase-approval/$id/action-info',
+      );
+      if (!mounted) return;
+      final caption = _documentActions(
+        Map<String, dynamic>.from(info as Map),
+      )[selected];
+      if (caption == null) {
+        showPurchasingMessage(
+          context,
+          message: 'สถานะหรือสิทธิ์เปลี่ยนแล้ว กรุณาตรวจสอบรายการอีกครั้ง',
+          error: true,
+        );
+        await _load();
+        return;
+      }
+      String reason = '';
+      final reasonKey = GlobalKey<FormFieldState<String>>();
+
+      final action = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          title: Text(caption),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('เลขที่เอกสาร'),
+                      Text(
+                        '${row['requestNo'] ?? '-'}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (selected == 'CANCEL' || selected == 'HOLD')
+                  TextFormField(
+                    key: reasonKey,
+                    validator: (value) =>
+                        (value ?? '').trim().isEmpty ? 'กรุณาระบุเหตุผล' : null,
+                    onChanged: (value) => reason = value.trim(),
+                    maxLength: 500,
+                    decoration: const InputDecoration(
+                      labelText: 'เหตุผลกรณีพักหรือยกเลิก',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                const Divider(),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('ปิด'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (reasonKey.currentState?.validate() != false)
+                  Navigator.pop(dialog, selected);
+              },
+              child: Text(caption),
+            ),
+          ],
+        ),
+      );
+      if (action == null || !mounted) return;
+      if ((action == 'HOLD' || action == 'CANCEL') && reason.isEmpty) {
+        showPurchasingMessage(
+          context,
+          message: 'กรุณาระบุเหตุผลก่อนดำเนินการ',
+          error: true,
+        );
+        return;
+      }
+      await _client.post(
+        '/api/company/purchase-approval/$id/action',
+        body: {'action': action, 'reason': reason},
+      );
+      if (!mounted) return;
+      showPurchasingMessage(context, message: 'ทำรายการสำเร็จ', error: false);
+      await _load();
+      if (action == 'REOPEN' && mounted) {
+        final refreshed = _rows.where((item) => item['requestId'] == id);
+        if (refreshed.isNotEmpty) await _openExisting(refreshed.first);
+      }
+    } catch (e) {
+      if (mounted)
+        showPurchasingMessage(
+          context,
+          message: 'ไม่สามารถดำเนินการเอกสาร: $e',
+          error: true,
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) => buildPurchasingWorkspaceShell(
@@ -378,7 +805,7 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                 final narrow = constraints.maxWidth <= 600;
                 final showCards = narrow || _cardView;
                 return ListView(
-                  padding: EdgeInsets.all(narrow ? 10 : 24),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
                   children: [
                     Card(
                       margin: EdgeInsets.zero,
@@ -395,9 +822,25 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                _caption,
-                                style: purchasingUiTokens.captionStyle,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _caption,
+                                          style:
+                                              purchasingUiTokens.captionStyle,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      LaooPageFavoriteButton(
+                                        menuKey: PurchasingMenuCodes.requests,
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                             if (!narrow) ...[
@@ -558,20 +1001,36 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     _ => '${row[key] ?? '-'}',
   };
 
-  String _status(Map<String, dynamic> row) =>
-      row['statusCode'] == 'DRAFT' ? 'แบบร่าง' : '${row['statusCode'] ?? '-'}';
+  String _status(Map<String, dynamic> row) => switch (row['statusCode']) {
+    'DRAFT' => 'แบบร่าง',
+    'SUBMITTED' || 'PENDING' => 'รออนุมัติ',
+    'APPROVED' => 'อนุมัติแล้ว',
+    'RETURNED' => 'ตีกลับ',
+    'HOLD' => 'พักเอกสาร',
+    'CANCELLED' => 'ยกเลิก',
+    'REJECTED' => 'ไม่อนุมัติ',
+    _ => '${row['statusCode'] ?? '-'}',
+  };
 
   Widget _edit(Map<String, dynamic> row, {bool card = false}) => card
       ? OutlinedButton.icon(
           onPressed: () => _openExisting(row),
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('แก้ไข'),
+          icon: Icon(
+            row['canEdit'] == true
+                ? Icons.edit_outlined
+                : Icons.visibility_outlined,
+          ),
+          label: Text(row['canEdit'] == true ? 'แก้ไข' : 'ดูข้อมูล'),
         )
       : IconButton(
-          tooltip: 'แก้ไข',
+          tooltip: row['canEdit'] == true ? 'แก้ไข' : 'ดูข้อมูล',
           color: purchasingUiTokens.primaryColor,
           onPressed: () => _openExisting(row),
-          icon: const Icon(Icons.edit_outlined),
+          icon: Icon(
+            row['canEdit'] == true
+                ? Icons.edit_outlined
+                : Icons.visibility_outlined,
+          ),
         );
 
   Widget _results(bool cards, double width) {
@@ -775,6 +1234,7 @@ class _PurchasingRequestDialog extends StatefulWidget {
 }
 
 class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
+  late final Future<dynamic> _responsible;
   final _form = GlobalKey<FormState>();
   late final TextEditingController _remark,
       _requestDate,
@@ -787,6 +1247,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       HashMap.identity();
   final Map<int, Future<Uint8List>> _savedImagePreviews = {};
   bool _saving = false;
+  bool _loadingApprovalConfiguration = true;
+  bool _maySubmit = false;
+  bool _saveAndApproveImmediately = false;
   int? _savedRequestId;
   String? _yearFormat;
 
@@ -854,6 +1317,11 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
   void initState() {
     super.initState();
     final x = widget.initial ?? {};
+    final requestId = x['requestId'];
+    _responsible = widget.repository.api.get(
+      '/api/purchasing/responsibility/for-request',
+      query: {if (requestId != null) 'requestId': '$requestId'},
+    );
     _savedRequestId = (x['requestId'] as num?)?.toInt();
     _remark = TextEditingController(text: '${x['remark'] ?? ''}');
     _previousPoNo = TextEditingController(text: '${x['previousPoNo'] ?? ''}');
@@ -868,6 +1336,26 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     ];
     if (_details.isEmpty) _addDetail(markNew: false);
     _loadYearFormat();
+    _loadApprovalConfiguration();
+  }
+
+  Future<void> _loadApprovalConfiguration() async {
+    try {
+      final configuration = await widget.repository.approvalConfiguration();
+      if (mounted) {
+        setState(() {
+          _maySubmit =
+              configuration['enabled'] == true &&
+              widget.initial?['canSubmit'] != false;
+          _saveAndApproveImmediately =
+              configuration['immediate'] == true &&
+              widget.initial?['isReturnedEditing'] != true;
+          _loadingApprovalConfiguration = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingApprovalConfiguration = false);
+    }
   }
 
   Future<void> _loadYearFormat() async {
@@ -1037,18 +1525,18 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     });
   }
 
-  Future<void> _save() async {
+  Future<bool> _save({bool closeWhenSaved = true}) async {
     if (_details.isEmpty) {
       showPurchasingMessage(
         context,
         message: 'กรุณาเพิ่มรายการอย่างน้อย 1 รายการก่อนบันทึก',
         error: true,
       );
-      return;
+      return false;
     }
     if (!_form.currentState!.validate()) {
       setState(() => _expandedDetails.addAll(_details));
-      return;
+      return false;
     }
     setState(() => _saving = true);
     var documentSaved = false;
@@ -1127,8 +1615,10 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
           }
         }
       }
+      final completion = await widget.repository.completeSave(requestId);
+      _saveAndApproveImmediately = completion['immediateApproved'] == true;
       if (mounted) {
-        widget.onClose(true);
+        if (closeWhenSaved) widget.onClose(true);
         if (result['attachmentCleanupFailed'] == true) {
           showPurchasingMessage(
             context,
@@ -1138,6 +1628,7 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
           );
         }
       }
+      return true;
     } catch (error) {
       if (mounted) {
         showPurchasingMessage(
@@ -1151,6 +1642,46 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    return false;
+  }
+
+  Future<void> _submit() async {
+    final saved = await _save(closeWhenSaved: false);
+    if (!saved || _savedRequestId == null || !mounted) return;
+    if (_saveAndApproveImmediately) {
+      widget.onClose(true);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final result = await _reviewPurchaseApproval(
+        context,
+        widget.repository,
+        _savedRequestId!,
+      );
+      if (result == null || !mounted) return;
+      widget.onClose(true);
+      showPurchasingMessage(
+        context,
+        message: result['immediateApproved'] == true
+            ? 'ส่งเอกสารและอนุมัติทันทีแล้ว'
+            : 'ส่งเอกสารขออนุมัติแล้ว',
+      );
+    } catch (error) {
+      if (mounted) {
+        showPurchasingMessage(
+          context,
+          message: 'ส่งอนุมัติไม่สำเร็จ: $error',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveAndApprove() async {
+    await _save();
   }
 
   Future<void> _pickAttachment(Map<String, dynamic> detail) async {
@@ -1160,15 +1691,48 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       type: FileType.any,
     );
     if (result == null) return;
+    const allowedExtensions = <String>{
+      '.jpg',
+      '.jpeg',
+      '.png',
+      '.webp',
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+    };
     final pending = List<Map<String, dynamic>>.from(
       detail['_pending'] as List? ?? const [],
     );
+    final unsupportedExtensions = <String>{};
+    final oversizedFiles = <String>[];
     for (final file in result.files) {
-      if (file.bytes != null) {
-        pending.add({'name': file.name, 'bytes': file.bytes});
+      final dot = file.name.lastIndexOf('.');
+      final extension = dot < 0 ? '' : file.name.substring(dot).toLowerCase();
+      if (!allowedExtensions.contains(extension)) {
+        unsupportedExtensions.add(
+          extension.isEmpty ? 'ไม่มีนามสกุล' : extension,
+        );
+        continue;
       }
+      if (file.bytes == null) continue;
+      if (file.bytes!.length > 3 * 1024 * 1024) {
+        oversizedFiles.add(file.name);
+        continue;
+      }
+      pending.add({'name': file.name, 'bytes': file.bytes});
     }
     setState(() => detail['_pending'] = pending);
+    if (unsupportedExtensions.isNotEmpty || oversizedFiles.isNotEmpty) {
+      final messages = <String>[
+        if (unsupportedExtensions.isNotEmpty)
+          'ไม่รองรับไฟล์ ${unsupportedExtensions.join(', ')}; รองรับ JPG, JPEG, PNG, WEBP, PDF, DOC, DOCX, XLS และ XLSX',
+        if (oversizedFiles.isNotEmpty)
+          'ไฟล์ ${oversizedFiles.join(', ')} มีขนาดเกิน 3 MiB',
+      ];
+      showPurchasingMessage(context, message: messages.join('\n'), error: true);
+    }
   }
 
   @override
@@ -1188,20 +1752,27 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
               spacing: 12,
               runSpacing: 8,
               children: [
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.assignment_outlined,
-                      color: purchasingUiTokens.primaryColor,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.assignment_outlined,
+                          color: purchasingUiTokens.primaryColor,
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            '${widget.caption} > ${widget.initial == null ? 'เพิ่ม' : 'แก้ไข'}',
+                            style: purchasingUiTokens.captionStyle,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        '${widget.caption} > ${widget.initial == null ? 'เพิ่ม' : 'แก้ไข'}',
-                        style: purchasingUiTokens.captionStyle,
-                      ),
-                    ),
+                    PurchasingResponsibleBadge(future: _responsible),
                   ],
                 ),
                 Wrap(
@@ -1212,10 +1783,24 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                       child: const Text('ยกเลิก'),
                     ),
                     FilledButton.icon(
-                      onPressed: _saving ? null : _save,
+                      onPressed: _saving || _loadingApprovalConfiguration
+                          ? null
+                          : (_saveAndApproveImmediately
+                                ? _saveAndApprove
+                                : _save),
                       icon: const Icon(Icons.save),
-                      label: const Text('บันทึกแบบร่าง'),
+                      label: Text(
+                        _saveAndApproveImmediately ? 'บันทึก' : 'บันทึกแบบร่าง',
+                      ),
                     ),
+                    if (_maySubmit &&
+                        !_saveAndApproveImmediately &&
+                        !_loadingApprovalConfiguration)
+                      FilledButton.icon(
+                        onPressed: _saving ? null : _submit,
+                        icon: const Icon(Icons.send_outlined),
+                        label: const Text('ส่งอนุมัติ'),
+                      ),
                   ],
                 ),
               ],
@@ -1244,9 +1829,9 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
-                        width: constraints.maxWidth < 600
+                        width: constraints.maxWidth < 240
                             ? constraints.maxWidth
-                            : (constraints.maxWidth - 12) / 2,
+                            : 240,
                         child: TextFormField(
                           key: ValueKey(
                             'request-date-${_requestDate.text}-$_yearFormat',
@@ -1430,64 +2015,72 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: () => setState(
-              () => _expandedDetails.contains(d)
-                  ? _expandedDetails.remove(d)
-                  : _expandedDetails.add(d),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _newDetails.contains(d)
-                      ? Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: purchasingUiTokens.primaryColor.withValues(
-                                alpha: .12,
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: () => setState(
+                () => _expandedDetails.contains(d)
+                    ? _expandedDetails.remove(d)
+                    : _expandedDetails.add(d),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: _newDetails.contains(d)
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: purchasingUiTokens.primaryColor
+                                      .withValues(alpha: .12),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  'เพิ่มใหม่',
+                                  style: purchasingUiTokens.buttonStyle
+                                      .copyWith(
+                                        color: purchasingUiTokens.primaryColor,
+                                      ),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(4),
+                            )
+                          : Text(
+                              'รายการที่ ${_details.take(index + 1).where((item) => !_newDetails.contains(item)).length}${'${d['itemText'] ?? ''}'.trim().isEmpty ? '' : ' - ${d['itemText']}'}',
+                              style: purchasingUiTokens.sectionStyle,
                             ),
-                            child: Text(
-                              'เพิ่มใหม่',
-                              style: purchasingUiTokens.buttonStyle.copyWith(
-                                color: purchasingUiTokens.primaryColor,
-                              ),
-                            ),
-                          ),
-                        )
-                      : Text(
-                          'รายการที่ ${_details.take(index + 1).where((item) => !_newDetails.contains(item)).length}${'${d['itemText'] ?? ''}'.trim().isEmpty ? '' : ' - ${d['itemText']}'}',
-                          style: purchasingUiTokens.sectionStyle,
-                        ),
-                ),
-                IconButton(
-                  tooltip: _expandedDetails.contains(d)
-                      ? 'ย่อรายการ'
-                      : 'ขยายรายการ',
-                  onPressed: () => setState(
-                    () => _expandedDetails.contains(d)
-                        ? _expandedDetails.remove(d)
-                        : _expandedDetails.add(d),
+                    ),
                   ),
-                  icon: Icon(
-                    _expandedDetails.contains(d)
-                        ? Icons.expand_less
-                        : Icons.expand_more,
+                  IconButton(
+                    tooltip: _expandedDetails.contains(d)
+                        ? 'ย่อรายการ'
+                        : 'ขยายรายการ',
+                    onPressed: () => setState(
+                      () => _expandedDetails.contains(d)
+                          ? _expandedDetails.remove(d)
+                          : _expandedDetails.add(d),
+                    ),
+                    icon: Icon(
+                      _expandedDetails.contains(d)
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                    ),
                   ),
-                ),
-                IconButton(
-                  color: Theme.of(context).colorScheme.error,
-                  tooltip: 'ลบรายการ',
-                  onPressed: () => _removeDetail(d, index),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ],
+                  IconButton(
+                    color: Theme.of(context).colorScheme.error,
+                    tooltip: 'ลบรายการ',
+                    onPressed: () => _removeDetail(d, index),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
             ),
           ),
           Visibility(
@@ -1566,7 +2159,8 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                         SizedBox(
                           width: width,
                           child: DropdownButtonFormField<int>(
-                            initialValue: (d['urgencyLevel'] as num?)?.toInt() ?? 0,
+                            initialValue:
+                                (d['urgencyLevel'] as num?)?.toInt() ?? 0,
                             decoration: const InputDecoration(
                               labelText: 'ระดับความต้องการ',
                             ),
@@ -1634,6 +2228,83 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
                   },
                 ),
                 const SizedBox(height: 14),
+                Text('อ้างอิงผู้ขาย', style: purchasingUiTokens.sectionStyle),
+                const SizedBox(height: 12),
+                for (var vendor = 1; vendor <= 2; vendor++) ...[
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth < 700
+                          ? constraints.maxWidth
+                          : (constraints.maxWidth - 24) / 4;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 14,
+                        children: [
+                          SizedBox(
+                            width: width,
+                            child: TextFormField(
+                              initialValue: '${d['vendor${vendor}Name'] ?? ''}',
+                              maxLength: 200,
+                              decoration: InputDecoration(
+                                labelText: 'ผู้ขาย $vendor',
+                                counterText: '',
+                              ),
+                              onChanged: (v) => d['vendor${vendor}Name'] = v,
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: TextFormField(
+                              initialValue:
+                                  '${d['vendor${vendor}Phone'] ?? ''}',
+                              maxLength: 50,
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: 'โทรศัพท์ $vendor',
+                                counterText: '',
+                              ),
+                              onChanged: (v) => d['vendor${vendor}Phone'] = v,
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: TextFormField(
+                              initialValue:
+                                  '${d['vendor${vendor}CreditDays'] ?? ''}',
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'เครดิต (วัน)',
+                              ),
+                              validator: (v) =>
+                                  v == null ||
+                                      v.trim().isEmpty ||
+                                      (int.tryParse(v) != null &&
+                                          int.parse(v) >= 0)
+                                  ? null
+                                  : 'กรุณาระบุจำนวนวันเป็นเลขจำนวนเต็ม',
+                              onChanged: (v) => d['vendor${vendor}CreditDays'] =
+                                  int.tryParse(v),
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: TextFormField(
+                              initialValue:
+                                  '${d['vendor${vendor}Remark'] ?? ''}',
+                              maxLength: 500,
+                              decoration: const InputDecoration(
+                                labelText: 'หมายเหตุ',
+                                counterText: '',
+                              ),
+                              onChanged: (v) => d['vendor${vendor}Remark'] = v,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 Text('ลิงก์อ้างอิง', style: purchasingUiTokens.sectionStyle),
                 const SizedBox(height: 8),
                 LayoutBuilder(
@@ -1974,7 +2645,7 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
     final name = '${file['name'] ?? ''}';
     final bytes = file['bytes'];
     final isImage = RegExp(
-      r'\.(jpg|jpeg|png|gif|webp|bmp)$',
+      r'\.(jpg|jpeg|png|webp|bmp)$',
       caseSensitive: false,
     ).hasMatch(name);
     return Container(

@@ -20,8 +20,7 @@ JOIN dbo.TDSTCompanyNotificationMenu MENUCFG ON MENUCFG.CompanyID=C.CompanyID AN
 JOIN dbo.TDSTCompanyNotificationEvent CFG ON CFG.CompanyID=C.CompanyID AND CFG.MenuCode=N'66001'
  AND CFG.EventCode=N'APPROVAL_REQUESTED' AND CFG.IsEnabled=1 AND CFG.RealtimeEnabled=1
 JOIN dbo.TDSTNotificationEvent EV ON EV.MenuCode=CFG.MenuCode AND EV.EventCode=CFG.EventCode AND EV.IsActive=1
-CROSS APPLY (SELECT TOP(1) S.ApproverEmployeeID FROM dbo.TDSTTravelApprovalStep S
- WHERE S.CompanyID=C.CompanyID AND S.ClaimID=C.Id AND S.Decision IS NULL ORDER BY S.StepNo) Step
+JOIN dbo.VTravelCurrentApprover Step ON Step.CompanyID=C.CompanyID AND Step.ClaimID=C.Id
 JOIN dbo.TDADEmployee E ON E.CompanyID=C.CompanyID AND E.EmployeeID=Step.ApproverEmployeeID AND E.IsActive=1
 JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=E.CompanyID AND UE.EmployeeID=E.EmployeeID AND UE.IsActive=1
 JOIN dbo.TDADUser U ON U.CompanyID=UE.CompanyID AND U.UserID=UE.UserID AND U.IsActive=1

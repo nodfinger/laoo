@@ -123,8 +123,37 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
                             separatorBuilder: (_, _) =>
                                 const Divider(height: 1, thickness: .6),
                             itemBuilder: (context, i) => ListTile(
-                              title: Text('${matches[i]['name']}'),
-                              subtitle: Text('${matches[i]['department']}'),
+                              title: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text('${matches[i]['name']}'),
+                                  if ('${matches[i]['department'] ?? ''}'
+                                      .trim()
+                                      .isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: businessCardOcrUi(
+                                          context,
+                                        ).primaryColor.withValues(alpha: .12),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        '${matches[i]['department']}',
+                                        style: TextStyle(
+                                          color: businessCardOcrUi(
+                                            context,
+                                          ).primaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                               onTap: () => Navigator.pop(
                                 dialogContext,
                                 matches[i]['id'] as int,

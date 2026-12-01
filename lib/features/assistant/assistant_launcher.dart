@@ -15,6 +15,7 @@ import '../../core/company_setup/company_setup_controller.dart';
 import '../../core/notifications/notification_revision.dart';
 import '../../core/widgets/timed_snack_bar.dart';
 import '../home/presentation/pages/travel_approval_detail_dialog.dart';
+import '../home/presentation/pages/purchase_approval_detail_dialog.dart';
 import '../profile/pages/user_profile_dialog.dart';
 import 'ai_chat_settings_card.dart';
 import 'assistant_greeting.dart';
@@ -270,7 +271,163 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
   bool _serialForHistory = false;
   bool _serialCombined = false;
   bool _showCreateLink = false;
-  bool _waitingMeetingAvailability = false;
+  String? _feedbackText, _feedbackSkill;
+  bool _sendingFeedback = false;
+  Future<void> _reportIntent() async {
+    if (_feedbackText == null || _feedbackSkill == null || _sendingFeedback)
+      return;
+    setState(() => _sendingFeedback = true);
+    try {
+      await _api.post(
+        '/api/assistant/intent-feedback',
+        body: {'text': _feedbackText, 'selectedCapability': _feedbackSkill},
+      );
+      if (mounted)
+        setState(() {
+          _feedbackText = null;
+          _messages.add('ส่งคำถามให้ผู้ดูแลตรวจสอบแล้ว');
+        });
+    } catch (_) {
+      if (mounted)
+        setState(() => _messages.add('ส่งข้อเสนอแนะไม่ได้ กรุณาลองใหม่'));
+    } finally {
+      if (mounted) setState(() => _sendingFeedback = false);
+    }
+  }
+
+  String? _meetingIntent;
+  String? _waitingField;
+  List<String> _requiredMeetingFields = [];
+  final _meetingValues = <String, String>{};
+  final _intentContext = <String>[];
+  static const _meetingFields = {
+    'meeting.availability': ['date', 'startTime', 'endTime'],
+    'meeting.book': ['room', 'date', 'startTime', 'endTime', 'subject'],
+    'meeting.reschedule': ['booking', 'date', 'startTime', 'endTime'],
+    'meeting.cancel': ['booking'],
+  };
+  static const _slotNames = {
+    'date': 'วันที่ (YYYY-MM-DD หรือ DD/MM/YYYY)',
+    'startTime': 'เวลาเริ่ม (HH:mm)',
+    'endTime': 'เวลาสิ้นสุด (HH:mm)',
+    'room': 'ชื่อหรือรหัสห้อง',
+    'subject': 'หัวข้อประชุม',
+    'booking': 'เลขที่จองหรือหัวข้อของการจองเดิม',
+  };
+
+  void _resetMeeting() {
+    _meetingIntent = null;
+    _waitingField = null;
+    _meetingValues.clear();
+  }
+
+  Future<void> _advanceMeeting(String? answer) async {
+    final intent = _meetingIntent!;
+    if (_waitingField != null && answer != null) {
+      final range = RegExp(
+        r'^(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$',
+      ).firstMatch(answer.trim());
+      if (range != null &&
+          ['date', 'startTime', 'endTime'].contains(_waitingField)) {
+        _meetingValues.addAll({
+          'date': range[1]!,
+          'startTime': range[2]!,
+          'endTime': range[3]!,
+        });
+      } else if (['date', 'startTime', 'endTime'].contains(_waitingField) &&
+          !RegExp(r'^[0-9/:\-]+$').hasMatch(answer.trim())) {
+        final result = await _api.post(
+          '/api/assistant/message',
+          body: {
+            'text': answer,
+            'followUpCapability': intent,
+            'context': [
+              ..._intentContext,
+              'กำลังถาม ${_slotNames[_waitingField]} · ค่าที่ทราบ $_meetingValues',
+            ],
+          },
+          timeout: const Duration(seconds: 120),
+        );
+        if (!mounted) return;
+        final slots = result['parameters'];
+        if (slots is Map) {
+          for (final e in slots.entries) {
+            if (_meetingFields[intent]!.contains(e.key) && e.value is String)
+              _meetingValues[e.key as String] = e.value as String;
+          }
+        }
+      } else {
+        _meetingValues[_waitingField!] = answer.trim();
+      }
+    }
+    for (final field in _requiredMeetingFields) {
+      var value = _meetingValues[field]?.trim() ?? '';
+      if (field == 'date' && value.isNotEmpty) {
+        final parts = value.split('/');
+        if (parts.length == 3) {
+          value =
+              '${parts[2]}-${parts[1].padLeft(2, '0')}-${parts[0].padLeft(2, '0')}';
+        }
+        final date = DateTime.tryParse(value);
+        if (date == null || date.toIso8601String().split('T').first != value) {
+          value = '';
+        }
+      }
+      if ((field == 'startTime' || field == 'endTime') &&
+          !RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(value)) {
+        value = '';
+      }
+      if (field == 'endTime' &&
+          value.compareTo(_meetingValues['startTime'] ?? '') <= 0) {
+        value = '';
+      }
+      if (value.isEmpty) {
+        _meetingValues.remove(field);
+        _waitingField = field;
+        setState(
+          () => _messages.add('กรุณาระบุ${_slotNames[field]} หรือพิมพ์ ยกเลิก'),
+        );
+        return;
+      }
+      _meetingValues[field] = value;
+    }
+    final values = Map<String, String>.from(_meetingValues);
+    if (_intentContext.length == 3) _intentContext.removeAt(0);
+    _intentContext.add(
+      '$intent ${values.entries.map((e) => "${e.key}=${e.value}").join(" ")}',
+    );
+    _waitingField = null;
+    if (intent == 'meeting.availability') {
+      final result = await _api.post(
+        '/api/assistant/meeting/availability',
+        body: {
+          'start': "${values['date']}T${values['startTime']}:00",
+          'end': "${values['date']}T${values['endTime']}:00",
+        },
+      );
+      if (!mounted) return;
+      final rooms = (result['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((r) => r['roomName'])
+          .join(', ');
+      _resetMeeting();
+      setState(
+        () => _messages.add(
+          rooms.isEmpty
+              ? 'ไม่พบห้องว่างในช่วงเวลาที่เลือก'
+              : 'ห้องที่ว่าง: $rooms',
+        ),
+      );
+      return;
+    }
+    _resetMeeting();
+    setState(() => _open = false);
+    appRouter.go(
+      '/company/meeting-room-bookings',
+      extra: <String, String>{'meetingIntent': intent, ...values},
+    );
+  }
+
   String? _travelSummaryStage;
   List<Map<String, dynamic>> _travelSummaryChoices = [];
   Map<String, dynamic> _travelSummaryOptions = {};
@@ -784,109 +941,358 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
 
   void _connectNotifications() {
     if (!mounted) return;
-    _notificationSubscription = _api.notificationStream().listen((event) {
-      try {
-        final payload = jsonDecode(event);
-        if (payload is! Map || payload['items'] is! List || !mounted) return;
-        setState(() {
-          _notificationItems = (payload['items'] as List).whereType<Map>()
-              .map((item) => Map<String, dynamic>.from(item)).toList();
-          _notificationRetry = 0;
-        });
-        notificationRevision.value++;
-      } catch (_) { /* Ignore malformed events and retain the last valid state. */ }
-    }, onError: (_) => _reconnectNotifications(), onDone: _reconnectNotifications,
-       cancelOnError: true);
+    _notificationSubscription = _api.notificationStream().listen(
+      (event) {
+        try {
+          final payload = jsonDecode(event);
+          if (payload is! Map || payload['items'] is! List || !mounted) return;
+          setState(() {
+            _notificationItems = (payload['items'] as List)
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList();
+            _notificationRetry = 0;
+          });
+          notificationRevision.value++;
+        } catch (_) {
+          /* Ignore malformed events and retain the last valid state. */
+        }
+      },
+      onError: (_) => _reconnectNotifications(),
+      onDone: _reconnectNotifications,
+      cancelOnError: true,
+    );
   }
 
   void _reconnectNotifications() {
     if (!mounted || _notificationReconnect?.isActive == true) return;
-    final delay = _notificationRetry == 0 ? 1 : min(30, 1 << min(_notificationRetry, 5));
+    final delay = _notificationRetry == 0
+        ? 1
+        : min(30, 1 << min(_notificationRetry, 5));
     _notificationRetry++;
-    _notificationReconnect = Timer(Duration(seconds: delay), _connectNotifications);
+    _notificationReconnect = Timer(
+      Duration(seconds: delay),
+      _connectNotifications,
+    );
   }
 
   Future<void> _showNotifications() async {
     final items = List<Map<String, dynamic>>.from(_notificationItems);
-    final approvalDetails = items.any((item) => item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
+    final approvalDetails =
+        items.any((item) => item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
         ? _api.get('/api/company/travel-claims/approval-inbox')
         : Future.value(<dynamic>[]);
-    await showAssistantDialog<void>(context: context, builder: (dialog) => AlertDialog(
-      title: const Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text('แจ้งเตือนของฉัน'), SizedBox(height: 16), Divider(height: 1, thickness: .6),
-      ]),
-      content: SizedBox(width: 500, height: items.isEmpty ? null : 350, child: items.isEmpty
-          ? const Text('ไม่มีแจ้งเตือนที่ยังไม่ได้อ่าน')
-          : ListView.separated(shrinkWrap: true, itemCount: items.length,
-              separatorBuilder: (_, __) => const Divider(thickness: .6),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                return ListTile(title: Text('${item['title'] ?? ''}'),
-                  subtitle: item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED'
-                    ? FutureBuilder<dynamic>(future: approvalDetails, builder: (context, snapshot) {
-                        final candidates = snapshot.data is List ? (snapshot.data as List).whereType<Map>().where((row) => row['id'] == item['sourceId']) : <Map>[];
-                        if (candidates.isEmpty) return Text('${item['message'] ?? ''}');
-                        final claim = candidates.first;
-                        final rawDate = DateTime.tryParse('${claim['submittedAt'] ?? ''}');
-                        final localDate = rawDate?.isUtc == true ? rawDate!.toLocal() : rawDate;
-                        final date = localDate == null ? '–' : '${CompanyDateFormatter.formatDateByYearFormat(localDate, companySetupController.current?.yearFormat ?? 'AD')} ${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
-                        final amount = ((claim['total'] as num?) ?? 0).toStringAsFixed(2).replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
-                        final primary = workspaceThemeController.value.primary;
-                        return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                          Text('${item['message'] ?? ''}'),
-                          Text('${claim['department'] ?? '–'} / ${claim['ownerName'] ?? '–'}'),
-                          Text('วันที่–เวลาขออนุมัติ: $date'),
-                          const SizedBox(height: 4),
-                          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: primary.withValues(alpha: .12), borderRadius: BorderRadius.circular(4)),
-                            child: Text('รวมเงิน $amount บาท', style: TextStyle(color: primary, fontWeight: FontWeight.w600))),
-                        ]);
-                      })
-                    : Text('${item['message'] ?? ''}'),
-                  trailing: Wrap(spacing: 4, children: [
-                    if (item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
-                      TextButton(onPressed: () {
-                        Navigator.pop(dialog);
-                        _openApprovalNotification(item);
-                      }, child: const Text('ดูเอกสาร')),
-                    if (item['sourceType'] == 'TRAVEL_APPROVAL_RETURNED' && item['sourceId'] is num && item['notificationId'] is num)
-                      TextButton(onPressed: () {
-                        Navigator.pop(dialog);
-                        appRouter.go('/company/my-system/travel?claimId=${item['sourceId']}&notificationId=${item['notificationId']}');
-                      }, child: const Text('ดำเนินการ')),
-                    if (item['sourceType'] != 'TRAVEL_APPROVAL_REQUESTED') TextButton(onPressed: () async {
-                    try {
-                      await _api.post('/api/notifications/${item['notificationId']}/read');
-                      if (mounted) setState(() => _notificationItems.removeWhere((x) => x['notificationId'] == item['notificationId']));
-                      if (dialog.mounted) Navigator.pop(dialog);
-                    } catch (_) {
-                      if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(const SnackBar(content: Text('บันทึกการอ่านไม่สำเร็จ')));
-                    }
-                  }, child: const Text('รับทราบ'))]));
-              })),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('ปิด'))],
-    ));
+    final purchaseDetails =
+        items.any(
+          (item) => item['sourceType'] == 'PURCHASE_APPROVAL_STEP_REQUESTED',
+        )
+        ? _api.get('/api/company/purchase-approval/inbox')
+        : Future.value(<String, dynamic>{'items': []});
+    await showAssistantDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('แจ้งเตือนของฉัน'),
+            SizedBox(height: 16),
+            Divider(height: 1, thickness: .6),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          height: items.isEmpty ? null : 350,
+          child: items.isEmpty
+              ? const Text('ไม่มีแจ้งเตือนที่ยังไม่ได้อ่าน')
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const Divider(thickness: .6),
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    return ListTile(
+                      title: Text('${item['title'] ?? ''}'),
+                      subtitle:
+                          item['sourceType'] ==
+                              'PURCHASE_APPROVAL_STEP_REQUESTED'
+                          ? FutureBuilder<dynamic>(
+                              future: purchaseDetails,
+                              builder: (context, snapshot) {
+                                final data = snapshot.data;
+                                final rows =
+                                    data is Map && data['items'] is List
+                                    ? (data['items'] as List)
+                                          .whereType<Map>()
+                                          .where(
+                                            (row) =>
+                                                row['id'] == item['sourceId'],
+                                          )
+                                    : <Map>[];
+                                if (rows.isEmpty)
+                                  return Text('${item['message'] ?? ''}');
+                                final purchase = rows.first;
+                                final rawDate = DateTime.tryParse(
+                                  '${purchase['submittedAt'] ?? ''}',
+                                );
+                                final date = rawDate?.toLocal();
+                                final formatted = date == null
+                                    ? '-'
+                                    : '${CompanyDateFormatter.formatDateByYearFormat(date, companySetupController.current?.yearFormat ?? 'AD')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+                                final nickname =
+                                    '${purchase['ownerNickname'] ?? ''}'.trim();
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('${item['message'] ?? ''}'),
+                                    Text(
+                                      '${purchase['department'] ?? '-'} / ${purchase['ownerName'] ?? '-'}${nickname.isEmpty ? '' : ' ($nickname)'}',
+                                    ),
+                                    Text('วันที่-เวลาขออนุมัติ: $formatted'),
+                                  ],
+                                );
+                              },
+                            )
+                          : item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED'
+                          ? FutureBuilder<dynamic>(
+                              future: approvalDetails,
+                              builder: (context, snapshot) {
+                                final candidates = snapshot.data is List
+                                    ? (snapshot.data as List)
+                                          .whereType<Map>()
+                                          .where(
+                                            (row) =>
+                                                row['id'] == item['sourceId'],
+                                          )
+                                    : <Map>[];
+                                if (candidates.isEmpty)
+                                  return Text('${item['message'] ?? ''}');
+                                final claim = candidates.first;
+                                final rawDate = DateTime.tryParse(
+                                  '${claim['submittedAt'] ?? ''}',
+                                );
+                                final localDate = rawDate?.isUtc == true
+                                    ? rawDate!.toLocal()
+                                    : rawDate;
+                                final date = localDate == null
+                                    ? '–'
+                                    : '${CompanyDateFormatter.formatDateByYearFormat(localDate, companySetupController.current?.yearFormat ?? 'AD')} ${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
+                                final amount = ((claim['total'] as num?) ?? 0)
+                                    .toStringAsFixed(2)
+                                    .replaceAllMapped(
+                                      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+                                      (_) => ',',
+                                    );
+                                final primary =
+                                    workspaceThemeController.value.primary;
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('${item['message'] ?? ''}'),
+                                    Text(
+                                      '${claim['department'] ?? '–'} / ${claim['ownerName'] ?? '–'}',
+                                    ),
+                                    Text('วันที่–เวลาขออนุมัติ: $date'),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: primary.withValues(alpha: .12),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        'รวมเงิน $amount บาท',
+                                        style: TextStyle(
+                                          color: primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            )
+                          : Text('${item['message'] ?? ''}'),
+                      trailing: Wrap(
+                        spacing: 4,
+                        children: [
+                          if (item['sourceType'] == 'TRAVEL_APPROVAL_REQUESTED')
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                _openApprovalNotification(item);
+                              },
+                              child: const Text('ดูเอกสาร'),
+                            ),
+                          if (item['sourceType'] ==
+                                  'TRAVEL_APPROVAL_RETURNED' &&
+                              item['sourceId'] is num &&
+                              item['notificationId'] is num)
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                appRouter.go(
+                                  '/company/my-system/travel?claimId=${item['sourceId']}&notificationId=${item['notificationId']}',
+                                );
+                              },
+                              child: const Text('ดำเนินการ'),
+                            ),
+                          if (item['sourceType'] ==
+                                  'PURCHASE_REQUEST_APPROVAL_REQUESTED' ||
+                              item['sourceType'] == 'PURCHASE_REQUEST_APPROVED')
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                appRouter.go(
+                                  '/company/my-system/purchase-sc-request',
+                                );
+                              },
+                              child: const Text('ดูเอกสาร'),
+                            ),
+                          if (item['sourceType'] ==
+                              'PURCHASE_APPROVAL_STEP_REQUESTED')
+                            TextButton(
+                              onPressed: () async {
+                                try {
+                                  final data = await purchaseDetails;
+                                  if (!dialog.mounted) return;
+                                  final rows =
+                                      data is Map && data['items'] is List
+                                      ? (data['items'] as List)
+                                            .whereType<Map>()
+                                            .where(
+                                              (row) =>
+                                                  row['id'] == item['sourceId'],
+                                            )
+                                      : <Map>[];
+                                  if (rows.isEmpty) {
+                                    ScaffoldMessenger.of(dialog).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'ไม่พบเอกสารที่รออนุมัติ',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  final summary = Map<String, dynamic>.from(
+                                    rows.first,
+                                  );
+                                  Navigator.pop(dialog);
+                                  if (!mounted) return;
+                                  await showDialog<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        PurchaseApprovalDetailDialog(
+                                          api: _api,
+                                          summary: summary,
+                                        ),
+                                  );
+                                } catch (_) {
+                                  if (dialog.mounted)
+                                    ScaffoldMessenger.of(dialog).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'ไม่สามารถเปิดเอกสารได้ กรุณาลองใหม่',
+                                        ),
+                                      ),
+                                    );
+                                }
+                              },
+                              child: const Text('ดูเอกสาร'),
+                            ),
+                          if (item['sourceType'] !=
+                                  'TRAVEL_APPROVAL_REQUESTED' &&
+                              item['sourceType'] !=
+                                  'PURCHASE_APPROVAL_STEP_REQUESTED')
+                            TextButton(
+                              onPressed: () async {
+                                try {
+                                  await _api.post(
+                                    '/api/notifications/${item['notificationId']}/read',
+                                  );
+                                  if (mounted)
+                                    setState(
+                                      () => _notificationItems.removeWhere(
+                                        (x) =>
+                                            x['notificationId'] ==
+                                            item['notificationId'],
+                                      ),
+                                    );
+                                  if (dialog.mounted) Navigator.pop(dialog);
+                                } catch (_) {
+                                  if (dialog.mounted)
+                                    ScaffoldMessenger.of(dialog).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('บันทึกการอ่านไม่สำเร็จ'),
+                                      ),
+                                    );
+                                }
+                              },
+                              child: const Text('รับทราบ'),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    );
   }
 
-  Future<void> _openApprovalNotification(Map<String, dynamic> notification) async {
+  Future<void> _openApprovalNotification(
+    Map<String, dynamic> notification,
+  ) async {
     try {
-      final response = await _api.get('/api/company/travel-claims/approval-inbox');
+      final response = await _api.get(
+        '/api/company/travel-claims/approval-inbox',
+      );
       if (!mounted) return;
       final sourceId = notification['sourceId'];
-      final matches = (response as List).whereType<Map>().where((item) => item['id'] == sourceId);
+      final matches = (response as List).whereType<Map>().where(
+        (item) => item['id'] == sourceId,
+      );
       if (matches.isEmpty) {
-        showTimedSnackBar(context, message: 'ไม่พบเอกสารที่รอคุณอนุมัติ กรุณาโหลดแจ้งเตือนใหม่', error: true);
+        showTimedSnackBar(
+          context,
+          message: 'ไม่พบเอกสารที่รอคุณอนุมัติ กรุณาโหลดแจ้งเตือนใหม่',
+          error: true,
+        );
         return;
       }
       final result = await showAssistantDialog<String>(
         context: context,
-        builder: (_) => TravelApprovalDetailDialog(api: _api, summary: Map<String, dynamic>.from(matches.first)),
+        builder: (_) => TravelApprovalDetailDialog(
+          api: _api,
+          summary: Map<String, dynamic>.from(matches.first),
+        ),
       );
       if (result != null && mounted) {
         notificationRevision.value++;
-        showTimedSnackBar(context, message: travelApprovalResultMessage(result));
+        showTimedSnackBar(
+          context,
+          message: travelApprovalResultMessage(result),
+        );
       }
     } catch (_) {
-      if (mounted) showTimedSnackBar(context, message: 'เปิดเอกสารไม่สำเร็จ กรุณาลองอีกครั้ง', error: true);
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'เปิดเอกสารไม่สำเร็จ กรุณาลองอีกครั้ง',
+          error: true,
+        );
     }
   }
 
@@ -1192,68 +1598,13 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
         await _handleTravelSummaryChoice(userText);
         return;
       }
-      if (_waitingMeetingAvailability) {
-        if (userText == 'ยกเลิก') {
-          setState(() {
-            _waitingMeetingAvailability = false;
-            _messages.add('ยกเลิกการค้นหาห้องว่างแล้ว');
-          });
-          return;
+      if (_meetingIntent != null) {
+        if (userText.trim() == 'ยกเลิก') {
+          _resetMeeting();
+          setState(() => _messages.add('ยกเลิกการทำรายการในแชตแล้ว'));
+        } else {
+          await _advanceMeeting(userText);
         }
-        final m = RegExp(
-          r'^(\d{2})/(\d{2})/(\d{4})\s+(\d{2}):(\d{2})\s*[-–]\s*(\d{2}):(\d{2})$',
-        ).firstMatch(userText);
-        if (m == null) {
-          setState(
-            () => _messages.add(
-              'กรุณาระบุวันและเวลา เช่น 15/11/2026 09:00-10:00 หรือพิมพ์ ยกเลิก',
-            ),
-          );
-          return;
-        }
-        final day = int.parse(m[1]!),
-            month = int.parse(m[2]!),
-            year = int.parse(m[3]!);
-        final sh = int.parse(m[4]!),
-            sm = int.parse(m[5]!),
-            eh = int.parse(m[6]!),
-            em = int.parse(m[7]!);
-        final start = DateTime(year, month, day, sh, sm),
-            end = DateTime(year, month, day, eh, em);
-        if (start.year != year ||
-            start.month != month ||
-            start.day != day ||
-            sh > 23 ||
-            eh > 23 ||
-            sm > 59 ||
-            em > 59 ||
-            !end.isAfter(start)) {
-          setState(() => _messages.add('วันหรือเวลาไม่ถูกต้อง กรุณาระบุใหม่'));
-          return;
-        }
-        final result = await _api.post(
-          '/api/assistant/meeting/availability',
-          body: {
-            'start': start.toIso8601String(),
-            'end': end.toIso8601String(),
-          },
-        );
-        if (!mounted) return;
-        final items = result is Map && result['items'] is List
-            ? result['items'] as List
-            : const [];
-        final names = items
-            .whereType<Map>()
-            .map((x) => '• ${x['roomName']}')
-            .join('\n');
-        setState(() {
-          _waitingMeetingAvailability = false;
-          _messages.add(
-            names.isEmpty
-                ? 'ไม่พบห้องว่างในช่วงเวลาที่เลือก'
-                : 'ห้องที่ว่าง (ไม่เกิน 20 ห้อง):\n$names',
-          );
-        });
         return;
       }
       if (_waitingForSerial) {
@@ -1427,10 +1778,19 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
       }
       final response = await _api.post(
         '/api/assistant/message',
-        body: {'text': text, 'selectedCapability': selectedCapability},
+        body: {
+          'text': text,
+          'selectedCapability': selectedCapability,
+          'context': _intentContext,
+        },
+        timeout: const Duration(seconds: 120),
       );
       if (!mounted) return;
       final intent = response is Map ? response['intent'] : null;
+      if (selectedCapability == null && intent != 'ambiguous') {
+        if (_intentContext.length == 3) _intentContext.removeAt(0);
+        _intentContext.add(text);
+      }
       if (intent == 'greeting') {
         setState(() {
           _activeAgentId = null;
@@ -1473,6 +1833,8 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
             'ambiguous',
             'unavailable',
           }.contains(intent)) {
+        _feedbackText = text;
+        _feedbackSkill = intent;
         await _recordCommand(text, intent);
         if (!mounted) return;
       }
@@ -1509,13 +1871,33 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
         await _searchGuide(text);
         return;
       }
-      if (intent == 'meeting.availability') {
-        setState(() {
-          _waitingMeetingAvailability = true;
-          _messages.add(
-            'กรุณาระบุวันและเวลาที่ต้องการ เช่น 15/11/2026 09:00-10:00 หรือพิมพ์ ยกเลิก',
-          );
-        });
+      if (_meetingFields.containsKey(intent)) {
+        _meetingIntent = intent as String;
+        final required = response['requiredParameters'];
+        _requiredMeetingFields = required is List
+            ? required
+                  .whereType<String>()
+                  .where(_slotNames.containsKey)
+                  .toList()
+            : _meetingFields[intent]!;
+        final values = response['parameters'];
+        _meetingValues.clear();
+        if (values is Map) {
+          for (final entry in values.entries) {
+            if (entry.key is String && entry.value is String) {
+              _meetingValues[entry.key as String] = entry.value as String;
+            }
+          }
+        }
+        await _advanceMeeting(null);
+        return;
+      }
+      if (intent == 'unknown') {
+        setState(
+          () => _messages.add(
+            'ยังระบุงานไม่ได้ ช่วยบอกเพิ่มว่าต้องการให้ทำอะไร เช่น ตรวจห้องว่าง จอง เปลี่ยนเวลา หรือยกเลิกการจอง',
+          ),
+        );
         return;
       }
       if (intent == 'travel.claim_summary') {
@@ -2137,9 +2519,15 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                       const Divider(height: 1),
                       TextButton.icon(
                         onPressed: _showNotifications,
-                        icon: Badge(isLabelVisible: _notificationItems.isNotEmpty,
-                          label: Text(_notificationItems.length >= 100 ? '99+' : '${_notificationItems.length}'),
-                          child: const Icon(Icons.notifications_outlined)),
+                        icon: Badge(
+                          isLabelVisible: _notificationItems.isNotEmpty,
+                          label: Text(
+                            _notificationItems.length >= 100
+                                ? '99+'
+                                : '${_notificationItems.length}',
+                          ),
+                          child: const Icon(Icons.notifications_outlined),
+                        ),
                         label: const Text('แจ้งเตือนของฉัน'),
                       ),
                       if (_favoriteCommands.isNotEmpty ||
@@ -2157,7 +2545,7 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                       _busy ||
                                           _draftKey != null ||
                                           _waitingForSerial ||
-                                          _waitingMeetingAvailability ||
+                                          _meetingIntent != null ||
                                           _travelSummaryStage != null ||
                                           _pendingCapabilityQuestion != null
                                       ? null
@@ -2173,7 +2561,7 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                       _busy ||
                                           _draftKey != null ||
                                           _waitingForSerial ||
-                                          _waitingMeetingAvailability ||
+                                          _meetingIntent != null ||
                                           _travelSummaryStage != null ||
                                           _pendingCapabilityQuestion != null
                                       ? null
@@ -2184,6 +2572,17 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                                   ),
                                 ),
                             ],
+                          ),
+                        ),
+                      if (_feedbackText != null)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: _busy || _sendingFeedback
+                                ? null
+                                : _reportIntent,
+                            icon: const Icon(Icons.feedback_outlined, size: 16),
+                            label: const Text('AI เลือกงานล่าสุดผิด'),
                           ),
                         ),
                       if (_commandListFavorites != null)
@@ -2811,20 +3210,26 @@ class _AssistantOverlayState extends State<_AssistantOverlay> {
                   setState(() => _open = !_open);
                   if (_open) _loadCommands();
                 },
-                child: Badge(isLabelVisible: !_open && _notificationItems.isNotEmpty,
-                    label: Text(_notificationItems.length >= 100 ? '99+' : '${_notificationItems.length}'),
-                    child: _open
-                    ? const Icon(Icons.close)
-                    : _aiImage == null
-                    ? const Icon(Icons.smart_toy_outlined)
-                    : ClipOval(
-                        child: Image.memory(
-                          _aiImage!,
-                          width: 40,
-                          height: 40,
-                          fit: BoxFit.cover,
+                child: Badge(
+                  isLabelVisible: !_open && _notificationItems.isNotEmpty,
+                  label: Text(
+                    _notificationItems.length >= 100
+                        ? '99+'
+                        : '${_notificationItems.length}',
+                  ),
+                  child: _open
+                      ? const Icon(Icons.close)
+                      : _aiImage == null
+                      ? const Icon(Icons.smart_toy_outlined)
+                      : ClipOval(
+                          child: Image.memory(
+                            _aiImage!,
+                            width: 40,
+                            height: 40,
+                            fit: BoxFit.cover,
+                          ),
                         ),
-                      )),
+                ),
               ),
             ],
           ),

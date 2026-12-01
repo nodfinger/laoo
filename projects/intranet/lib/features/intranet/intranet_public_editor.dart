@@ -7,6 +7,9 @@ import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import 'public_intranet_view.dart';
 import 'intranet_public_grid.dart';
 import 'intranet_feature_host.dart';
+import 'intranet_template_slots.dart';
+import 'intranet_template_preview_stub.dart'
+    if (dart.library.html) 'intranet_template_preview_web.dart';
 import 'intranet_template_mapper_stub.dart'
     if (dart.library.html) 'intranet_template_mapper_web.dart';
 
@@ -36,11 +39,29 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
   int? latestReferenceRevision;
   final Map<int, Future<dynamic>> _templateHtml = {};
   bool _confirmingPublish = false;
-  final Set<String> referenceSections = {'NEWS', 'ANNOUNCEMENT', 'DOCUMENT', 'ACTIVITY', 'HOLIDAYS', 'SERVICES', 'VIDEO', 'BIRTHDAY', 'WELCOME', 'LOGIN'};
+  final Set<String> referenceSections = {
+    'NEWS',
+    'ANNOUNCEMENT',
+    'DOCUMENT',
+    'ACTIVITY',
+    'HOLIDAYS',
+    'SERVICES',
+    'VIDEO',
+    'BIRTHDAY',
+    'WELCOME',
+    'LOGIN',
+  };
   static const Map<String, String> referenceSectionLabels = {
-    'NEWS': 'ข่าวสาร', 'ANNOUNCEMENT': 'ประกาศ', 'DOCUMENT': 'เอกสาร',
-    'ACTIVITY': 'กิจกรรม', 'HOLIDAYS': 'วันหยุด', 'SERVICES': 'บริการอื่น',
-    'VIDEO': 'วิดีโอ', 'BIRTHDAY': 'วันเกิด', 'WELCOME': 'พนักงานใหม่', 'LOGIN': 'เข้าสู่ระบบ',
+    'NEWS': 'ข่าวสาร',
+    'ANNOUNCEMENT': 'ประกาศ',
+    'DOCUMENT': 'เอกสาร',
+    'ACTIVITY': 'กิจกรรม',
+    'HOLIDAYS': 'วันหยุด',
+    'SERVICES': 'บริการอื่น',
+    'VIDEO': 'วิดีโอ',
+    'BIRTHDAY': 'วันเกิด',
+    'WELCOME': 'พนักงานใหม่',
+    'LOGIN': 'เข้าสู่ระบบ',
   };
   List<Map<String, dynamic>> blocks = [];
   Map<String, dynamic> pageSettings = defaultPageSettings();
@@ -84,7 +105,11 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
     final file = result.files.single;
     final bytes = file.bytes;
     if (bytes == null || bytes.length > 1024 * 1024) {
-      showIntranetMessage(context, message: 'เลือกรูปโลโก้ขนาดไม่เกิน 1 MB', error: true);
+      showIntranetMessage(
+        context,
+        message: 'เลือกรูปโลโก้ขนาดไม่เกิน 1 MB',
+        error: true,
+      );
       return;
     }
     setState(() {
@@ -104,29 +129,61 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
         label: const Text('เลือกโลโก้ (ไม่เกิน 1 MB)'),
       ),
       if ((pageSettings['logoBase64'] as String?)?.isNotEmpty == true) ...[
-        Image.memory(base64Decode(pageSettings['logoBase64'] as String), height: 48, width: 96, fit: BoxFit.contain),
+        Image.memory(
+          base64Decode(pageSettings['logoBase64'] as String),
+          height: 48,
+          width: 96,
+          fit: BoxFit.contain,
+        ),
         TextButton.icon(
-          onPressed: widget.canEdit && !saving ? () => setState(() { pageSettings['logoBase64'] = null; dirty = true; }) : null,
+          onPressed: widget.canEdit && !saving
+              ? () => setState(() {
+                  pageSettings['logoBase64'] = null;
+                  dirty = true;
+                })
+              : null,
           icon: const Icon(Icons.delete_outline),
           label: const Text('นำรูปออก'),
         ),
       ],
-      for (final field in const [('logoWidth', 'โลโก้ด้านบน กว้าง (px)'), ('logoHeight', 'โลโก้ด้านบน สูง (px)'), ('footerLogoWidth', 'โลโก้ด้านล่าง กว้าง (px)'), ('footerLogoHeight', 'โลโก้ด้านล่าง สูง (px)')])
-        SizedBox(width: 180, child: TextFormField(
-          initialValue: pageSettings[field.$1]?.toString() ?? '',
-          enabled: widget.canEdit && !saving,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: field.$2, helperText: '1–1000 · ว่าง = อัตโนมัติ'),
-          onChanged: (value) { pageSettings[field.$1] = value.trim().isEmpty ? null : int.tryParse(value) ?? 0; setState(() => dirty = true); },
-        )),
+      for (final field in const [
+        ('logoWidth', 'โลโก้ด้านบน กว้าง (px)'),
+        ('logoHeight', 'โลโก้ด้านบน สูง (px)'),
+        ('footerLogoWidth', 'โลโก้ด้านล่าง กว้าง (px)'),
+        ('footerLogoHeight', 'โลโก้ด้านล่าง สูง (px)'),
+      ])
+        SizedBox(
+          width: 180,
+          child: TextFormField(
+            initialValue: pageSettings[field.$1]?.toString() ?? '',
+            enabled: widget.canEdit && !saving,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: field.$2,
+              helperText: '1–1000 · ว่าง = อัตโนมัติ',
+            ),
+            onChanged: (value) {
+              pageSettings[field.$1] = value.trim().isEmpty
+                  ? null
+                  : int.tryParse(value) ?? 0;
+              setState(() => dirty = true);
+            },
+          ),
+        ),
       SizedBox(
         width: 280,
         child: TextFormField(
           initialValue: pageSettings['brandText'] as String? ?? '',
           maxLength: 200,
           enabled: widget.canEdit && !saving,
-          decoration: const InputDecoration(labelText: 'ข้อความชื่อระบบ', counterText: ''),
-          onChanged: (value) { pageSettings['brandText'] = value; setState(() => dirty = true); },
+          decoration: const InputDecoration(
+            labelText: 'ข้อความชื่อระบบ',
+            counterText: '',
+          ),
+          onChanged: (value) {
+            pageSettings['brandText'] = value;
+            setState(() => dirty = true);
+          },
         ),
       ),
     ],
@@ -144,7 +201,9 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
       setState(() {
         availableReferences.clear();
         for (final item in result.whereType<Map>()) {
-          if (item['slot'] is num && item['revisionId'] is num) availableReferences[(item['slot'] as num).toInt()] = (item['revisionId'] as num).toInt();
+          if (item['slot'] is num && item['revisionId'] is num)
+            availableReferences[(item['slot'] as num).toInt()] =
+                (item['revisionId'] as num).toInt();
         }
         latestReferenceRevision = availableReferences[referenceSlot];
         if (useHtmlTemplate && latestReferenceRevision == null) {
@@ -154,9 +213,15 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
         referenceRevision ??= latestReferenceRevision;
       });
     } catch (_) {
-      if (mounted) showIntranetMessage(context, message: 'โหลดต้นแบบไม่สำเร็จ', error: true);
+      if (mounted)
+        showIntranetMessage(
+          context,
+          message: 'โหลดต้นแบบไม่สำเร็จ',
+          error: true,
+        );
     }
   }
+
   Future<void> refreshTemplates() => _refreshReference();
   Map<String, dynamic> get _currentHtmlSelection => {
     'revisionId': referenceRevision,
@@ -175,13 +240,17 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
     final saved = templateSelections[slot];
     referenceSlot = slot;
     latestReferenceRevision = availableReferences[slot];
-    referenceRevision = (saved?['revisionId'] as num?)?.toInt() ?? latestReferenceRevision;
+    referenceRevision =
+        (saved?['revisionId'] as num?)?.toInt() ?? latestReferenceRevision;
     referenceBindings = Map<String, String>.from(map(saved?['bindings']));
     final visible = saved?['visibleSections'];
     referenceSections
       ..clear()
-      ..addAll(visible is List ? visible.whereType<String>() : referenceBindings.keys);
+      ..addAll(
+        visible is List ? visible.whereType<String>() : referenceBindings.keys,
+      );
   }
+
   Future<void> _load() async {
     try {
       final value = map(await widget.api.get('/api/intranet-public/admin'));
@@ -190,49 +259,77 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
       final published = map(value['published']);
       final current = draft.isNotEmpty ? draft : published;
       dynamic available;
-      try { available = await widget.api.get('/api/intranet-public/templates'); } catch (_) { available = null; }
+      try {
+        available = await widget.api.get('/api/intranet-public/templates');
+      } catch (_) {
+        available = null;
+      }
       if (!mounted) return;
       setState(() {
         template = 1;
         if (available is List) {
           for (final item in available.whereType<Map>()) {
-            if (item['slot'] is num && item['revisionId'] is num) availableReferences[(item['slot'] as num).toInt()] = (item['revisionId'] as num).toInt();
+            if (item['slot'] is num && item['revisionId'] is num)
+              availableReferences[(item['slot'] as num).toInt()] =
+                  (item['revisionId'] as num).toInt();
           }
         }
         templateSelections.clear();
         for (final source in [published, draft]) {
           for (final entry in map(source['templateSelections']).entries) {
             final slot = int.tryParse(entry.key);
-            if (slot != null && slot >= 1 && slot <= 10) templateSelections[slot] = map(entry.value);
+            if (slot != null && slot >= 1 && slot <= 10)
+              templateSelections[slot] = map(entry.value);
           }
           final prior = map(source['templateSelection']);
           if (source['templateMode'] == 'HTML' && prior['revisionId'] is num) {
             final slot = (prior['slot'] as num?)?.toInt() ?? 1;
             final existing = templateSelections[slot] ?? const {};
             final sameRevision = existing['revisionId'] == prior['revisionId'];
-            final savedTypes = rows(source['blocks']).map((block) => block['type']).whereType<String>().toList();
-            final bindings = prior['bindings'] ?? (sameRevision ? existing['bindings'] : null);
+            final savedTypes = rows(
+              source['blocks'],
+            ).map((block) => block['type']).whereType<String>().toList();
+            final bindings =
+                prior['bindings'] ??
+                (sameRevision ? existing['bindings'] : null);
             templateSelections[slot] = {
               ...prior,
               'slot': slot,
               'bindings': bindings,
-              'visibleSections': prior['visibleSections'] ??
+              'visibleSections':
+                  prior['visibleSections'] ??
                   (sameRevision ? existing['visibleSections'] : null) ??
-                  (source['blocks'] is List ? savedTypes : map(bindings).keys.toList()),
+                  (source['blocks'] is List
+                      ? savedTypes
+                      : map(bindings).keys.toList()),
             };
           }
         }
         final selection = map(current['templateSelection']);
-        useReferenceTemplate = (current['templateMode'] == 'TEMPLATE' || current['templateMode'] == 'HTML') && selection['revisionId'] is num;
+        useReferenceTemplate =
+            (current['templateMode'] == 'TEMPLATE' ||
+                current['templateMode'] == 'HTML') &&
+            selection['revisionId'] is num;
         useHtmlTemplate = current['templateMode'] == 'HTML';
         referenceSlot = (selection['slot'] as num?)?.toInt() ?? 1;
         latestReferenceRevision = availableReferences[referenceSlot];
         referenceRevision = (selection['revisionId'] as num?)?.toInt();
-        referenceBindings = {for (final entry in map(selection['bindings']).entries) if (entry.value is String) entry.key: entry.value as String};
+        referenceBindings = {
+          for (final entry in map(selection['bindings']).entries)
+            if (entry.value is String) entry.key: entry.value as String,
+        };
         if (selection['visibleSections'] is List) {
-          referenceSections..clear()..addAll((selection['visibleSections'] as List).whereType<String>());
-          if (useHtmlTemplate && selection['bindings'] == null && referenceSections.isEmpty) {
-            referenceSections.addAll(rows(current['blocks']).map((b) => b['type']).whereType<String>());
+          referenceSections
+            ..clear()
+            ..addAll(
+              (selection['visibleSections'] as List).whereType<String>(),
+            );
+          if (useHtmlTemplate &&
+              selection['bindings'] == null &&
+              referenceSections.isEmpty) {
+            referenceSections.addAll(
+              rows(current['blocks']).map((b) => b['type']).whereType<String>(),
+            );
           }
         }
         if (useHtmlTemplate) _restoreHtmlSlot(referenceSlot);
@@ -281,29 +378,65 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
   Map<String, dynamic> get layout => {
     'template': template,
     'blocks': useReferenceTemplate
-        ? [for (final type in referenceSections) {'type': type, 'zone': 'MAIN', 'mode': type == 'NEWS' ? 'SLIDER' : type == 'ACTIVITY' ? 'ALBUM' : null}]
+        ? [
+            for (final type in referenceSections)
+              {
+                'type': type,
+                'zone': 'MAIN',
+                'mode': type == 'NEWS'
+                    ? 'SLIDER'
+                    : type == 'ACTIVITY'
+                    ? 'ALBUM'
+                    : null,
+              },
+          ]
         : blocks,
     'settings': pageSettings,
-    'templateMode': useReferenceTemplate ? (useHtmlTemplate ? 'HTML' : 'TEMPLATE') : 'CUSTOM',
+    'templateMode': useReferenceTemplate
+        ? (useHtmlTemplate ? 'HTML' : 'TEMPLATE')
+        : 'CUSTOM',
     if (useReferenceTemplate) 'customBlocks': blocks,
-    if (useReferenceTemplate && referenceRevision != null) 'templateSelection': {'revisionId': referenceRevision, 'visibleSections': referenceSections.toList(), 'slot': referenceSlot, if (useHtmlTemplate || referenceBindings.isNotEmpty) 'bindings': referenceBindings},
+    if (useReferenceTemplate && referenceRevision != null)
+      'templateSelection': {
+        'revisionId': referenceRevision,
+        'visibleSections': referenceSections.toList(),
+        'slot': referenceSlot,
+        if (useHtmlTemplate || referenceBindings.isNotEmpty)
+          'bindings': referenceBindings,
+      },
     'templateSelections': {
-      for (final entry in templateSelections.entries) '${entry.key}': entry.value,
-      if (useHtmlTemplate && referenceRevision != null) '$referenceSlot': _currentHtmlSelection,
+      for (final entry in templateSelections.entries)
+        '${entry.key}': entry.value,
+      if (useHtmlTemplate && referenceRevision != null)
+        '$referenceSlot': _currentHtmlSelection,
     },
   };
   bool _canUseHtmlTemplate() {
     if (!useReferenceTemplate || !useHtmlTemplate) return true;
     if (referenceSections.isEmpty) {
-      showIntranetMessage(context, message: 'ยังไม่ได้เลือกข้อมูลที่จะแสดง กรุณากดกำหนดตำแหน่งข้อมูลและเลือกประเภทที่ต้องการ', error: true);
+      showIntranetMessage(
+        context,
+        message:
+            'ยังไม่ได้เลือกข้อมูลที่จะแสดง กรุณากดกำหนดตำแหน่งข้อมูลและเลือกประเภทที่ต้องการ',
+        error: true,
+      );
       return false;
     }
-    final missing = referenceSections.where((type) => type != 'LOGIN' && !referenceBindings.containsKey(type)).map((type) => referenceSectionLabels[type] ?? type).toList();
+    if (referenceSlot == 1) return true;
+    final missing = referenceSections
+        .where(
+          (type) => type != 'LOGIN' && !referenceBindings.containsKey(type),
+        )
+        .map((type) => referenceSectionLabels[type] ?? type)
+        .toList();
     if (missing.isEmpty) return true;
-    showIntranetMessage(context, message: 'กรุณากำหนดตำแหน่ง: ${missing.join(', ')}', error: true);
+    showIntranetMessage(
+      context,
+      message: 'กรุณากำหนดตำแหน่ง: ${missing.join(', ')}',
+      error: true,
+    );
     return false;
   }
-
 
   Color pageColor(String key, Color fallback) {
     final value = pageSettings[key];
@@ -490,7 +623,11 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               if (RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(controller.text)) {
                 Navigator.pop(context, controller.text.toUpperCase());
               } else {
-                showIntranetMessage(context, message: 'กรุณาระบุสีในรูปแบบ #RRGGBB', error: true);
+                showIntranetMessage(
+                  context,
+                  message: 'กรุณาระบุสีในรูปแบบ #RRGGBB',
+                  error: true,
+                );
               }
             },
             child: const Text('เลือก'),
@@ -520,14 +657,27 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
 
   Future<void> save() async {
     if (useReferenceTemplate && referenceRevision == null) {
-      showIntranetMessage(context, message: 'กรุณานำเข้าต้นแบบแบบที่ 1 ก่อน', error: true);
+      showIntranetMessage(
+        context,
+        message: 'กรุณานำเข้าต้นแบบแบบที่ 1 ก่อน',
+        error: true,
+      );
       return;
     }
     if (!_canUseHtmlTemplate()) return;
-    for (final key in ['logoWidth', 'logoHeight', 'footerLogoWidth', 'footerLogoHeight']) {
+    for (final key in [
+      'logoWidth',
+      'logoHeight',
+      'footerLogoWidth',
+      'footerLogoHeight',
+    ]) {
       final value = pageSettings[key];
       if (value != null && (value is! int || value < 1 || value > 1000)) {
-        showIntranetMessage(context, message: 'ขนาดโลโก้ต้องอยู่ระหว่าง 1–1000 px', error: true);
+        showIntranetMessage(
+          context,
+          message: 'ขนาดโลโก้ต้องอยู่ระหว่าง 1–1000 px',
+          error: true,
+        );
         return;
       }
     }
@@ -653,7 +803,11 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
 
   Future<void> preview() async {
     if (useReferenceTemplate && referenceRevision == null) {
-      showIntranetMessage(context, message: 'กรุณานำเข้าต้นแบบแบบที่ 1 ก่อน', error: true);
+      showIntranetMessage(
+        context,
+        message: 'กรุณานำเข้าต้นแบบแบบที่ 1 ก่อน',
+        error: true,
+      );
       return;
     }
     if (!_canUseHtmlTemplate()) return;
@@ -671,7 +825,10 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               Material(
                 color: Theme.of(c).colorScheme.surface,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: OutlinedButton(
@@ -682,7 +839,11 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                 ),
               ),
               Expanded(
-                child: PublicIntranetView(data: data, api: widget.api, preview: true),
+                child: PublicIntranetView(
+                  data: data,
+                  api: widget.api,
+                  preview: true,
+                ),
               ),
             ],
           ),
@@ -1136,98 +1297,107 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'ออกแบบหน้า Intranet ก่อนเข้าสู่ระบบ',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              const SizedBox(width: 12),
-              if (!useReferenceTemplate)
-              PopupMenuButton<String>(
-                enabled: widget.canEdit && !saving && !useReferenceTemplate,
-                tooltip: 'เพิ่มประเภทข้อมูล',
-                onSelected: (type) => setState(() {
-                  blocks.add({
-                    'type': type,
-                    'zone': 'MAIN',
-                    'mode': type == 'NEWS'
-                        ? 'CARD'
-                        : type == 'ACTIVITY'
-                        ? 'ALBUM'
-                        : null,
-                    'width': 2,
-                  });
-                  dirty = true;
-                }),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'ANNOUNCEMENT',
-                    enabled: !blocks.any((b) => b['type'] == 'ANNOUNCEMENT'),
-                    child: const Text('ประกาศ'),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'ออกแบบหน้า Intranet ก่อนเข้าสู่ระบบ',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
-                  PopupMenuItem(
-                    value: 'DOCUMENT',
-                    enabled: !blocks.any((b) => b['type'] == 'DOCUMENT'),
-                    child: const Text('เอกสาร'),
-                  ),
-                  PopupMenuItem(
-                    value: 'NEWS',
-                    enabled: !blocks.any((b) => b['type'] == 'NEWS'),
-                    child: const Text('ข่าวสาร'),
-                  ),
-                  PopupMenuItem(
-                    value: 'ACTIVITY',
-                    enabled: !blocks.any((b) => b['type'] == 'ACTIVITY'),
-                    child: const Text('อัลบัมกิจกรรม'),
-                  ),
-                  PopupMenuItem(
-                    value: 'HOLIDAYS',
-                    enabled: !blocks.any((b) => b['type'] == 'HOLIDAYS'),
-                    child: const Text('วันหยุดประจำปี'),
-                  ),
-                  PopupMenuItem(
-                    value: 'SERVICES',
-                    enabled: !blocks.any((b) => b['type'] == 'SERVICES'),
-                    child: const Text('บริการอื่น'),
-                  ),
-                  PopupMenuItem(
-                    value: 'BIRTHDAY',
-                    enabled: !blocks.any((b) => b['type'] == 'BIRTHDAY'),
-                    child: const Text('วันเกิด'),
-                  ),
-                  PopupMenuItem(
-                    value: 'WELCOME',
-                    enabled: !blocks.any((b) => b['type'] == 'WELCOME'),
-                    child: const Text('พนักงานใหม่'),
-                  ),
-                  PopupMenuItem(
-                    value: 'VIDEO',
-                    enabled: !blocks.any((b) => b['type'] == 'VIDEO'),
-                    child: const Text('วิดีโอ'),
-                  ),
-                  PopupMenuItem(
-                    value: 'CENTRAL',
-                    enabled: !blocks.any((b) => b['type'] == 'CENTRAL'),
-                    child: const Text('เมนูส่วนกลาง'),
-                  ),
-                  PopupMenuItem(
-                    value: 'LOGIN',
-                    enabled: !blocks.any((b) => b['type'] == 'LOGIN'),
-                    child: const Text('Login'),
-                  ),
+                  const SizedBox(width: 12),
+                  if (!useReferenceTemplate)
+                    PopupMenuButton<String>(
+                      enabled:
+                          widget.canEdit && !saving && !useReferenceTemplate,
+                      tooltip: 'เพิ่มประเภทข้อมูล',
+                      onSelected: (type) => setState(() {
+                        blocks.add({
+                          'type': type,
+                          'zone': 'MAIN',
+                          'mode': type == 'NEWS'
+                              ? 'CARD'
+                              : type == 'ACTIVITY'
+                              ? 'ALBUM'
+                              : null,
+                          'width': 2,
+                        });
+                        dirty = true;
+                      }),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'ANNOUNCEMENT',
+                          enabled: !blocks.any(
+                            (b) => b['type'] == 'ANNOUNCEMENT',
+                          ),
+                          child: const Text('ประกาศ'),
+                        ),
+                        PopupMenuItem(
+                          value: 'DOCUMENT',
+                          enabled: !blocks.any((b) => b['type'] == 'DOCUMENT'),
+                          child: const Text('เอกสาร'),
+                        ),
+                        PopupMenuItem(
+                          value: 'NEWS',
+                          enabled: !blocks.any((b) => b['type'] == 'NEWS'),
+                          child: const Text('ข่าวสาร'),
+                        ),
+                        PopupMenuItem(
+                          value: 'ACTIVITY',
+                          enabled: !blocks.any((b) => b['type'] == 'ACTIVITY'),
+                          child: const Text('อัลบัมกิจกรรม'),
+                        ),
+                        PopupMenuItem(
+                          value: 'HOLIDAYS',
+                          enabled: !blocks.any((b) => b['type'] == 'HOLIDAYS'),
+                          child: const Text('วันหยุดประจำปี'),
+                        ),
+                        PopupMenuItem(
+                          value: 'SERVICES',
+                          enabled: !blocks.any((b) => b['type'] == 'SERVICES'),
+                          child: const Text('บริการอื่น'),
+                        ),
+                        PopupMenuItem(
+                          value: 'BIRTHDAY',
+                          enabled: !blocks.any((b) => b['type'] == 'BIRTHDAY'),
+                          child: const Text('วันเกิด'),
+                        ),
+                        PopupMenuItem(
+                          value: 'WELCOME',
+                          enabled: !blocks.any((b) => b['type'] == 'WELCOME'),
+                          child: const Text('พนักงานใหม่'),
+                        ),
+                        PopupMenuItem(
+                          value: 'VIDEO',
+                          enabled: !blocks.any((b) => b['type'] == 'VIDEO'),
+                          child: const Text('วิดีโอ'),
+                        ),
+                        PopupMenuItem(
+                          value: 'CENTRAL',
+                          enabled: !blocks.any((b) => b['type'] == 'CENTRAL'),
+                          child: const Text('เมนูส่วนกลาง'),
+                        ),
+                        PopupMenuItem(
+                          value: 'LOGIN',
+                          enabled: !blocks.any((b) => b['type'] == 'LOGIN'),
+                          child: const Text('Login'),
+                        ),
+                      ],
+                      child: IgnorePointer(
+                        child: FilledButton.icon(
+                          onPressed: widget.canEdit && !saving ? () {} : null,
+                          icon: const Icon(Icons.add),
+                          label: const Text('เพิ่ม'),
+                        ),
+                      ),
+                    ),
                 ],
-                child: IgnorePointer(
-                  child: FilledButton.icon(
-                    onPressed: widget.canEdit && !saving ? () {} : null,
-                    icon: const Icon(Icons.add),
-                    label: const Text('เพิ่ม'),
-                  ),
-                ),
               ),
-            ],
+            ),
           ),
           if (error != null)
             Text(
@@ -1235,164 +1405,304 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           const SizedBox(height: 12),
-          Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(12), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LayoutBuilder(builder: (context, constraints) => Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              SizedBox(width: constraints.maxWidth < 260 ? constraints.maxWidth : 260, child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: !useReferenceTemplate ? 'CUSTOM' : useHtmlTemplate ? 'HTML' : 'TEMPLATE',
-                decoration: const InputDecoration(labelText: 'รูปแบบหน้าแรก'),
-                items: [
-                  const DropdownMenuItem(value: 'CUSTOM', child: Text('กำหนดเอง')),
-                  const DropdownMenuItem(value: 'HTML', child: Text('เลือกจากต้นแบบ HTML')),
-                  if (useReferenceTemplate && !useHtmlTemplate)
-                    const DropdownMenuItem(value: 'TEMPLATE', enabled: false, child: Text('ต้นแบบ Flutter (รูปแบบเดิม)')),
-                ],
-                onChanged: widget.canEdit && !saving ? (value) => setState(() {
-                  _rememberHtmlSelection();
-                  if (value == 'HTML') _restoreHtmlSlot(referenceSlot);
-                  useReferenceTemplate = value != 'CUSTOM';
-                  useHtmlTemplate = value == 'HTML';
-                  if (useReferenceTemplate) referenceRevision ??= latestReferenceRevision;
-                  dirty = true;
-                  if (useReferenceTemplate && referenceRevision == null) _refreshReference();
-                }) : null,
-              )),
-              if (useReferenceTemplate) ...[
-                if (useHtmlTemplate) ...[
-                  SizedBox(width: constraints.maxWidth < 190 ? constraints.maxWidth : 190, child: DropdownButtonFormField<int>(
-                    isExpanded: true,
-                    initialValue: referenceSlot,
-                    decoration: const InputDecoration(labelText: 'ต้นแบบ'),
-                    items: [for (var slot = 1; slot <= 10; slot++)
-                      DropdownMenuItem(value: slot, enabled: availableReferences.containsKey(slot), child: Text('แบบที่ $slot${availableReferences.containsKey(slot) ? '' : ' (ยังไม่นำเข้า)'}'))],
-                    onChanged: widget.canEdit && !saving ? (slot) {
-                      if (slot == null) return;
-                      setState(() {
-                        _rememberHtmlSelection();
-                        _restoreHtmlSlot(slot);
-                        dirty = true;
-                      });
-                    } : null,
-                  )),
-                ],
-                Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-                  Text(latestReferenceRevision == null ? 'ยังไม่พบต้นแบบ กรุณานำเข้าใน Tab กำหนดต้นแบบ' : 'ต้นแบบแบบที่ $referenceSlot'),
-                  TextButton.icon(
-                    onPressed: widget.canEdit && !saving ? () async {
-                      await _refreshReference();
-                      if (!mounted) return;
-                      if (latestReferenceRevision != null && referenceRevision != latestReferenceRevision) {
-                        setState(() { referenceRevision = latestReferenceRevision; referenceBindings = {}; dirty = true; });
-                      }
-                    } : null,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('ใช้รุ่นล่าสุด'),
+                  LayoutBuilder(
+                    builder: (context, constraints) => Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: constraints.maxWidth < 260
+                              ? constraints.maxWidth
+                              : 260,
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: !useReferenceTemplate
+                                ? 'CUSTOM'
+                                : useHtmlTemplate
+                                ? 'HTML'
+                                : 'TEMPLATE',
+                            decoration: const InputDecoration(
+                              labelText: 'รูปแบบหน้าแรก',
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: 'CUSTOM',
+                                child: Text('กำหนดเอง'),
+                              ),
+                              const DropdownMenuItem(
+                                value: 'HTML',
+                                child: Text('เลือกจากต้นแบบ HTML'),
+                              ),
+                              if (useReferenceTemplate && !useHtmlTemplate)
+                                const DropdownMenuItem(
+                                  value: 'TEMPLATE',
+                                  enabled: false,
+                                  child: Text('ต้นแบบ Flutter (รูปแบบเดิม)'),
+                                ),
+                            ],
+                            onChanged: widget.canEdit && !saving
+                                ? (value) => setState(() {
+                                    _rememberHtmlSelection();
+                                    if (value == 'HTML')
+                                      _restoreHtmlSlot(referenceSlot);
+                                    useReferenceTemplate = value != 'CUSTOM';
+                                    useHtmlTemplate = value == 'HTML';
+                                    if (useReferenceTemplate)
+                                      referenceRevision ??=
+                                          latestReferenceRevision;
+                                    dirty = true;
+                                    if (useReferenceTemplate &&
+                                        referenceRevision == null)
+                                      _refreshReference();
+                                  })
+                                : null,
+                          ),
+                        ),
+                        if (useReferenceTemplate) ...[
+                          if (useHtmlTemplate) ...[
+                            SizedBox(
+                              width: constraints.maxWidth < 190
+                                  ? constraints.maxWidth
+                                  : 190,
+                              child: DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                initialValue: referenceSlot,
+                                decoration: const InputDecoration(
+                                  labelText: 'ต้นแบบ',
+                                ),
+                                items: [
+                                  for (var slot = 1; slot <= 10; slot++)
+                                    DropdownMenuItem(
+                                      value: slot,
+                                      enabled: availableReferences.containsKey(
+                                        slot,
+                                      ),
+                                      child: Text(
+                                        'แบบที่ $slot${availableReferences.containsKey(slot) ? '' : ' (ยังไม่นำเข้า)'}',
+                                      ),
+                                    ),
+                                ],
+                                onChanged: widget.canEdit && !saving
+                                    ? (slot) {
+                                        if (slot == null) return;
+                                        setState(() {
+                                          _rememberHtmlSelection();
+                                          _restoreHtmlSlot(slot);
+                                          dirty = true;
+                                        });
+                                      }
+                                    : null,
+                              ),
+                            ),
+                          ],
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              Text(
+                                latestReferenceRevision == null
+                                    ? 'ยังไม่พบต้นแบบ กรุณานำเข้าใน Tab กำหนดต้นแบบ'
+                                    : 'ต้นแบบแบบที่ $referenceSlot',
+                              ),
+                              TextButton.icon(
+                                onPressed: widget.canEdit && !saving
+                                    ? () async {
+                                        await _refreshReference();
+                                        if (!mounted) return;
+                                        if (latestReferenceRevision != null &&
+                                            referenceRevision !=
+                                                latestReferenceRevision) {
+                                          setState(() {
+                                            referenceRevision =
+                                                latestReferenceRevision;
+                                            referenceBindings = {};
+                                            dirty = true;
+                                          });
+                                        }
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('ใช้รุ่นล่าสุด'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ]),
-              ],
+                  if (useReferenceTemplate) ...[
+                    if (useHtmlTemplate) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        referenceSlot == 1
+                            ? 'ข่าวสารแสดงใน Slider และกิจกรรมแสดงในภาพกิจกรรม ส่วนที่ยังไม่ได้จับคู่แสดงตามต้นแบบ'
+                            : 'กำหนดพื้นที่ทุกประเภทที่เลือกแสดง และพื้นที่ที่ต้องการซ่อน เพื่อไม่ให้ข้อมูลตัวอย่างของต้นแบบปรากฏ',
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        referenceSections.isEmpty
+                            ? 'ยังไม่ได้เลือกข้อมูลที่จะแสดง'
+                            : 'ข้อมูลที่เลือกแสดง: ${referenceSections.map((type) => referenceSectionLabels[type] ?? type).join(', ')}',
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (!useHtmlTemplate) const Text('เลือกข้อมูลที่แสดง'),
+                    if (!useHtmlTemplate)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final entry in referenceSectionLabels.entries)
+                            FilterChip(
+                              label: Text(entry.value),
+                              selected: referenceSections.contains(entry.key),
+                              onSelected: widget.canEdit && !saving
+                                  ? (value) => setState(() {
+                                      if (value) {
+                                        referenceSections.add(entry.key);
+                                      } else {
+                                        referenceSections.remove(entry.key);
+                                      }
+                                      dirty = true;
+                                    })
+                                  : null,
+                            ),
+                        ],
+                      ),
+                  ],
                 ],
-              )),
-              if (useReferenceTemplate) ...[
-                if (useHtmlTemplate) ...[
-                  const SizedBox(height: 8),
-                  Text('กำหนดพื้นที่ทุกประเภทที่เลือกแสดง และพื้นที่ที่ต้องการซ่อน เพื่อไม่ให้ข้อมูลตัวอย่างของต้นแบบปรากฏ'),
-                  const SizedBox(height: 8),
-                  Text(referenceSections.isEmpty
-                      ? 'ยังไม่ได้เลือกข้อมูลที่จะแสดง'
-                      : 'ข้อมูลที่เลือกแสดง: ${referenceSections.map((type) => referenceSectionLabels[type] ?? type).join(', ')}'),
-                  const SizedBox(height: 8),
-                ],
-                if (!useHtmlTemplate) const Text('เลือกข้อมูลที่แสดง'),
-                if (!useHtmlTemplate) Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final entry in referenceSectionLabels.entries)
-                    FilterChip(label: Text(entry.value), selected: referenceSections.contains(entry.key),
-                      onSelected: widget.canEdit && !saving ? (value) => setState(() {
-                        if (value) { referenceSections.add(entry.key); } else { referenceSections.remove(entry.key); }
-                        dirty = true;
-                      }) : null),
-                ]),
-              ],
-            ],
-          ))),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           if (useReferenceTemplate && useHtmlTemplate) ...[
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _brandSettings(),
-                  const SizedBox(height: 12),
-                  const Text('เลือกข้อมูลที่แสดง'),
-                  Wrap(spacing: 8, runSpacing: 4, children: [
-                    for (final entry in referenceSectionLabels.entries)
-                      FilterChip(label: Text(entry.value), selected: referenceSections.contains(entry.key),
-                        onSelected: widget.canEdit && !saving ? (value) => setState(() {
-                          if (value) { referenceSections.add(entry.key); } else { referenceSections.remove(entry.key); }
-                          dirty = true;
-                        }) : null),
-                  ]),
-                  if (referenceSections.any((key) => key != 'LOGIN' && !referenceBindings.containsKey(key)))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'ยังต้องกำหนดตำแหน่งบนต้นแบบ: ${referenceSections.where((key) => key != 'LOGIN' && !referenceBindings.containsKey(key)).map((key) => referenceSectionLabels[key] ?? key).join(', ')}',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
-                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _brandSettings(),
+                    const SizedBox(height: 12),
+                    const Text('เลือกข้อมูลที่แสดง'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final entry in referenceSectionLabels.entries)
+                          FilterChip(
+                            label: Text(entry.value),
+                            selected: referenceSections.contains(entry.key),
+                            onSelected: widget.canEdit && !saving
+                                ? (value) => setState(() {
+                                    if (value) {
+                                      referenceSections.add(entry.key);
+                                    } else {
+                                      referenceSections.remove(entry.key);
+                                    }
+                                    dirty = true;
+                                  })
+                                : null,
+                          ),
+                      ],
                     ),
-                ]),
+                    if (referenceSlot != 1 &&
+                        referenceSections.any(
+                          (key) =>
+                              key != 'LOGIN' &&
+                              !referenceBindings.containsKey(key),
+                        ))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'ยังต้องกำหนดตำแหน่งบนต้นแบบ: ${referenceSections.where((key) => key != 'LOGIN' && !referenceBindings.containsKey(key)).map((key) => referenceSectionLabels[key] ?? key).join(', ')}',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 12),
           ],
-          if (useHtmlTemplate && useReferenceTemplate && referenceRevision != null && !_confirmingPublish)
+          if (useHtmlTemplate &&
+              useReferenceTemplate &&
+              referenceRevision != null &&
+              !_confirmingPublish)
             SizedBox(
               height: 720,
               child: FutureBuilder<dynamic>(
                 key: ValueKey(referenceRevision),
-                future: _templateHtml.putIfAbsent(referenceRevision!, () => widget.api.post('/api/intranet-public/templates/revisions/$referenceRevision')),
+                future: _templateHtml.putIfAbsent(
+                  referenceRevision!,
+                  () => widget.api.post(
+                    '/api/intranet-public/templates/revisions/$referenceRevision',
+                  ),
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return Center(child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('โหลดต้นแบบไม่สำเร็จ กรุณาลองอีกครั้ง'),
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: () => setState(() => _templateHtml.remove(referenceRevision)),
-                          child: const Text('ลองอีกครั้ง'),
-                        ),
-                        if (latestReferenceRevision != null && latestReferenceRevision != referenceRevision)
-                          TextButton(
-                            onPressed: () => setState(() {
-                              referenceRevision = latestReferenceRevision;
-                              referenceBindings = {};
-                              dirty = true;
-                            }),
-                            child: const Text('ใช้ต้นแบบรุ่นล่าสุด'),
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('โหลดต้นแบบไม่สำเร็จ กรุณาลองอีกครั้ง'),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: () => setState(
+                              () => _templateHtml.remove(referenceRevision),
+                            ),
+                            child: const Text('ลองอีกครั้ง'),
                           ),
-                      ],
-                    ));
+                          if (latestReferenceRevision != null &&
+                              latestReferenceRevision != referenceRevision)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                referenceRevision = latestReferenceRevision;
+                                referenceBindings = {};
+                                dirty = true;
+                              }),
+                              child: const Text('ใช้ต้นแบบรุ่นล่าสุด'),
+                            ),
+                        ],
+                      ),
+                    );
                   }
-                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  if (!snapshot.hasData)
+                    return const Center(child: CircularProgressIndicator());
                   final result = snapshot.data;
                   if (result is! Map || result['html'] is! String) {
-                    return Center(child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('ข้อมูลต้นแบบไม่ถูกต้อง กรุณาลองอีกครั้ง'),
-                      OutlinedButton(
-                        onPressed: () => setState(() => _templateHtml.remove(referenceRevision)),
-                        child: const Text('ลองอีกครั้ง'),
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('ข้อมูลต้นแบบไม่ถูกต้อง กรุณาลองอีกครั้ง'),
+                          OutlinedButton(
+                            onPressed: () => setState(
+                              () => _templateHtml.remove(referenceRevision),
+                            ),
+                            child: const Text('ลองอีกครั้ง'),
+                          ),
+                        ],
                       ),
-                    ],
-                    ));
+                    );
+                  }
+                  if (referenceSlot == 1) {
+                    final style = templateOneStyle(referenceSections);
+                    return IntranetTemplatePreview(
+                      key: ValueKey((referenceRevision, style)),
+                      html: '${result['html']}$style',
+                    );
                   }
                   return IntranetTemplateMapper(
                     key: ValueKey(referenceRevision),
@@ -1400,281 +1710,298 @@ class IntranetPublicEditorState extends State<IntranetPublicEditor> {
                     sections: referenceSectionLabels,
                     bindings: referenceBindings,
                     visibleSections: referenceSections,
-                    onChanged: (value) => setState(() { referenceBindings = value; dirty = true; }),
-                    onVisibilityChanged: (value) => setState(() { referenceSections..clear()..addAll(value); dirty = true; }),
+                    onChanged: (value) => setState(() {
+                      referenceBindings = value;
+                      dirty = true;
+                    }),
+                    onVisibilityChanged: (value) => setState(() {
+                      referenceSections
+                        ..clear()
+                        ..addAll(value);
+                      dirty = true;
+                    }),
                   );
                 },
               ),
             ),
           if (!useReferenceTemplate) ...[
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'ตั้งค่าหน้าแรก',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  _brandSettings(),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Checkbox(
-                            value: pageSettings['showTopBar'] != false,
-                            onChanged: widget.canEdit && !saving
-                                ? (value) => setState(() {
-                                    pageSettings['showTopBar'] = value == true;
-                                    dirty = true;
-                                  })
-                                : null,
-                          ),
-                          const Text('แสดงแถบด้านบน พร้อมโลโก้และปุ่ม Login'),
-                        ],
-                      ),
-                      for (final entry in const [
-                        ('buttonColor', 'สีพื้นปุ่ม Login'),
-                        ('buttonTextColor', 'สีอักษรปุ่ม Login'),
-                        ('topBackgroundColor', 'สีพื้นแถบบน'),
-                        ('topTextColor', 'สีอักษรแถบบน'),
-                      ])
-                        OutlinedButton.icon(
-                          onPressed: widget.canEdit && !saving
-                              ? () => chooseHeaderColor(pageSettings, entry.$1)
-                              : null,
-                          icon: pageColorSample(entry.$1),
-                          label: Text(
-                            '${entry.$2} ${pageSettings[entry.$1]}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (pageSettings['showTopBar'] != false) ...[
-                    const SizedBox(height: 12),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final text = TextFormField(
-                          style: const TextStyle(fontSize: 14),
-                          initialValue:
-                              pageSettings['topText'] as String? ?? '',
-                          maxLength: 200,
-                          enabled: widget.canEdit && !saving,
-                          decoration: const InputDecoration(
-                            labelText: 'ข้อความแถบด้านบน',
-                            counterText: '',
-                          ),
-                          onChanged: (value) {
-                            pageSettings['topText'] = value;
-                            setState(() => dirty = true);
-                          },
-                        );
-                        final size = TextFormField(
-                          style: const TextStyle(fontSize: 14),
-                          initialValue: '${pageSettings['topTextSize'] ?? 14}',
-                          enabled: widget.canEdit && !saving,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'ขนาดอักษร (px)',
-                            helperText: '10–72',
-                          ),
-                          onChanged: (value) {
-                            pageSettings['topTextSize'] = int.tryParse(value);
-                            setState(() => dirty = true);
-                          },
-                        );
-                        final height = TextFormField(
-                          style: const TextStyle(fontSize: 14),
-                          initialValue: '${pageSettings['topBarHeight'] ?? 64}',
-                          enabled: widget.canEdit && !saving,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'ความสูงแถบบน (px)',
-                            helperText: '56–240',
-                          ),
-                          onChanged: (value) {
-                            pageSettings['topBarHeight'] = int.tryParse(value);
-                            setState(() => dirty = true);
-                          },
-                        );
-                        return constraints.maxWidth < 500
-                            ? Column(
-                                children: [
-                                  text,
-                                  const SizedBox(height: 12),
-                                  height,
-                                  const SizedBox(height: 12),
-                                  size,
-                                ],
-                              )
-                            : Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: text),
-                                  const SizedBox(width: 12),
-                                  SizedBox(width: 170, child: height),
-                                  const SizedBox(width: 12),
-                                  SizedBox(width: 150, child: size),
-                                ],
-                              );
-                      },
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'ตั้งค่าหน้าแรก',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Checkbox(
-                            value: pageSettings['showMessage'] == true,
-                            onChanged: widget.canEdit && !saving
-                                ? (value) => setState(() {
-                                    pageSettings['showMessage'] = value == true;
-                                    dirty = true;
-                                  })
+                    _brandSettings(),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: pageSettings['showTopBar'] != false,
+                              onChanged: widget.canEdit && !saving
+                                  ? (value) => setState(() {
+                                      pageSettings['showTopBar'] =
+                                          value == true;
+                                      dirty = true;
+                                    })
+                                  : null,
+                            ),
+                            const Text('แสดงแถบด้านบน พร้อมโลโก้และปุ่ม Login'),
+                          ],
+                        ),
+                        for (final entry in const [
+                          ('buttonColor', 'สีพื้นปุ่ม Login'),
+                          ('buttonTextColor', 'สีอักษรปุ่ม Login'),
+                          ('topBackgroundColor', 'สีพื้นแถบบน'),
+                          ('topTextColor', 'สีอักษรแถบบน'),
+                        ])
+                          OutlinedButton.icon(
+                            onPressed: widget.canEdit && !saving
+                                ? () =>
+                                      chooseHeaderColor(pageSettings, entry.$1)
                                 : null,
+                            icon: pageColorSample(entry.$1),
+                            label: Text(
+                              '${entry.$2} ${pageSettings[entry.$1]}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
-                          const Text('แสดงแถบข้อความ'),
-                        ],
+                      ],
+                    ),
+                    if (pageSettings['showTopBar'] != false) ...[
+                      const SizedBox(height: 12),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final text = TextFormField(
+                            style: const TextStyle(fontSize: 14),
+                            initialValue:
+                                pageSettings['topText'] as String? ?? '',
+                            maxLength: 200,
+                            enabled: widget.canEdit && !saving,
+                            decoration: const InputDecoration(
+                              labelText: 'ข้อความแถบด้านบน',
+                              counterText: '',
+                            ),
+                            onChanged: (value) {
+                              pageSettings['topText'] = value;
+                              setState(() => dirty = true);
+                            },
+                          );
+                          final size = TextFormField(
+                            style: const TextStyle(fontSize: 14),
+                            initialValue:
+                                '${pageSettings['topTextSize'] ?? 14}',
+                            enabled: widget.canEdit && !saving,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'ขนาดอักษร (px)',
+                              helperText: '10–72',
+                            ),
+                            onChanged: (value) {
+                              pageSettings['topTextSize'] = int.tryParse(value);
+                              setState(() => dirty = true);
+                            },
+                          );
+                          final height = TextFormField(
+                            style: const TextStyle(fontSize: 14),
+                            initialValue:
+                                '${pageSettings['topBarHeight'] ?? 64}',
+                            enabled: widget.canEdit && !saving,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'ความสูงแถบบน (px)',
+                              helperText: '56–240',
+                            ),
+                            onChanged: (value) {
+                              pageSettings['topBarHeight'] = int.tryParse(
+                                value,
+                              );
+                              setState(() => dirty = true);
+                            },
+                          );
+                          return constraints.maxWidth < 500
+                              ? Column(
+                                  children: [
+                                    text,
+                                    const SizedBox(height: 12),
+                                    height,
+                                    const SizedBox(height: 12),
+                                    size,
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: text),
+                                    const SizedBox(width: 12),
+                                    SizedBox(width: 170, child: height),
+                                    const SizedBox(width: 12),
+                                    SizedBox(width: 150, child: size),
+                                  ],
+                                );
+                        },
                       ),
-                      for (final entry in const [
-                        ('backgroundColor', 'สีพื้นหลัง'),
-                        ('textColor', 'สีอักษรหน้าแรก'),
-                      ])
-                        OutlinedButton.icon(
-                          onPressed: widget.canEdit && !saving
-                              ? () => chooseHeaderColor(pageSettings, entry.$1)
-                              : null,
-                          icon: pageColorSample(entry.$1),
-                          label: Text(
-                            '${entry.$2} ${pageSettings[entry.$1]}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
                     ],
-                  ),
-                  if (pageSettings['showMessage'] == true)
-                    const SizedBox(height: 16),
-                  if (pageSettings['showMessage'] == true)
-                    for (var i = 0; i < 3; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final line =
-                                (pageSettings['messageLines'] as List)[i]
-                                    as Map;
-                            final text = TextFormField(
-                              style: const TextStyle(fontSize: 14),
-                              key: ValueKey('message-text-$i'),
-                              initialValue: line['text'] as String? ?? '',
-                              enabled: widget.canEdit && !saving,
-                              maxLength: 200,
-                              decoration: InputDecoration(
-                                labelText: 'ข้อความบรรทัดที่ ${i + 1}',
-                                counterText: '',
-                              ),
-                              onChanged: (value) {
-                                line['text'] = value;
-                                setState(() => dirty = true);
-                              },
-                            );
-                            final size = TextFormField(
-                              style: const TextStyle(fontSize: 14),
-                              key: ValueKey('message-size-$i'),
-                              initialValue: '${line['size'] ?? 15}',
-                              enabled: widget.canEdit && !saving,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'ขนาดอักษร (px)',
-                                helperText: '10–72',
-                              ),
-                              onChanged: (value) {
-                                line['size'] = int.tryParse(value);
-                                setState(() => dirty = true);
-                              },
-                            );
-                            return constraints.maxWidth < 400
-                                ? Column(
-                                    children: [
-                                      text,
-                                      const SizedBox(height: 12),
-                                      size,
-                                    ],
-                                  )
-                                : Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(child: text),
-                                      const SizedBox(width: 12),
-                                      SizedBox(width: 150, child: size),
-                                    ],
-                                  );
-                          },
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: pageSettings['showMessage'] == true,
+                              onChanged: widget.canEdit && !saving
+                                  ? (value) => setState(() {
+                                      pageSettings['showMessage'] =
+                                          value == true;
+                                      dirty = true;
+                                    })
+                                  : null,
+                            ),
+                            const Text('แสดงแถบข้อความ'),
+                          ],
                         ),
-                      ),
-                  const SizedBox(height: 12),
-                ],
+                        for (final entry in const [
+                          ('backgroundColor', 'สีพื้นหลัง'),
+                          ('textColor', 'สีอักษรหน้าแรก'),
+                        ])
+                          OutlinedButton.icon(
+                            onPressed: widget.canEdit && !saving
+                                ? () =>
+                                      chooseHeaderColor(pageSettings, entry.$1)
+                                : null,
+                            icon: pageColorSample(entry.$1),
+                            label: Text(
+                              '${entry.$2} ${pageSettings[entry.$1]}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (pageSettings['showMessage'] == true)
+                      const SizedBox(height: 16),
+                    if (pageSettings['showMessage'] == true)
+                      for (var i = 0; i < 3; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final line =
+                                  (pageSettings['messageLines'] as List)[i]
+                                      as Map;
+                              final text = TextFormField(
+                                style: const TextStyle(fontSize: 14),
+                                key: ValueKey('message-text-$i'),
+                                initialValue: line['text'] as String? ?? '',
+                                enabled: widget.canEdit && !saving,
+                                maxLength: 200,
+                                decoration: InputDecoration(
+                                  labelText: 'ข้อความบรรทัดที่ ${i + 1}',
+                                  counterText: '',
+                                ),
+                                onChanged: (value) {
+                                  line['text'] = value;
+                                  setState(() => dirty = true);
+                                },
+                              );
+                              final size = TextFormField(
+                                style: const TextStyle(fontSize: 14),
+                                key: ValueKey('message-size-$i'),
+                                initialValue: '${line['size'] ?? 15}',
+                                enabled: widget.canEdit && !saving,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'ขนาดอักษร (px)',
+                                  helperText: '10–72',
+                                ),
+                                onChanged: (value) {
+                                  line['size'] = int.tryParse(value);
+                                  setState(() => dirty = true);
+                                },
+                              );
+                              return constraints.maxWidth < 400
+                                  ? Column(
+                                      children: [
+                                        text,
+                                        const SizedBox(height: 12),
+                                        size,
+                                      ],
+                                    )
+                                  : Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(child: text),
+                                        const SizedBox(width: 12),
+                                        SizedBox(width: 150, child: size),
+                                      ],
+                                    );
+                            },
+                          ),
+                        ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth <= 600) return const SizedBox.shrink();
-              return Row(
-                children: [
-                  for (var column = 1; column <= 4; column++)
-                    Expanded(
-                      child: DragTarget<int>(
-                        onWillAcceptWithDetails: (_) =>
-                            widget.canEdit && !saving,
-                        onAcceptWithDetails: (details) => setState(() {
-                          final item = blocks[details.data];
-                          final width =
-                              (item['width'] as num?)?.toInt() ??
-                              (item['zone'] == 'SIDE' ? 1 : 3);
-                          item['column'] = column.clamp(1, 5 - width);
-                          dirty = true;
-                        }),
-                        builder: (context, candidates, _) => Container(
-                          margin: const EdgeInsets.only(right: 8, bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: candidates.isNotEmpty
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'คอลัมน์ $column',
-                            textAlign: TextAlign.center,
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth <= 600) return const SizedBox.shrink();
+                return Row(
+                  children: [
+                    for (var column = 1; column <= 4; column++)
+                      Expanded(
+                        child: DragTarget<int>(
+                          onWillAcceptWithDetails: (_) =>
+                              widget.canEdit && !saving,
+                          onAcceptWithDetails: (details) => setState(() {
+                            final item = blocks[details.data];
+                            final width =
+                                (item['width'] as num?)?.toInt() ??
+                                (item['zone'] == 'SIDE' ? 1 : 3);
+                            item['column'] = column.clamp(1, 5 - width);
+                            dirty = true;
+                          }),
+                          builder: (context, candidates, _) => Container(
+                            margin: const EdgeInsets.only(right: 8, bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: candidates.isNotEmpty
+                                  ? Theme.of(
+                                      context,
+                                    ).colorScheme.primaryContainer
+                                  : Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'คอลัมน์ $column',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
-          ),
-          designGrid(),
-          const SizedBox(height: 12),
+                  ],
+                );
+              },
+            ),
+            designGrid(),
+            const SizedBox(height: 12),
           ],
-
         ],
       ),
     );
