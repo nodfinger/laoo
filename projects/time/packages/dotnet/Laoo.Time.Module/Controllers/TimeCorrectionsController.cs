@@ -567,24 +567,8 @@ VALUES(@C,@R,@Detail,@E,@D,@Rule,@Name,@Endpoint,@Value,@Previous,@U,NEWID());
     private static async Task<List<Session>> EffectiveSessions(SqlConnection c, SqlTransaction? tx,
         long companyId, long employeeId, DateOnly workDate, CancellationToken token)
     {
-        await using var q = new SqlCommand("""
-WITH EffectiveShift AS
-(
- SELECT COALESCE(O.ShiftTemplateID,RD.ShiftTemplateID) ShiftTemplateID
- FROM (VALUES(1)) X(N)
- OUTER APPLY(SELECT TOP(1) SO.ShiftTemplateID,SO.IsDayOff FROM dbo.TDTMScheduleOverride SO
-   WHERE SO.CompanyID=@C AND SO.EmployeeID=@E AND SO.WorkDate=@D AND SO.IsActive=1 ORDER BY SO.ScheduleOverrideID DESC) O
- OUTER APPLY(SELECT TOP(1) A.WorkScheduleGroupID FROM dbo.TDTMWorkScheduleGroupAssignment A
-   WHERE A.CompanyID=@C AND A.EmployeeID=@E AND A.IsActive=1 AND A.EffectiveFrom<=@D AND(A.EffectiveTo IS NULL OR A.EffectiveTo>=@D) ORDER BY A.EffectiveFrom DESC) A
- OUTER APPLY(SELECT TOP(1) G.RotationPatternID,G.AnchorDate FROM dbo.TDTMGroupShiftRotation G
-   WHERE G.CompanyID=@C AND G.WorkScheduleGroupID=A.WorkScheduleGroupID AND G.IsActive=1 AND G.EffectiveFrom<=@D AND(G.EffectiveTo IS NULL OR G.EffectiveTo>=@D) ORDER BY G.EffectiveFrom DESC) G
- OUTER APPLY(SELECT TOP(1) V.RotationPatternVersionID,V.CycleDays FROM dbo.TDTMRotationPatternVersion V
-   WHERE V.CompanyID=@C AND V.RotationPatternID=G.RotationPatternID AND V.IsActive=1 AND V.EffectiveFrom<=@D AND(V.EffectiveTo IS NULL OR V.EffectiveTo>=@D) ORDER BY V.EffectiveFrom DESC) V
- OUTER APPLY(SELECT TOP(1) D.ShiftTemplateID,D.IsDayOff FROM dbo.TDTMRotationDay D
-   WHERE D.CompanyID=@C AND D.RotationPatternVersionID=V.RotationPatternVersionID
-     AND D.DayNo=((DATEDIFF(day,G.AnchorDate,@D)%V.CycleDays+V.CycleDays)%V.CycleDays)+1) RD
- WHERE ISNULL(O.IsDayOff,ISNULL(RD.IsDayOff,1))=0
-), EffectiveVersion AS
+        await using var q = new SqlCommand(EffectiveScheduleSql.Cte + """
+, EffectiveVersion AS
 (
  SELECT TOP(1) V.ShiftTemplateVersionID FROM EffectiveShift S
  JOIN dbo.TDTMShiftTemplateVersion V ON V.CompanyID=@C AND V.ShiftTemplateID=S.ShiftTemplateID

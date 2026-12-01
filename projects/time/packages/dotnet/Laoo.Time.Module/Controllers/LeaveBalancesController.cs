@@ -33,17 +33,17 @@ public sealed class LeaveBalancesController(IConfiguration configuration) : Cont
         await using var c = await Open(token);
         if (!await Can(c, menu, token)) return Forbid();
         var self = await EmployeeForUser(c, companyId, userId, token);
-        var employeeCandidates = new List<(long Id, string Code, string Name)>();
-        await using (var q = new SqlCommand("SELECT EmployeeID,EmployeeCode,FullName FROM dbo.TDADEmployee WHERE CompanyID=@C AND IsActive=1 AND(@E IS NULL OR EmployeeID=@E) ORDER BY EmployeeCode", c))
+        var employeeCandidates = new List<(long Id, string Code, string Name, long? DepartmentId, string? NickName)>();
+        await using (var q = new SqlCommand("SELECT EmployeeID,EmployeeCode,FullName,DepartmentOrgUnitID,NickName FROM dbo.TDADEmployee WHERE CompanyID=@C AND IsActive=1 AND(@E IS NULL OR EmployeeID=@E) ORDER BY EmployeeCode", c))
         {
             Add(q, "@C", SqlDbType.BigInt, companyId); Add(q, "@E", SqlDbType.BigInt, mine ? self : null);
             await using var r = await q.ExecuteReaderAsync(token);
-            while (await r.ReadAsync(token)) employeeCandidates.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+            while (await r.ReadAsync(token)) employeeCandidates.Add((r.GetInt64(0), r.GetString(1), r.GetString(2),r.IsDBNull(3)?null:r.GetInt64(3),r.IsDBNull(4)?null:r.GetString(4)));
         }
         var employees = new List<object>();
         foreach (var employee in employeeCandidates)
             if (mine || await InScope(c, companyId, userId, employee.Id, token))
-                employees.Add(new { id = employee.Id, code = employee.Code, name = employee.Name });
+                employees.Add(new { id = employee.Id, code = employee.Code, name = employee.Name, departmentId=employee.DepartmentId, nickName=employee.NickName });
         var branches = new List<object>();
         await using (var q = new SqlCommand("SELECT BranchID,BranchCode,BranchNameTH FROM dbo.TDADBranch WHERE CompanyID=@C AND IsActive=1 ORDER BY BranchCode", c))
         { Add(q, "@C", SqlDbType.BigInt, companyId); await using var r = await q.ExecuteReaderAsync(token); while (await r.ReadAsync(token)) branches.Add(new { id = r.GetInt64(0), code = r.GetString(1), name = r.GetString(2) }); }

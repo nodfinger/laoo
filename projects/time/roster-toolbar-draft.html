@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>จัดเวร · ต้นแบบแถบตัวกรอง</title>
+<style>
+  :root{--primary:#673ab7;--tint:color-mix(in srgb,var(--primary) 9%,white);--line:#e5dfec;--muted:#606774;color:#252733;font:15px/1.55 "Leelawadee UI",Tahoma,sans-serif}
+  *{box-sizing:border-box}body{margin:0;background:#f6f6f9;padding:clamp(8px,2vw,32px)}
+  main{background:white;border:1px solid var(--line);border-radius:4px}
+  header,.filters,.result{padding:16px clamp(12px,2vw,28px)}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+  h1{font-size:22px;margin:0}h1 span{color:var(--primary);margin-right:8px}
+  button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}
+  button,input,select,.period{border:1px solid var(--line);border-radius:4px;background:white}
+  button:focus-visible,input:focus-visible,select:focus-visible,.period:focus-within{outline:2px solid var(--primary);outline-offset:1px}
+  nav{display:flex;gap:4px}nav button{height:40px;padding:0 16px;color:var(--primary)}nav [aria-pressed=true]{background:var(--tint);border-color:var(--primary);font-weight:700}
+  .filters{display:grid;grid-template-columns:minmax(245px,1.1fr) repeat(2,minmax(145px,1fr)) minmax(190px,1.3fr);gap:8px;align-items:end}
+  label,.field{display:grid;gap:4px;color:var(--muted);font-size:13px}
+  select,input,.period{width:100%;min-width:0;height:40px;padding:0 10px;color:#252733;font-size:14px}
+  .pager{display:flex;align-items:center;gap:4px}.pager button{height:40px;min-width:32px;color:var(--primary);font-size:22px}
+  .period{position:relative;display:grid;place-items:center;color:var(--primary);font-weight:600;white-space:nowrap}
+  .period input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+  .result{padding-top:0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:990px;text-align:left;font-size:14px}
+  th,td{padding:10px 8px;border-bottom:1px solid var(--line)}th,.weekday{background:var(--tint);color:var(--primary);font-weight:600}th small,td small{display:block;color:var(--muted)}
+  td select{width:100%;min-width:86px;height:34px}td select.holiday{color:#b42323}
+  .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+  .grid>*{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px}.weekday{text-align:center}
+  .day{min-height:80px}.empty{background:#fafafa}.day small{display:table;margin-top:4px;padding:1px 5px;border-radius:4px;background:var(--tint);color:var(--primary)}
+  [hidden]{display:none!important}@media(max-width:900px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:560px){.filters{grid-template-columns:minmax(0,1fr)}.day{min-height:56px}.grid>*{padding:4px}.day small{font-size:10px}}
+</style>
+<main>
+  <header><h1><span aria-hidden="true">▥</span>จัดเวร</h1><nav aria-label="มุมมองจัดเวร"><button id="month" aria-pressed="true">ปฏิทินรายเดือน</button><button id="week" aria-pressed="false">ตาราง</button></nav></header>
+  <section class="filters" aria-label="ตัวกรอง">
+    <div class="field"><span id="periodLabel">ช่วงวันที่</span><div class="pager"><button id="prev"></button><label class="period"><span id="range"></span><input id="picker" type="date" aria-labelledby="periodLabel"></label><button id="next"></button></div></div>
+    <label>แผนก<select id="dept"><option value="">ทุกแผนก</option></select></label>
+    <label>กลุ่มตารางทำงาน<select id="group"><option value="">ทุกกลุ่ม</option></select></label>
+    <label>ค้นหาพนักงาน<input type="search" id="search" placeholder="ค้นหาชื่อหรือชื่อเล่น"></label>
+  </section>
+  <section class="result" aria-label="ข้อมูลจัดเวร"><div class="scroll"><table id="roster"></table></div><div class="grid" id="calendar" hidden></div></section>
+</main>
+<script>
+  const el=id=>document.getElementById(id);
+  const people=[
+    {name:'นลิน ใจดี',nick:'นิล',dept:'พัฒนาระบบ',group:'เข้าเวร A'},
+    {name:'ภาคิน ศรีสุข',nick:'คิน',dept:'พัฒนาระบบ',group:'เข้าเวร B'},
+    {name:'วารี สายชล',nick:'รี',dept:'รักษาความปลอดภัย',group:'เข้าเวร A'}
+  ];
+  for(const key of ['dept','group']){
+    for(const value of new Set(people.map(p=>p[key]))) el(key).add(new Option(value,value));
+  }
+  const weekdays=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+  const pad=n=>String(n).padStart(2,'0');
+  const iso=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
+  const label=d=>[pad(d.getDate()),pad(d.getMonth()+1),d.getFullYear()].join('/');
+  const plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
+  const cell=(parent,tag,text='')=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node};
+  let month=true,start=new Date(2026,11,1,12);
+  const entries=new Map([[people[0].name+'|2026-12-01','กะเช้า'],[people[1].name+'|2026-12-01','กะบ่าย']]);
+  function render(){
+    const visible=people.filter(p=>(!el('dept').value||p.dept===el('dept').value)&&(!el('group').value||p.group===el('group').value)&&(p.name+' '+p.nick).toLowerCase().includes(el('search').value.trim().toLowerCase()));
+    el('week').setAttribute('aria-pressed',String(!month));el('month').setAttribute('aria-pressed',String(month));
+    el('periodLabel').textContent=month?'เดือน':'ช่วงวันที่';
+    el('range').textContent=month?start.toLocaleDateString('th-TH-u-ca-gregory',{month:'long',year:'numeric'}):label(start)+' – '+label(plus(start,6));
+    const picker=el('picker');picker.type=month?'month':'date';picker.value=month?iso(start).slice(0,7):iso(start);
+    for(const [id,arrow,dir] of [['prev','‹','ก่อนหน้า'],['next','›','ถัดไป']]){
+      el(id).textContent=arrow;el(id).setAttribute('aria-label',(month?'เดือน':'สัปดาห์')+dir);
+    }
+    const table=el('roster'),grid=el('calendar');table.hidden=month;grid.hidden=!month;
+    if(month){
+      grid.replaceChildren();
+      for(const day of [...weekdays.slice(1),weekdays[0]]) cell(grid,'div',day).className='weekday';
+      const first=new Date(start.getFullYear(),start.getMonth(),1,12);
+      const offset=(first.getDay()+6)%7,last=new Date(start.getFullYear(),start.getMonth()+1,0).getDate();
+      for(let i=0;i<Math.ceil((offset+last)/7)*7;i++){
+        const day=i-offset+1,node=cell(grid,'div');
+        if(day<1||day>last){node.className='empty';continue}
+        node.className='day';node.textContent=day;
+        const count=visible.filter(p=>entries.has(p.name+'|'+iso(plus(first,day-1)))).length;
+        if(count)cell(node,'small',count+' คน');
+      }
+      return;
+    }
+    table.replaceChildren();const row=table.createTHead().insertRow();
+    for(const title of ['พนักงาน','กลุ่มตาราง'])cell(row,'th',title);
+    for(let i=0;i<7;i++){const d=plus(start,i);cell(cell(row,'th',weekdays[d.getDay()]),'small',label(d))}
+    const body=table.createTBody();
+    if(!visible.length)cell(body.insertRow(),'td','ไม่พบพนักงานตามตัวกรอง').colSpan=9;
+    for(const p of visible){
+      const r=body.insertRow();cell(r,'td',p.name+' ('+p.nick+')');cell(r,'td',p.group);
+      for(let i=0;i<7;i++){
+        const d=plus(start,i),key=p.name+'|'+iso(d),select=cell(cell(r,'td'),'select');
+        select.setAttribute('aria-label',p.name+' '+label(d));
+        for(const v of ['','กะเช้า','กะบ่าย','กะดึก','วันหยุด'])select.add(new Option(v||'ยังไม่กำหนด',v));
+        select.value=entries.get(key)||'';select.classList.toggle('holiday',select.value==='วันหยุด');
+        select.onchange=()=>{if(select.value)entries.set(key,select.value);else entries.delete(key);select.classList.toggle('holiday',select.value==='วันหยุด')};
+      }
+    }
+  }
+  el('week').onclick=()=>{month=false;render()};el('month').onclick=()=>{month=true;render()};
+  for(const [id,step] of [['prev',-1],['next',1]])el(id).onclick=()=>{start=month?new Date(start.getFullYear(),start.getMonth()+step,1,12):plus(start,step*7);render()};
+  el('picker').onclick=e=>{if(e.currentTarget.showPicker)e.currentTarget.showPicker()};
+  el('picker').onchange=e=>{if(e.target.value)start=new Date(e.target.value+(month?'-01':'')+'T12:00:00');render()};
+  for(const id of ['dept','group','search'])el(id).oninput=render;
+  render();
+</script>
+</html>

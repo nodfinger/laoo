@@ -20,6 +20,7 @@ abstract final class TimeMenuCodes {
   static const scheduleGroups = '27002';
   static const rotationPatterns = '27003';
   static const employeeSchedules = '27004';
+  static const dutyRoster = '27005';
   static const employeeSettings = '28001';
   static const systemSettings = '28002';
   static const timeCorrectionProxy = '26001';
@@ -56,6 +57,7 @@ abstract final class TimeRouteNames {
   static const scheduleGroups = 'timeScheduleGroups';
   static const rotationPatterns = 'timeRotationPatterns';
   static const employeeSchedules = 'timeEmployeeSchedules';
+  static const dutyRoster = 'timeDutyRoster';
   static const employeeSettings = 'timeEmployeeSettings';
   static const systemSettings = 'timeSystemSettings';
   static const timeCorrectionProxy = 'timeCorrectionProxy';
@@ -92,6 +94,7 @@ abstract final class TimeRoutePaths {
   static const scheduleGroups = '/company/time-schedule-groups';
   static const rotationPatterns = '/company/time-rotation-patterns';
   static const employeeSchedules = '/company/time-employee-schedules';
+  static const dutyRoster = '/company/time-duty-roster';
   static const employeeSettings = '/company/time-employee-settings';
   static const systemSettings = '/company/time-system-settings';
   static const timeCorrectionProxy = '/company/time-corrections';
@@ -122,14 +125,20 @@ abstract final class TimeRoutePaths {
   static const attendancePeriods = '/company/time-attendance-periods';
   static const attendanceSummaryReport =
       '/company/time-attendance-summary-report';
-  static const payrollExportProfiles =
-      '/company/time-payroll-export-profiles';
+  static const payrollExportProfiles = '/company/time-payroll-export-profiles';
   static const payrollExport = '/company/time-payroll-export';
-  static const payrollExportHistory =
-      '/company/time-payroll-export-history';
+  static const payrollExportHistory = '/company/time-payroll-export-history';
 }
 
 abstract final class TimeRoutes {
+  static const dutyRoster = FeatureRouteContract(
+    projectCode: TimeProject.code,
+    menuCode: TimeMenuCodes.dutyRoster,
+    screenType: 2,
+    routeName: TimeRouteNames.dutyRoster,
+    routePath: TimeRoutePaths.dutyRoster,
+    isImplemented: true,
+  );
   static const attendanceEvents = FeatureRouteContract(
     projectCode: TimeProject.code,
     menuCode: TimeMenuCodes.attendanceEvents,
@@ -403,6 +412,7 @@ abstract final class TimeRoutes {
   );
 
   static const all = <FeatureRouteContract>[
+    dutyRoster,
     attendanceEvents,
     attendanceResults,
     shiftTemplates,

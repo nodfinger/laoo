@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบเปลี่ยนกะเฉพาะวัน</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #ecebf0; color: #202a26; font: 16px "Segoe UI", Tahoma, sans-serif; }
+    .backdrop { min-height: 100vh; padding: 24px; background: #7778; display: grid; place-items: center; }
+    .dialog { width: min(1500px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: white; border-radius: 5px; box-shadow: 0 12px 35px #0003; }
+    header, footer { padding: 18px 24px; display: flex; align-items: center; gap: 12px; }
+    header { border-bottom: 1px solid #e3ddec; }
+    h1 { font-size: 23px; margin: 0; }
+    h2 { font-size: 19px; margin: 0 0 16px; }
+    .icon { color: #6637ba; font-size: 24px; }
+    .body { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; padding: 24px; overflow: auto; }
+    .history { min-width: 0; }
+    .form { border-left: 1px solid #e3ddec; padding-left: 24px; }
+    .filters { display: grid; grid-template-columns: repeat(2, minmax(130px, 1fr)) repeat(2, minmax(150px, 1.15fr)); gap: 12px; margin-bottom: 16px; }
+    label { display: block; color: #6237b0; font-size: 14px; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; height: 46px; border: 1px solid #a8b4ad; border-radius: 4px; background: white; color: #202a26; padding: 9px 12px; font: inherit; }
+    textarea { height: 88px; resize: vertical; }
+    .field { margin-bottom: 16px; }
+    .search-select { position: relative; }
+    .search-select input { padding-right: 38px; }
+    .search-select span { position: absolute; right: 12px; top: 10px; color: #52625b; font-size: 18px; pointer-events: none; }
+    .table-wrap { overflow-x: auto; border-top: 1px solid #e6dfef; }
+    table { width: 100%; min-width: 920px; border-collapse: collapse; }
+    th { text-align: left; background: #efe9f7; color: #6637ba; font-size: 15px; padding: 14px 12px; white-space: nowrap; }
+    td { padding: 14px 12px; border-bottom: 1px solid #e5e0eb; vertical-align: top; }
+    .day-off { color: #c51c1c; font-weight: 700; }
+    .muted { color: #647069; font-size: 14px; }
+    .empty { text-align: center; color: #647069; padding: 30px; }
+    .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
+    .check input { width: 18px; height: 18px; accent-color: #6637ba; }
+    .note { font-size: 14px; line-height: 1.5; color: #65716a; margin: 0 0 18px; }
+    button { border: 1px solid #6637ba; border-radius: 4px; padding: 11px 17px; background: white; color: #6637ba; font: inherit; font-weight: 600; cursor: pointer; }
+    .primary { background: #6637ba; color: white; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    footer { justify-content: flex-end; border-top: 1px solid #e3ddec; }
+    @media (max-width: 850px) { .body { grid-template-columns: 1fr; } .form { border-left: 0; border-top: 1px solid #e3ddec; padding: 20px 0 0; } .filters { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+    @media (max-width: 480px) { .backdrop { padding: 8px; } .dialog { max-height: calc(100vh - 16px); } .body { padding: 16px; } .filters { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="backdrop">
+    <main class="dialog" aria-label="เปลี่ยนกะเฉพาะวัน">
+      <header><span class="icon" aria-hidden="true">▦</span><h1>เปลี่ยนกะเฉพาะวัน</h1></header>
+      <div class="body">
+        <section class="history">
+          <h2>ประวัติการเปลี่ยนกะ</h2>
+          <div class="filters">
+            <div><label for="from">วันที่ทำงาน ตั้งแต่</label><input id="from" type="date" value="2026-11-01"></div>
+            <div><label for="to">ถึงวันที่</label><input id="to" type="date" value="2026-11-30"></div>
+            <div><label for="dept">แผนก</label><select id="dept"><option value="">ทุกแผนก</option><option>IT</option><option>ผลิต</option><option>รักษาความปลอดภัย</option></select></div>
+            <div><label for="employee-filter">พนักงาน</label><div class="search-select"><input id="employee-filter" type="search" placeholder="ค้นหาชื่อพนักงาน"><span>⌕</span></div></div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>แผนก</th><th>พนักงาน</th><th>วันที่ทำงาน</th><th>วันที่–เวลาเปลี่ยน</th><th>กะเดิม</th><th>กะใหม่</th><th>วันหยุด</th><th>ผู้เปลี่ยน</th><th>หมายเหตุ</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table></div>
+          <p class="muted" id="count"></p>
+        </section>
+        <section class="form">
+          <h2>กำหนดกะใหม่</h2>
+          <p class="note">การเปลี่ยนมีผลเฉพาะวันที่เลือก หากกะข้ามเที่ยงคืนให้เลือกวันที่เริ่มกะ</p>
+          <form id="change-form">
+            <div class="field"><label for="form-dept">แผนก</label><select id="form-dept"><option>ทุกแผนก</option><option>IT</option><option>ผลิต</option><option>รักษาความปลอดภัย</option></select></div>
+            <div class="field"><label for="form-employee">พนักงาน *</label><div class="search-select"><input id="form-employee" list="employees" placeholder="ค้นหาพนักงาน" required><span>⌕</span></div><datalist id="employees"><option value="โชคชัย วันดี"><option value="พรพิสุทธิ์ หอมาลัยกุล"><option value="สมชาย ใจดี"></datalist></div>
+            <div class="field"><label for="work-date">วันที่ทำงาน *</label><input id="work-date" type="date" value="2026-11-30" required></div>
+            <label class="check"><input id="off" type="checkbox">กำหนดเป็นวันหยุด</label>
+            <div class="field" id="shift-field"><label for="shift">กะใหม่ *</label><select id="shift"><option>กะเช้า</option><option>กะบ่าย</option><option>กะดึก</option></select></div>
+            <div class="field"><label for="reason">หมายเหตุ</label><textarea id="reason"></textarea></div>
+            <div class="form-actions"><button type="reset">ล้างข้อมูล</button><button class="primary" type="submit">บันทึก</button></div>
+          </form>
+        </section>
+      </div>
+      <footer><button type="button" onclick="window.close()">ปิด</button></footer>
+    </main>
+  </div>
+  <script>
+    const data = [
+      {department:'IT', employee:'โชคชัย วันดี', date:'2026-11-30', changed:'29/11/2026 15:30', old:'กะเช้า', shift:'กะดึก', user:'ผู้ดูแลระบบ', note:'สลับเวร'},
+      {department:'ผลิต', employee:'สมชาย ใจดี', date:'2026-11-29', changed:'28/11/2026 10:15', old:'กะบ่าย', shift:'กะเช้า', user:'หัวหน้างาน', note:'—'},
+      {department:'IT', employee:'พรพิสุทธิ์ หอมาลัยกุล', date:'2026-11-28', changed:'27/11/2026 16:20', old:'กะเช้า', shift:'วันหยุด', user:'ผู้ดูแลระบบ', note:'เปลี่ยนวันหยุด'}
+    ];
+    const formatDate = value => { const [year,month,day] = value.split('-'); return day + '/' + month + '/' + year; };
+    function render() {
+      const from = document.querySelector('#from').value;
+      const to = document.querySelector('#to').value;
+      const dept = document.querySelector('#dept').value;
+      const query = document.querySelector('#employee-filter').value.trim().toLowerCase();
+      const filtered = data.filter(row => (!from || row.date >= from) && (!to || row.date <= to) && (!dept || row.department === dept) && row.employee.toLowerCase().includes(query));
+      const rows = document.querySelector('#rows');
+      rows.replaceChildren();
+      for (const row of filtered) {
+        const tr = document.createElement('tr');
+        for (const value of [row.department,row.employee,formatDate(row.date),row.changed,row.old,row.shift,row.shift === 'วันหยุด' ? '✓' : '',row.user,row.note]) { const td=document.createElement('td'); td.textContent=value; if (value === '✓') { td.className='day-off'; td.setAttribute('aria-label','วันหยุด'); } tr.append(td); }
+        rows.append(tr);
+      }
+      if (!filtered.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=9; td.className='empty'; td.textContent='ไม่พบประวัติตามเงื่อนไขที่เลือก'; tr.append(td); rows.append(tr); }
+      document.querySelector('#count').textContent = 'แสดง ' + filtered.length + ' รายการ';
+    }
+    document.querySelectorAll('#from,#to,#dept,#employee-filter').forEach(input => input.addEventListener('input', render));
+    document.querySelector('#off').addEventListener('change', event => { document.querySelector('#shift-field').hidden = event.target.checked; });
+    document.querySelector('#change-form').addEventListener('submit', event => { event.preventDefault(); alert('ต้นแบบสำหรับตรวจหน้าจอ ข้อมูลตัวอย่างไม่ได้บันทึก'); });
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวอย่างแก้ไขกลุ่มตารางทำงาน</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f8;color:#24312d;font:16px/1.5 Tahoma,Arial,sans-serif}button,select,textarea{font:inherit}button{cursor:pointer;border-radius:4px}main{max-width:1180px;margin:32px auto;padding:0 16px}.dialog{background:#fff;border-radius:4px;box-shadow:0 5px 22px #0002}.head,.foot{padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}.head{border-bottom:1px solid #e4deec}.foot{border-top:1px solid #e4deec;justify-content:flex-end}h1{margin:0;font-size:22px}h2{margin:22px 0 12px;font-size:18px;color:#6036b3}.content{padding:8px 24px 22px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.field{border:1px solid #d8cde8;border-radius:4px;padding:10px 14px;min-height:68px}.label{color:#6036b3;font-size:14px}.value{font-weight:bold}select,textarea{width:100%;border:1px solid #cfc6dd;border-radius:4px;padding:12px;background:#fff;color:#24312d}textarea{resize:vertical;min-height:72px}.notice{background:#fff6e4;border-left:4px solid #ce951b;padding:12px 16px;margin:16px 0}.badge{background:#e9e2f5;color:#6036b3;border-radius:4px;padding:3px 9px}.red{color:#c62020}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px}th{text-align:left;background:#eee8f6;color:#6036b3}th,td{padding:11px 12px;border-bottom:1px solid #e4deec}.actions{display:flex;gap:10px}.outline,.primary{padding:10px 20px;border:1px solid #6338b5;background:#fff;color:#6338b5}.primary{background:#6338b5;color:#fff}.muted{color:#66736d}.overlay{position:fixed;inset:0;background:#0007;display:none;place-items:center;padding:18px}.overlay.open{display:grid}.confirm{background:#fff;border-radius:4px;max-width:550px;width:100%}.confirm .body{padding:20px 24px}.confirm p{margin:0 0 12px}@media(max-width:650px){.grid{grid-template-columns:1fr}.head,.foot{padding:14px 16px}.content{padding:4px 16px 18px}}
+</style>
+</head>
+<body>
+<main><section class="dialog" aria-labelledby="title">
+<header class="head"><h1 id="title">แก้ไขกลุ่มตารางทำงาน</h1><span class="muted">ตัวอย่างข้อมูล</span></header>
+<div class="content">
+<h2>ข้อมูลรายการเดิม</h2>
+<div class="grid"><div class="field"><div class="label">พนักงาน</div><div class="value">โชคชัย วันดี (มนต์)</div></div><div class="field"><div class="label">กลุ่มเดิม</div><div class="value">ผลิตกลุ่มที่ 1</div></div><div class="field"><div class="label">วันที่เริ่มใช้</div><div class="value">01/12/2026</div></div></div>
+<h2>ข้อมูลที่ต้องการแก้ไข</h2>
+<div class="grid"><label><span class="label">กลุ่มใหม่</span><select id="group"><option>เข้าเวร</option><option>ผลิตกลุ่มที่ 2</option><option>สำนักงานกรุงเทพฯ</option></select></label><div class="field"><div class="label">ช่วงวันที่ได้รับผล</div><div>01/12/2026 – จนกว่าจะมีกลุ่มใหม่</div></div><div class="field"><div class="label">สถานะงวด</div><div><span class="badge">ยังไม่ปิดงวด</span></div></div></div>
+<div class="notice">การเปลี่ยนกลุ่มอาจทำให้กะที่ใช้ในช่วงวันที่นี้เปลี่ยนไป ตรวจสอบตารางและงวดเวลาก่อนยืนยัน</div>
+<h2>ตรวจสอบผลกระทบ</h2><div class="tablewrap"><table><thead><tr><th>วันที่ทำงาน</th><th>ตารางเดิม</th><th>ตารางหลังแก้ไข</th><th>สถานะงวด</th></tr></thead><tbody><tr><td>01/12/2026</td><td>กะเช้า</td><td>รอจัดเวร</td><td>ยังไม่ปิดงวด</td></tr><tr><td>02/12/2026</td><td>กะบ่าย</td><td>รอจัดเวร</td><td>ยังไม่ปิดงวด</td></tr></tbody></table></div>
+<p class="muted">ตัวอย่างแสดงเพียงบางวัน ระบบจริงต้องตรวจทุกวันที่ได้รับผล รวมถึงวันที่ปิดงวดแล้ว</p>
+<label><span class="label">เหตุผลการแก้ไข</span><textarea id="reason" placeholder="ระบุเหตุผล"></textarea></label>
+<h2>ประวัติรายการเดิม</h2><div class="tablewrap"><table><thead><tr><th>กลุ่ม</th><th>วันที่เริ่มใช้</th><th>วันที่สิ้นสุด</th><th>ผู้บันทึก</th></tr></thead><tbody><tr><td>ผลิตกลุ่มที่ 1</td><td>01/12/2026</td><td>ยังไม่กำหนด</td><td>ผู้ดูแลระบบ</td></tr></tbody></table></div>
+</div><footer class="foot"><button class="outline" id="close">ปิด</button><button class="primary" id="review">ตรวจสอบก่อนบันทึก</button></footer></section></main>
+<div class="overlay" id="confirm"><section class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><header class="head"><h1 id="confirm-title">ยืนยันแก้ไขกลุ่มตาราง</h1></header><div class="body"><p>โชคชัย วันดี (มนต์) · เริ่มใช้ 01/12/2026</p><p>เปลี่ยนจาก <strong>ผลิตกลุ่มที่ 1</strong> เป็น <strong id="chosen"></strong></p><p>ตรวจสอบวันที่ได้รับผลและสถานะงวดก่อนยืนยัน</p><p class="muted">ตัวอย่างหน้าจอ ข้อมูลนี้ยังไม่ได้บันทึก</p></div><footer class="foot"><button class="outline" id="back">ย้อนกลับ</button><button class="primary" id="save">ยืนยันบันทึก</button></footer></section></div>
+<script>
+const dialog=document.getElementById('confirm');
+document.getElementById('review').onclick=()=>{document.getElementById('chosen').textContent=document.getElementById('group').value;dialog.classList.add('open')};
+document.getElementById('back').onclick=()=>dialog.classList.remove('open');
+document.getElementById('save').onclick=()=>{dialog.classList.remove('open');alert('ตัวอย่างหน้าจอ ยังไม่ได้บันทึกข้อมูล')};
+document.getElementById('close').onclick=()=>alert('ตัวอย่างหน้าจอ');
+</script>
+</body></html>

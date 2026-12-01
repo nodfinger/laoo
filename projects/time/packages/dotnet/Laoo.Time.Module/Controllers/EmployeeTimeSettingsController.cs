@@ -245,6 +245,35 @@ ORDER BY UnitType,NameTH,UnitCode,OrgUnitID;
         return Ok(new { divisions, departments });
     }
 
+    [HttpGet("{employeeId:long}/history")]
+    public async Task<IActionResult> History(long employeeId, CancellationToken token)
+    {
+        if (!TryScope(out var companyId, out var userId)) return Forbid();
+        if (employeeId <= 0) return BadRequest();
+        await using var connection = await Open(token);
+        if (!await CompanyMenuAccess.IsAllowedAsync(connection, User, MenuCode, "VIEW", token) ||
+            !await EmployeeInScope(connection, companyId, userId, employeeId, token)) return Forbid();
+        await using var command = new SqlCommand("""
+SELECT A.OccurredDate, COALESCE(NULLIF(E.FullName,N''),NULLIF(U.DisplayName,N''),U.Username,N'-'), A.Reason
+FROM dbo.TDTMEmployeeTimeSettingAudit A
+LEFT JOIN dbo.TDADUser U ON U.CompanyID=A.CompanyID AND U.UserID=A.ActorUserID
+OUTER APPLY (SELECT TOP(1) EMP.FullName FROM dbo.TDADUserEmployee UE
+ JOIN dbo.TDADEmployee EMP ON EMP.EmployeeID=UE.EmployeeID AND EMP.CompanyID=UE.CompanyID
+ WHERE UE.CompanyID=A.CompanyID AND UE.UserID=A.ActorUserID AND UE.IsActive=1 ORDER BY UE.EmployeeID) E
+WHERE A.CompanyID=@CompanyID AND A.EmployeeID=@EmployeeID AND A.SettingTypeCode='EMPLOYEE_TIME_SETTINGS'
+ORDER BY A.OccurredDate DESC,A.EmployeeTimeSettingAuditID DESC;
+""", connection);
+        Add(command, "@CompanyID", SqlDbType.BigInt, companyId);
+        Add(command, "@EmployeeID", SqlDbType.BigInt, employeeId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var items = new List<object>();
+        while (await reader.ReadAsync(token)) items.Add(new {
+            occurredAt = DateTime.SpecifyKind(reader.GetDateTime(0), DateTimeKind.Utc),
+            actorName = reader.GetString(1), reason = reader.GetString(2),
+        });
+        return Ok(new { items });
+    }
+
     [HttpPut("{employeeId:long}")]
     public async Task<IActionResult> Update(
         long employeeId,

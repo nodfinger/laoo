@@ -286,6 +286,8 @@ class TimeActionDialog extends StatelessWidget {
     required this.content,
     required this.actions,
     this.iconColor,
+    this.headerActions,
+    this.fullPage = false,
     this.maxWidth = 480,
     this.maxHeight = 720,
     this.scrollable = true,
@@ -298,6 +300,8 @@ class TimeActionDialog extends StatelessWidget {
   final Widget content;
   final List<Widget> actions;
   final Color? iconColor;
+  final Widget? headerActions;
+  final bool fullPage;
   final double maxWidth;
   final double maxHeight;
   final bool scrollable;
@@ -322,6 +326,88 @@ class TimeActionDialog extends StatelessWidget {
     final body = scrollable
         ? SingleChildScrollView(padding: tokens.cardPadding, child: content)
         : Padding(padding: tokens.cardPadding, child: content);
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: tokens.popupHeaderMinHeight),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color:
+                  iconColor ?? (destructive ? errorColor : tokens.primaryColor),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: tokens.captionStyle.copyWith(
+                  color: destructive ? errorColor : Colors.black,
+                ),
+              ),
+            ),
+            if (headerActions != null) headerActions!,
+          ],
+        ),
+      ),
+    );
+    final panel = Column(
+      mainAxisSize: fullPage ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        header,
+        Divider(height: 1, color: tokens.borderColor),
+        if (fullPage) Expanded(child: body) else Flexible(child: body),
+        Divider(height: 1, color: tokens.borderColor),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ),
+      ],
+    );
+    if (fullPage) {
+      return TimeWorkspaceTheme(
+        child: Padding(
+          padding: tokens.contentMargin,
+          child: Column(
+            children: [
+              Material(color: Colors.white, child: header),
+              SizedBox(height: tokens.cardSpacing),
+              Expanded(
+                child: Material(
+                  color: Colors.white,
+                  child: Column(
+                    children: [
+                      Expanded(child: body),
+                      Divider(height: 1, color: tokens.borderColor),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: actions,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return TimeWorkspaceTheme(
       child: Dialog(
         backgroundColor: Colors.white,
@@ -336,53 +422,7 @@ class TimeActionDialog extends StatelessWidget {
             maxWidth: math.min(maxWidth, availableWidth),
             maxHeight: math.min(maxHeight, availableHeight),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: tokens.popupHeaderMinHeight,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        color:
-                            iconColor ??
-                            (destructive ? errorColor : tokens.primaryColor),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: tokens.captionStyle.copyWith(
-                            color: destructive ? errorColor : Colors.black,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Divider(height: 1, color: tokens.borderColor),
-              Flexible(child: body),
-              Divider(height: 1, color: tokens.borderColor),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: actions,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          child: panel,
         ),
       ),
     );

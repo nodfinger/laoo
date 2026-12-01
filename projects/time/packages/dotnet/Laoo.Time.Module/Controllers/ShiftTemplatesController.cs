@@ -27,13 +27,13 @@ public sealed class ShiftTemplatesController(IConfiguration configuration) : Con
         int InWindowEndDayOffset, TimeOnly InWindowEndTime,
         int OutWindowStartDayOffset, TimeOnly OutWindowStartTime,
         int OutWindowEndDayOffset, TimeOnly OutWindowEndTime,
-        int? LateToleranceMinutes, int? EarlyToleranceMinutes);
+        int? LateToleranceMinutes, int? EarlyToleranceMinutes, string SessionTypeCode = "WORK");
 
     public sealed record ShiftTemplateSaveRequest(
-        string ShiftCode, string ShiftName, string? DescriptionText,
+        string? ShiftCode, string ShiftName, string? DescriptionText,
         bool IsActive, DateOnly EffectiveFrom, int LateToleranceMinutes,
         int EarlyToleranceMinutes, List<SegmentRequest> Segments,
-        List<SessionRuleRequest> SessionRules, string? RowVersion);
+        List<SessionRuleRequest> SessionRules, string? RowVersion, bool UseSessionCalculation = false);
 
     [HttpGet("actions")]
     public async Task<IActionResult> Actions(CancellationToken token)
@@ -89,7 +89,7 @@ SELECT T.ShiftTemplateID,T.ShiftCode,T.ShiftName,T.DescriptionText,T.IsActive,
        V.EffectiveFrom,V.EffectiveTo,V.LateToleranceMinutes,V.EarlyToleranceMinutes,
        (SELECT COUNT(*) FROM dbo.TDTMShiftSegment S WHERE S.ShiftTemplateVersionID=V.ShiftTemplateVersionID) SegmentCount,
        (SELECT COUNT(*) FROM dbo.TDTMAttendanceSessionRule R WHERE R.ShiftTemplateVersionID=V.ShiftTemplateVersionID) SessionCount,
-       CONVERT(varchar(32),T.RowVersion,2) RowVersion
+       CONVERT(varchar(16),CONVERT(binary(8),T.RowVersion),2) RowVersion
 {where}
 ORDER BY T.ShiftCode,T.ShiftTemplateID
 OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY;
@@ -121,7 +121,7 @@ OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY;
         await using var command = new SqlCommand("""
 SELECT T.ShiftCode,T.ShiftName,T.DescriptionText,T.IsActive,
        V.ShiftTemplateVersionID,V.EffectiveFrom,V.LateToleranceMinutes,V.EarlyToleranceMinutes,
-       CONVERT(varchar(32),T.RowVersion,2)
+       CONVERT(varchar(16),CONVERT(binary(8),T.RowVersion),2)
 FROM dbo.TDTMShiftTemplate T
 JOIN dbo.TDTMShiftTemplateVersion V ON V.ShiftTemplateID=T.ShiftTemplateID AND V.CompanyID=T.CompanyID
 WHERE T.CompanyID=@CompanyID AND T.ShiftTemplateID=@ID AND V.IsActive=1 AND V.EffectiveTo IS NULL;
@@ -152,6 +152,8 @@ WHERE T.CompanyID=@CompanyID AND T.ShiftTemplateID=@ID AND V.IsActive=1 AND V.Ef
     public async Task<IActionResult> Create(ShiftTemplateSaveRequest request, CancellationToken token)
     {
         if (!TryScope(out var companyId, out var userId)) return Forbid();
+        if (Clean(request.ShiftCode) is null)
+            request = request with { ShiftCode = "SH_" + Guid.NewGuid().ToString("N")[..27].ToUpperInvariant() };
         var error = Validate(request);
         if (error is not null) return BadRequest(new { message = error });
         await using var connection = await Open(token);
@@ -281,13 +283,15 @@ SELECT @@ROWCOUNT;
 
     private static string? Validate(ShiftTemplateSaveRequest request)
     {
-        if (Clean(request.ShiftCode) is null || request.ShiftCode.Trim().Length > 30) return "กรุณาระบุรหัสกะไม่เกิน 30 ตัวอักษร";
+        if (Clean(request.ShiftCode) is null || request.ShiftCode!.Trim().Length > 30) return "กรุณาระบุรหัสกะไม่เกิน 30 ตัวอักษร";
         if (Clean(request.ShiftName) is null || request.ShiftName.Trim().Length > 150) return "กรุณาระบุชื่อกะไม่เกิน 150 ตัวอักษร";
         if (request.EffectiveFrom < DateOnly.FromDateTime(DateTime.Today)) return "วันที่เริ่มใช้ต้องไม่ย้อนหลัง";
         if (request.LateToleranceMinutes is < 0 or > 1440 || request.EarlyToleranceMinutes is < 0 or > 1440) return "เกณฑ์สายและออกก่อนต้องอยู่ระหว่าง 0–1,440 นาที";
-        if (request.Segments.Count == 0 || request.SessionRules.Count == 0) return "ต้องมีช่วงเวลาและรอบลงเวลาอย่างน้อยอย่างละ 1 รายการ";
+        if (request.SessionRules.Count == 0) return "กรุณาเพิ่มรอบลงเวลาอย่างน้อย 1 รายการ";
+        if (!request.UseSessionCalculation && request.Segments.Count == 0) return "ต้องมีช่วงเวลาและรอบลงเวลาอย่างน้อยอย่างละ 1 รายการ";
         if (request.Segments.Select(x => x.SequenceNo).Distinct().Count() != request.Segments.Count || request.SessionRules.Select(x => x.SequenceNo).Distinct().Count() != request.SessionRules.Count) return "ลำดับรายการต้องไม่ซ้ำ";
-        if (!request.Segments.Any(x => Normalize(x.SegmentTypeCode) == "WORK")) return "ต้องมีช่วงทำงานปกติอย่างน้อย 1 ช่วง";
+        if (!request.UseSessionCalculation && !request.Segments.Any(x => Normalize(x.SegmentTypeCode) == "WORK")) return "ต้องมีช่วงทำงานปกติอย่างน้อย 1 ช่วง";
+        if (request.UseSessionCalculation && request.Segments.Count > 0) return "กรุณากำหนดเฉพาะรอบลงเวลาของกะ";
         var spans = new List<(int Start, int End)>();
         foreach (var item in request.Segments.OrderBy(x => x.SequenceNo))
         {
@@ -299,10 +303,16 @@ SELECT @@ROWCOUNT;
         }
         foreach (var rule in request.SessionRules)
         {
+            if (rule.SessionTypeCode is not ("WORK" or "BREAK" or "OT")) return "ประเภทรอบลงเวลาไม่ถูกต้อง";
             if (Clean(rule.RuleName) is null || rule.RuleName.Trim().Length > 100) return "กรุณาระบุชื่อรอบลงเวลาไม่เกิน 100 ตัวอักษร";
             if (Span(rule.ScheduledInDayOffset, rule.ScheduledInTime, rule.ScheduledOutDayOffset, rule.ScheduledOutTime) is null ||
                 Span(rule.InWindowStartDayOffset, rule.InWindowStartTime, rule.InWindowEndDayOffset, rule.InWindowEndTime) is null ||
                 Span(rule.OutWindowStartDayOffset, rule.OutWindowStartTime, rule.OutWindowEndDayOffset, rule.OutWindowEndTime) is null) return "ช่วงเวลาของรอบลงเวลาไม่ถูกต้อง";
+            var inWindow = Span(rule.InWindowStartDayOffset, rule.InWindowStartTime, rule.InWindowEndDayOffset, rule.InWindowEndTime)!.Value;
+            var outWindow = Span(rule.OutWindowStartDayOffset, rule.OutWindowStartTime, rule.OutWindowEndDayOffset, rule.OutWindowEndTime)!.Value;
+            var scheduled = Span(rule.ScheduledInDayOffset, rule.ScheduledInTime, rule.ScheduledOutDayOffset, rule.ScheduledOutTime)!.Value;
+            if (scheduled.Start < inWindow.Start || scheduled.Start > inWindow.End || scheduled.End < outWindow.Start || scheduled.End > outWindow.End)
+                return $"รอบ {rule.RuleName}: เวลามาตรฐานเข้าและออกต้องอยู่ระหว่างเวลาเริ่มรับและสิ้นสุดรับของแต่ละส่วน กรุณาตรวจวันอ้างอิงและเวลา";
             if (rule.LateToleranceMinutes is < 0 or > 1440 || rule.EarlyToleranceMinutes is < 0 or > 1440) return "เกณฑ์เฉพาะรอบต้องอยู่ระหว่าง 0–1,440 นาที";
         }
         return null;
@@ -322,7 +332,22 @@ SELECT @@ROWCOUNT;
                 if (start > request.EffectiveFrom) throw new InvalidOperationException("วันที่เริ่มใช้ต้องไม่ก่อน Version ที่บันทึกไว้");
                 if (start == request.EffectiveFrom)
                 {
-                    await Execute(connection, transaction, "DELETE dbo.TDTMAttendanceSessionRule WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID; DELETE dbo.TDTMShiftSegment WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID; UPDATE dbo.TDTMShiftTemplateVersion SET LateToleranceMinutes=@Late,EarlyToleranceMinutes=@Early,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID;", companyId, versionId, userId, request, token);
+                    await using var usage = new SqlCommand("""
+                        SELECT CASE WHEN EXISTS (
+                            SELECT 1 FROM dbo.TDTMAttendanceResult WHERE CompanyID=@C AND ShiftTemplateVersionID=@V
+                        ) OR EXISTS (
+                            SELECT 1 FROM dbo.TDTMTimeAdjustment A JOIN dbo.TDTMAttendanceSessionRule R ON R.AttendanceSessionRuleID=A.AttendanceSessionRuleID
+                            WHERE R.CompanyID=@C AND R.ShiftTemplateVersionID=@V
+                        ) OR EXISTS (
+                            SELECT 1 FROM dbo.TDTMTimeCorrectionDetail D JOIN dbo.TDTMAttendanceSessionRule R ON R.AttendanceSessionRuleID=D.AttendanceSessionRuleID
+                            WHERE R.CompanyID=@C AND R.ShiftTemplateVersionID=@V
+                        ) THEN 1 ELSE 0 END
+                        """, connection, transaction);
+                    usage.Parameters.AddWithValue("@C", companyId);
+                    usage.Parameters.AddWithValue("@V", versionId);
+                    if (Convert.ToInt32(await usage.ExecuteScalarAsync(token)) != 0)
+                        throw new InvalidOperationException("กะรุ่นนี้มีการลงผลเวลาแล้ว กรุณาเลือกวันที่เริ่มใช้รุ่นใหม่");
+                    await Execute(connection, transaction, "DELETE dbo.TDTMAttendanceSessionRule WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID; DELETE dbo.TDTMShiftSegment WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID; UPDATE dbo.TDTMShiftTemplateVersion SET UseSessionCalculation=@Mode,LateToleranceMinutes=@Late,EarlyToleranceMinutes=@Early,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND ShiftTemplateVersionID=@VersionID;", companyId, versionId, userId, request, token);
                 }
                 else
                 {
@@ -342,28 +367,28 @@ SELECT @@ROWCOUNT;
 
     private static async Task<long> InsertVersion(SqlConnection c, SqlTransaction t, long companyId, long id, long userId, ShiftTemplateSaveRequest r, CancellationToken token)
     {
-        await using var command = new SqlCommand("INSERT dbo.TDTMShiftTemplateVersion(CompanyID,ShiftTemplateID,EffectiveFrom,LateToleranceMinutes,EarlyToleranceMinutes,IsActive,CreateBy) OUTPUT INSERTED.ShiftTemplateVersionID VALUES(@CompanyID,@ID,@EffectiveFrom,@Late,@Early,1,@UserID);", c, t);
-        Add(command,"@CompanyID",SqlDbType.BigInt,companyId); Add(command,"@ID",SqlDbType.BigInt,id); Add(command,"@EffectiveFrom",SqlDbType.Date,r.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@UserID",SqlDbType.BigInt,userId); return Convert.ToInt64(await command.ExecuteScalarAsync(token));
+        await using var command = new SqlCommand("INSERT dbo.TDTMShiftTemplateVersion(CompanyID,ShiftTemplateID,EffectiveFrom,LateToleranceMinutes,EarlyToleranceMinutes,UseSessionCalculation,IsActive,CreateBy) OUTPUT INSERTED.ShiftTemplateVersionID VALUES(@CompanyID,@ID,@EffectiveFrom,@Late,@Early,@Mode,1,@UserID);", c, t);
+        Add(command,"@CompanyID",SqlDbType.BigInt,companyId); Add(command,"@ID",SqlDbType.BigInt,id); Add(command,"@EffectiveFrom",SqlDbType.Date,r.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(command,"@Mode",SqlDbType.Bit,r.UseSessionCalculation); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@UserID",SqlDbType.BigInt,userId); return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }
 
     private static async Task Execute(SqlConnection c, SqlTransaction t, string sql, long companyId, long versionId, long userId, ShiftTemplateSaveRequest r, CancellationToken token)
-    { await using var command = new SqlCommand(sql,c,t); Add(command,"@CompanyID",SqlDbType.BigInt,companyId); Add(command,"@VersionID",SqlDbType.BigInt,versionId); Add(command,"@EffectiveFrom",SqlDbType.Date,r.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@UserID",SqlDbType.BigInt,userId); await command.ExecuteNonQueryAsync(token); }
+    { await using var command = new SqlCommand(sql,c,t); Add(command,"@CompanyID",SqlDbType.BigInt,companyId); Add(command,"@VersionID",SqlDbType.BigInt,versionId); Add(command,"@EffectiveFrom",SqlDbType.Date,r.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(command,"@Mode",SqlDbType.Bit,r.UseSessionCalculation); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@UserID",SqlDbType.BigInt,userId); await command.ExecuteNonQueryAsync(token); }
 
     private static async Task InsertRule(SqlConnection c, SqlTransaction t, long companyId, long versionId, long userId, SessionRuleRequest r, CancellationToken token)
     {
-        await using var command = new SqlCommand("INSERT dbo.TDTMAttendanceSessionRule(CompanyID,ShiftTemplateVersionID,SequenceNo,RuleName,ScheduledInDayOffset,ScheduledInTime,ScheduledOutDayOffset,ScheduledOutTime,InWindowStartDayOffset,InWindowStartTime,InWindowEndDayOffset,InWindowEndTime,OutWindowStartDayOffset,OutWindowStartTime,OutWindowEndDayOffset,OutWindowEndTime,LateToleranceMinutes,EarlyToleranceMinutes,CreateBy) VALUES(@C,@V,@N,@Name,@SID,@SIT,@SOD,@SOT,@I1D,@I1T,@I2D,@I2T,@O1D,@O1T,@O2D,@O2T,@Late,@Early,@U);",c,t);
-        Add(command,"@C",SqlDbType.BigInt,companyId); Add(command,"@V",SqlDbType.BigInt,versionId); Add(command,"@N",SqlDbType.Int,r.SequenceNo); Add(command,"@Name",SqlDbType.NVarChar,r.RuleName.Trim(),100); Add(command,"@SID",SqlDbType.TinyInt,r.ScheduledInDayOffset); Add(command,"@SIT",SqlDbType.Time,r.ScheduledInTime.ToTimeSpan()); Add(command,"@SOD",SqlDbType.TinyInt,r.ScheduledOutDayOffset); Add(command,"@SOT",SqlDbType.Time,r.ScheduledOutTime.ToTimeSpan()); Add(command,"@I1D",SqlDbType.TinyInt,r.InWindowStartDayOffset); Add(command,"@I1T",SqlDbType.Time,r.InWindowStartTime.ToTimeSpan()); Add(command,"@I2D",SqlDbType.TinyInt,r.InWindowEndDayOffset); Add(command,"@I2T",SqlDbType.Time,r.InWindowEndTime.ToTimeSpan()); Add(command,"@O1D",SqlDbType.TinyInt,r.OutWindowStartDayOffset); Add(command,"@O1T",SqlDbType.Time,r.OutWindowStartTime.ToTimeSpan()); Add(command,"@O2D",SqlDbType.TinyInt,r.OutWindowEndDayOffset); Add(command,"@O2T",SqlDbType.Time,r.OutWindowEndTime.ToTimeSpan()); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@U",SqlDbType.BigInt,userId); await command.ExecuteNonQueryAsync(token);
+        await using var command = new SqlCommand("INSERT dbo.TDTMAttendanceSessionRule(CompanyID,ShiftTemplateVersionID,SequenceNo,RuleName,SessionTypeCode,ScheduledInDayOffset,ScheduledInTime,ScheduledOutDayOffset,ScheduledOutTime,InWindowStartDayOffset,InWindowStartTime,InWindowEndDayOffset,InWindowEndTime,OutWindowStartDayOffset,OutWindowStartTime,OutWindowEndDayOffset,OutWindowEndTime,LateToleranceMinutes,EarlyToleranceMinutes,CreateBy) VALUES(@C,@V,@N,@Name,@Type,@SID,@SIT,@SOD,@SOT,@I1D,@I1T,@I2D,@I2T,@O1D,@O1T,@O2D,@O2T,@Late,@Early,@U);",c,t);
+        Add(command,"@C",SqlDbType.BigInt,companyId); Add(command,"@V",SqlDbType.BigInt,versionId); Add(command,"@N",SqlDbType.Int,r.SequenceNo); Add(command,"@Name",SqlDbType.NVarChar,r.RuleName.Trim(),100); Add(command,"@Type",SqlDbType.VarChar,r.SessionTypeCode,20); Add(command,"@SID",SqlDbType.TinyInt,r.ScheduledInDayOffset); Add(command,"@SIT",SqlDbType.Time,r.ScheduledInTime.ToTimeSpan()); Add(command,"@SOD",SqlDbType.TinyInt,r.ScheduledOutDayOffset); Add(command,"@SOT",SqlDbType.Time,r.ScheduledOutTime.ToTimeSpan()); Add(command,"@I1D",SqlDbType.TinyInt,r.InWindowStartDayOffset); Add(command,"@I1T",SqlDbType.Time,r.InWindowStartTime.ToTimeSpan()); Add(command,"@I2D",SqlDbType.TinyInt,r.InWindowEndDayOffset); Add(command,"@I2T",SqlDbType.Time,r.InWindowEndTime.ToTimeSpan()); Add(command,"@O1D",SqlDbType.TinyInt,r.OutWindowStartDayOffset); Add(command,"@O1T",SqlDbType.Time,r.OutWindowStartTime.ToTimeSpan()); Add(command,"@O2D",SqlDbType.TinyInt,r.OutWindowEndDayOffset); Add(command,"@O2T",SqlDbType.Time,r.OutWindowEndTime.ToTimeSpan()); Add(command,"@Late",SqlDbType.Int,r.LateToleranceMinutes); Add(command,"@Early",SqlDbType.Int,r.EarlyToleranceMinutes); Add(command,"@U",SqlDbType.BigInt,userId); await command.ExecuteNonQueryAsync(token);
     }
 
     private static async Task<List<object>> Segments(SqlConnection c,long companyId,long versionId,CancellationToken token) { await using var command=new SqlCommand("SELECT SequenceNo,SegmentTypeCode,StartDayOffset,CONVERT(varchar(8),StartTime,108),EndDayOffset,CONVERT(varchar(8),EndTime,108) FROM dbo.TDTMShiftSegment WHERE CompanyID=@C AND ShiftTemplateVersionID=@V ORDER BY SequenceNo",c); Add(command,"@C",SqlDbType.BigInt,companyId);Add(command,"@V",SqlDbType.BigInt,versionId);await using var reader=await command.ExecuteReaderAsync(token);var rows=new List<object>();while(await reader.ReadAsync(token))rows.Add(new{sequenceNo=reader.GetInt32(0),segmentTypeCode=reader.GetString(1),startDayOffset=reader.GetByte(2),startTime=reader.GetString(3),endDayOffset=reader.GetByte(4),endTime=reader.GetString(5)});return rows; }
-    private static async Task<List<object>> Rules(SqlConnection c,long companyId,long versionId,CancellationToken token) { await using var command=new SqlCommand("SELECT SequenceNo,RuleName,ScheduledInDayOffset,CONVERT(varchar(8),ScheduledInTime,108),ScheduledOutDayOffset,CONVERT(varchar(8),ScheduledOutTime,108),InWindowStartDayOffset,CONVERT(varchar(8),InWindowStartTime,108),InWindowEndDayOffset,CONVERT(varchar(8),InWindowEndTime,108),OutWindowStartDayOffset,CONVERT(varchar(8),OutWindowStartTime,108),OutWindowEndDayOffset,CONVERT(varchar(8),OutWindowEndTime,108),LateToleranceMinutes,EarlyToleranceMinutes FROM dbo.TDTMAttendanceSessionRule WHERE CompanyID=@C AND ShiftTemplateVersionID=@V ORDER BY SequenceNo",c);Add(command,"@C",SqlDbType.BigInt,companyId);Add(command,"@V",SqlDbType.BigInt,versionId);await using var reader=await command.ExecuteReaderAsync(token);var rows=new List<object>();while(await reader.ReadAsync(token))rows.Add(new{sequenceNo=reader.GetInt32(0),ruleName=reader.GetString(1),scheduledInDayOffset=reader.GetByte(2),scheduledInTime=reader.GetString(3),scheduledOutDayOffset=reader.GetByte(4),scheduledOutTime=reader.GetString(5),inWindowStartDayOffset=reader.GetByte(6),inWindowStartTime=reader.GetString(7),inWindowEndDayOffset=reader.GetByte(8),inWindowEndTime=reader.GetString(9),outWindowStartDayOffset=reader.GetByte(10),outWindowStartTime=reader.GetString(11),outWindowEndDayOffset=reader.GetByte(12),outWindowEndTime=reader.GetString(13),lateToleranceMinutes=reader.IsDBNull(14)?null:(int?)reader.GetInt32(14),earlyToleranceMinutes=reader.IsDBNull(15)?null:(int?)reader.GetInt32(15)});return rows; }
+    private static async Task<List<object>> Rules(SqlConnection c,long companyId,long versionId,CancellationToken token) { await using var command=new SqlCommand("SELECT SequenceNo,RuleName,ScheduledInDayOffset,CONVERT(varchar(8),ScheduledInTime,108),ScheduledOutDayOffset,CONVERT(varchar(8),ScheduledOutTime,108),InWindowStartDayOffset,CONVERT(varchar(8),InWindowStartTime,108),InWindowEndDayOffset,CONVERT(varchar(8),InWindowEndTime,108),OutWindowStartDayOffset,CONVERT(varchar(8),OutWindowStartTime,108),OutWindowEndDayOffset,CONVERT(varchar(8),OutWindowEndTime,108),LateToleranceMinutes,EarlyToleranceMinutes,SessionTypeCode FROM dbo.TDTMAttendanceSessionRule WHERE CompanyID=@C AND ShiftTemplateVersionID=@V ORDER BY SequenceNo",c);Add(command,"@C",SqlDbType.BigInt,companyId);Add(command,"@V",SqlDbType.BigInt,versionId);await using var reader=await command.ExecuteReaderAsync(token);var rows=new List<object>();while(await reader.ReadAsync(token))rows.Add(new{sequenceNo=reader.GetInt32(0),ruleName=reader.GetString(1),sessionTypeCode=reader.GetString(16),scheduledInDayOffset=reader.GetByte(2),scheduledInTime=reader.GetString(3),scheduledOutDayOffset=reader.GetByte(4),scheduledOutTime=reader.GetString(5),inWindowStartDayOffset=reader.GetByte(6),inWindowStartTime=reader.GetString(7),inWindowEndDayOffset=reader.GetByte(8),inWindowEndTime=reader.GetString(9),outWindowStartDayOffset=reader.GetByte(10),outWindowStartTime=reader.GetString(11),outWindowEndDayOffset=reader.GetByte(12),outWindowEndTime=reader.GetString(13),lateToleranceMinutes=reader.IsDBNull(14)?null:(int?)reader.GetInt32(14),earlyToleranceMinutes=reader.IsDBNull(15)?null:(int?)reader.GetInt32(15)});return rows; }
 
     private async Task<bool> Can(SqlConnection c,string action,CancellationToken token)=>await CompanyMenuAccess.IsAllowedAsync(c,User,MenuCode,action,token);
     private async Task<SqlConnection> Open(CancellationToken token){var c=new SqlConnection(configuration.GetConnectionString("LaooDatabase"));await c.OpenAsync(token);return c;}
     private bool TryScope(out long companyId,out long userId){companyId=0;userId=0;return string.Equals(User.FindFirstValue("user_type"),"COMPANY_USER",StringComparison.OrdinalIgnoreCase)&&long.TryParse(User.FindFirstValue("company_id"),out companyId)&&long.TryParse(User.FindFirstValue("user_id"),out userId)&&companyId>0&&userId>0;}
     private static async Task<string> Caption(SqlConnection c,CancellationToken token){await using var command=new SqlCommand("SELECT TOP(1) MenuName FROM dbo.TDADMainMenu WHERE MenuCode=@Code",c);Add(command,"@Code",SqlDbType.Char,MenuCode,5);return Convert.ToString(await command.ExecuteScalarAsync(token))??"Master กะทำงาน";}
     private static void BindList(SqlCommand c,long companyId,string? search,bool? active){Add(c,"@CompanyID",SqlDbType.BigInt,companyId);Add(c,"@Search",SqlDbType.NVarChar,search,150);Add(c,"@IsActive",SqlDbType.Bit,active);}
-    private static void BindHeader(SqlCommand c,long companyId,long userId,ShiftTemplateSaveRequest r){Add(c,"@CompanyID",SqlDbType.BigInt,companyId);Add(c,"@Code",SqlDbType.NVarChar,r.ShiftCode.Trim().ToUpperInvariant(),30);Add(c,"@Name",SqlDbType.NVarChar,r.ShiftName.Trim(),150);Add(c,"@Description",SqlDbType.NVarChar,Clean(r.DescriptionText),500);Add(c,"@IsActive",SqlDbType.Bit,r.IsActive);Add(c,"@UserID",SqlDbType.BigInt,userId);}
+    private static void BindHeader(SqlCommand c,long companyId,long userId,ShiftTemplateSaveRequest r){Add(c,"@CompanyID",SqlDbType.BigInt,companyId);Add(c,"@Code",SqlDbType.NVarChar,r.ShiftCode!.Trim().ToUpperInvariant(),30);Add(c,"@Name",SqlDbType.NVarChar,r.ShiftName.Trim(),150);Add(c,"@Description",SqlDbType.NVarChar,Clean(r.DescriptionText),500);Add(c,"@IsActive",SqlDbType.Bit,r.IsActive);Add(c,"@UserID",SqlDbType.BigInt,userId);}
     private static (int Start,int End)? Span(int sd,TimeOnly st,int ed,TimeOnly et){if(sd is<0 or>1||ed is<0 or>1)return null;var start=sd*86400+st.Hour*3600+st.Minute*60+st.Second;var end=ed*86400+et.Hour*3600+et.Minute*60+et.Second;return end>start?(start,end):null;}
     private static string Normalize(string value)=>value.Trim().ToUpperInvariant(); private static string? Clean(string? value)=>string.IsNullOrWhiteSpace(value)?null:value.Trim();
     private static string? Text(SqlDataReader r,int i)=>r.IsDBNull(i)?null:r.GetString(i); private static DateOnly? Date(SqlDataReader r,int i)=>r.IsDBNull(i)?null:DateOnly.FromDateTime(r.GetDateTime(i)); private static int? Int(SqlDataReader r,int i)=>r.IsDBNull(i)?null:r.GetInt32(i);
