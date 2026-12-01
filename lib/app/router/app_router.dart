@@ -2,6 +2,8 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/support/document_number_format/document_number_format_page.dart';
+import '../../features/my_system/notification_settings_page.dart';
+import '../../features/my_system/external_services_page.dart';
 import '../../features/company/vendor/data/vendor_api.dart';
 import '../../core/navigation/navigation_menu_repository.dart';
 import '../../features/company/vendor/pages/vendor_page.dart';
@@ -75,7 +77,10 @@ import '../../features/assistant/ai_intent_test_page.dart';
 import '../../features/my_system/my_system_placeholder_page.dart';
 import '../../features/my_system/travel_expense_settings_page.dart';
 import '../../features/my_system/travel_claim_page.dart';
+import '../../features/my_system/travel_dashboard_page.dart';
 import '../../features/my_system/travel_route_rates_page.dart';
+import '../../features/my_system/availability_security_types_page.dart';
+import '../../features/my_system/availability_security_page.dart';
 import '../../features/assistant/ai_system_settings_page.dart';
 import '../../features/assistant/ai_agents_page.dart';
 import '../../features/access/menu_permission/pages/menu_permission_page.dart';
@@ -307,6 +312,16 @@ final GoRouter appRouter = GoRouter(
       path: '/company/approval-assignment',
       name: 'companyApprovalAssignment',
       builder: (context, state) => const ApprovalAssignmentPage(),
+    ),
+    GoRoute(
+      path: '/company/notification-settings',
+      name: 'companyNotificationSettings',
+      builder: (context, state) => const NotificationSettingsPage(),
+    ),
+    GoRoute(
+      path: '/company/external-services',
+      name: 'companyExternalServices',
+      builder: (context, state) => const ExternalServicesPage(),
     ),
     GoRoute(
       path: '/company/approval-settings',
@@ -562,15 +577,24 @@ final List<GoRoute> _placeholderRoutes = [
     builder: (context, state) => const SapPmsComparisonPage(),
   ),
   GoRoute(
-    path: '/company/my-system/travel',
-    name: 'mySystemTravel',
-    builder: (context, state) => const TravelClaimPage(),
+    path: '/company/my-system/availability-security-types',
+    name: 'availabilitySecurityTypes',
+    builder: (context, state) => const AvailabilitySecurityTypesPage(),
   ),
   GoRoute(
-    path: '/company/my-system/purchase',
-    name: 'mySystemPurchase',
-    builder: (context, state) =>
-        const MySystemPlaceholderPage(menuCode: '66002'),
+    path: '/company/my-system/availability-security',
+    name: 'availabilitySecurity',
+    builder: (context, state) => const AvailabilitySecurityPage(),
+  ),
+  GoRoute(
+    path: '/company/my-system/travel',
+    name: 'mySystemTravel',
+    builder: (context, state) => TravelClaimPage(initialClaimId: int.tryParse(state.uri.queryParameters['claimId'] ?? ''), initialNotificationId: int.tryParse(state.uri.queryParameters['notificationId'] ?? '')),
+  ),
+  GoRoute(
+    path: '/company/my-system/travel-dashboard',
+    name: 'travelDashboard',
+    builder: (context, state) => const TravelDashboardPage(),
   ),
   GoRoute(
     path: '/company/my-system/legal-document-request',

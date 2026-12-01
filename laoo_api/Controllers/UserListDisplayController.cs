@@ -18,10 +18,14 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
     {
         ["10003"] = ["name", "status"],
         ["05002"] = ["name", "sequence", "shortCode"],
-        ["66001"] = ["number", "date", "department", "claimant", "purpose", "workPlace", "origin", "destination", "total"],
+        ["66001"] = ["number", "status", "date", "travelDates", "department", "division", "claimant", "submittedOnBehalf", "purpose", "workPlace", "origin", "destination", "total", "lastSavedAt", "lastSavedBy"],
         ["10008"] = ["system", "menu", "name", "description", "approvedBy", "approvedAt", "status"],
-        ["43002"] = ["code", "title", "type", "status", "publishAt", "updatedByName", "updatedAt"],
-        ["69002"] = ["requestNo", "requestDate", "divisionName", "departmentName", "requesterName", "status", "responsibleName"]
+        ["43007"] = ["division", "department", "position", "code", "month", "name", "nickname"],
+        ["43008"] = ["division", "department", "position", "code", "startDate", "name", "nickname"],
+        ["43002"] = ["isDisplayed", "status", "title", "type", "body", "approver", "publishAt", "updatedByName", "updatedAt"],
+        ["38003"] = ["number", "documentDate", "documentTime", "exitDate", "purpose", "carrier", "department", "requester", "status"],
+        ["69002"] = ["requestNo", "requestDate", "divisionName", "departmentName", "requesterName", "status", "responsibleName"],
+        ["65004"] = ["status", "group", "type", "startAt", "endAt", "reporter", "details", "note", "closeNote"]
     };
 
     private async Task<(SqlConnection? Db, long UserId)> OpenAuthorizedAsync(string menu, CancellationToken token)
@@ -95,7 +99,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
             var valid = Fields[menu].ToHashSet(StringComparer.Ordinal);
             var order = input.Order ?? [];
             var hidden = input.Hidden ?? [];
-            if ((hidden.Contains("name", StringComparer.Ordinal) || menu == "66001" && hidden.Contains("number", StringComparer.Ordinal) || menu == "43002" && hidden.Contains("title", StringComparer.Ordinal) || menu == "69002" && hidden.Contains("requestNo", StringComparer.Ordinal)) || order.Length > valid.Count || hidden.Length > valid.Count ||
+            if ((hidden.Contains("name", StringComparer.Ordinal) || (menu == "66001" || menu == "38003") && hidden.Contains("number", StringComparer.Ordinal) || menu == "43002" && hidden.Contains("title", StringComparer.Ordinal) || menu == "69002" && hidden.Contains("requestNo", StringComparer.Ordinal)) || order.Length > valid.Count || hidden.Length > valid.Count ||
                 order.Distinct(StringComparer.Ordinal).Count() != order.Length ||
                 hidden.Distinct(StringComparer.Ordinal).Count() != hidden.Length ||
                 order.Any(key => !valid.Contains(key)) || hidden.Any(key => !valid.Contains(key)))

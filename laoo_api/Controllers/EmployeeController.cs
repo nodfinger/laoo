@@ -24,13 +24,15 @@ public sealed class EmployeeController(
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] string? search, [FromQuery] long? divisionId, [FromQuery] long? departmentId, [FromQuery] bool? isActive, [FromQuery] long? companyId,
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] int? birthMonth = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         CancellationToken token = default)
     {
         var scope = ResolveScope(companyId);
         if (scope is null) return Forbid();
         await using var c = await Open(token);
         if (!await Allowed(c, "VIEW", token)) return Forbid();
+        if (birthMonth is < 1 or > 12) return BadRequest(new { message = "เดือนเกิดไม่ถูกต้อง" });
+        if (birthMonth.HasValue && (scope.Value.CompanyId is not long birthCompany || !long.TryParse(User.FindFirstValue("user_id"), out var birthUser) || !long.TryParse(User.FindFirstValue("project_id"), out var birthProject) || !await BirthdayFilterAllowed(c, birthCompany, birthUser, birthProject, token))) return Forbid();
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
         var q = search?.Trim() ?? string.Empty;
         const string sql = """
@@ -49,6 +51,7 @@ public sealed class EmployeeController(
               AND (@division IS NULL OR E.DivisionOrgUnitID=@division)
               AND (@department IS NULL OR E.DepartmentOrgUnitID=@department)
               AND (@isActive IS NULL OR E.IsActive=@isActive)
+              AND (@birthMonth IS NULL OR MONTH(E.BirthDate)=@birthMonth)
             ORDER BY E.EmployeeID
             OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
             """;
@@ -60,6 +63,7 @@ public sealed class EmployeeController(
         cmd.Parameters.Add("@division", SqlDbType.BigInt).Value = divisionId ?? (object)DBNull.Value;
         cmd.Parameters.Add("@department", SqlDbType.BigInt).Value = departmentId ?? (object)DBNull.Value;
         cmd.Parameters.Add("@isActive", SqlDbType.Bit).Value = isActive ?? (object)DBNull.Value;
+        cmd.Parameters.Add("@birthMonth", SqlDbType.Int).Value = birthMonth ?? (object)DBNull.Value;
         cmd.Parameters.Add("@offset", SqlDbType.Int).Value = (page - 1) * pageSize;
         cmd.Parameters.Add("@pageSize", SqlDbType.Int).Value = pageSize;
         await using var r = await cmd.ExecuteReaderAsync(token);
@@ -321,6 +325,21 @@ WHERE PersonID=@PersonID AND CompanyID=@company;
     }
 
     public sealed record SignatureInput(string FileName, string ImageDataBase64);
+
+    private async Task<bool> BirthdayFilterAllowed(SqlConnection c, long companyId, long userId, long projectId, CancellationToken token)
+    {
+        if (!Request.Path.StartsWithSegments("/api/company/employees")) return false;
+        await using var permission = new SqlCommand("""
+SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.TDADUser U WHERE U.UserID=@user AND U.CompanyID=@company AND U.IsActive=1 AND U.IsCompanyAdmin=1)
+ OR EXISTS (SELECT 1 FROM dbo.TDADUserPermissionPoint P
+ JOIN dbo.TDADUserEmployee UE ON UE.EmployeeID=P.EmployeeID AND UE.CompanyID=P.CompanyID AND UE.IsActive=1
+ JOIN dbo.TDADUser U ON U.UserID=UE.UserID AND U.CompanyID=UE.CompanyID AND U.IsActive=1
+ WHERE U.UserID=@user AND P.CompanyID=@company AND P.ProjectID=@project AND P.MenuCode=N'10001'
+ AND P.PermissionPointCode=N'CHECK_EMPLOYEE_BIRTHDAY' AND P.IsActive=1 AND P.IsAllowed=1) THEN 1 ELSE 0 END
+""", c);
+        permission.Parameters.AddWithValue("@user", userId); permission.Parameters.AddWithValue("@company", companyId); permission.Parameters.AddWithValue("@project", projectId);
+        return Convert.ToInt32(await permission.ExecuteScalarAsync(token)) == 1;
+    }
 
     private async Task<bool> SignatureAllowed(SqlConnection c, long companyId, long userId, long projectId, CancellationToken token)
     {
@@ -585,9 +604,6 @@ ELSE UPDATE dbo.TDADPartnerUser SET Username=@username,NormalizedUsername=@norma
                     var result = await find.ExecuteScalarAsync(token); userId = result is null or DBNull ? null : Convert.ToInt64(result);
                 }
                 const string sql = """
-IF @userId IS NOT NULL AND EXISTS
-   (SELECT 1 FROM dbo.TDADUser WHERE UserID=@userId AND CompanyID=@company AND NormalizedUsername<>@normalized)
-    THROW 50010,'USERNAME_IMMUTABLE',1;
 IF EXISTS (SELECT 1 FROM dbo.TDADLaooUser WHERE NormalizedUsername=@normalized)
    OR EXISTS (SELECT 1 FROM dbo.TDADPartnerUser WHERE NormalizedUsername=@normalized)
    OR EXISTS (SELECT 1 FROM dbo.TDADUser WHERE NormalizedUsername=@normalized AND (@userId IS NULL OR UserID<>@userId))
@@ -612,11 +628,6 @@ WHERE P.ProjectID=@project AND P.IsActive=1
             if (request.RoleGroupId.HasValue) await AssignRoleGroupAsync(c, (SqlTransaction)transaction, id, employeeCompany, request.RoleGroupId.Value, scope.Value.PartnerId, token);
             await transaction.CommitAsync(token);
             return Ok(new { employeeId = id, username });
-        }
-        catch (SqlException ex) when (ex.Number == 50010)
-        {
-            await transaction.RollbackAsync(token);
-            return BadRequest(new { message = "ไม่สามารถเปลี่ยน Username ได้", description = "Username เป็นรหัสเข้าใช้งานถาวรของ Person" });
         }
         catch (SqlException ex) when (ex.Number is 50008 or 2601 or 2627) { await transaction.RollbackAsync(token); return Conflict(new { message = "Username นี้ถูกใช้งานแล้ว กรุณาใช้ Username อื่น", description = "ระบบไม่อนุญาตให้ Username ซ้ำกันทั้งระบบ" }); }
     }

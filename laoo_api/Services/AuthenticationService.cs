@@ -211,6 +211,21 @@ public sealed class AuthenticationService
                 return false;
             }
 
+            if (!_passwords.IsNormalizedPassword(state.Username, state.PasswordHash, suppliedPassword))
+            {
+                var columns = accountType switch
+                {
+                    AccountType.Laoo => ("TDADLaooUser", "LaooUserID"),
+                    AccountType.Partner => ("TDADPartnerUser", "PartnerUserID"),
+                    AccountType.Company => ("TDADUser", "UserID"),
+                    _ => throw new ArgumentOutOfRangeException(nameof(accountType))
+                };
+                await using var upgrade = new SqlCommand(
+                    $"UPDATE dbo.{columns.Item1} SET PasswordHash=@hash WHERE {columns.Item2}=@id", connection, transaction);
+                upgrade.Parameters.Add("@hash", SqlDbType.NVarChar, 500).Value = _passwords.HashPassword(state.Username, suppliedPassword);
+                upgrade.Parameters.Add("@id", SqlDbType.BigInt).Value = accountId;
+                await upgrade.ExecuteNonQueryAsync(cancellationToken);
+            }
             await RegisterSuccessfulLoginAsync(
                 connection, transaction, accountType, accountId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);

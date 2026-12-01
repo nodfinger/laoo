@@ -62,10 +62,10 @@ IF @@ROWCOUNT=0 INSERT dbo.TDSTTravelGeneralSettings(CompanyID,DocumentExpiryDay
         await using var db=await RegistryControllerSupport.Open(configuration,token);
         if(CompanyId<=0 || !await CompanyProjectPermission.IsAllowedAsync(db,User,"05001","VIEW",token)) return Forbid();
         var canEdit=await CompanyProjectPermission.IsAllowedAsync(db,User,"05001","EDIT",token);
-        await using var q=new SqlCommand("SELECT ViewScope,EditScope,DeleteScope,ViewHead,ViewManager,EditHead,EditManager,DeleteHead,DeleteManager,ViewStaff,EditStaff,DeleteStaff FROM dbo.TDSTCompanyDataAccessDefault WHERE CompanyID=@company",db);
+        await using var q=new SqlCommand("SELECT ViewScope,EditScope,DeleteScope,ViewHead,ViewManager,EditHead,EditManager,DeleteHead,DeleteManager,ViewStaff,EditStaff,DeleteStaff,ViewExcludeSupervisorOwned,EditExcludeSupervisorOwned,DeleteExcludeSupervisorOwned FROM dbo.TDSTCompanyDataAccessDefault WHERE CompanyID=@company",db);
         q.Parameters.AddWithValue("@company",CompanyId);await using var r=await q.ExecuteReaderAsync(token);
         if(!await r.ReadAsync(token)) return Ok(new { canEdit, policy=new CompanyMenuDataAccessController.PolicyRequest("SELF","SELF","SELF",false,false,false,false,false,false,false,false,false) });
-        return Ok(new { canEdit, policy=new CompanyMenuDataAccessController.PolicyRequest(r.GetString(0),r.GetString(1),r.GetString(2),r.GetBoolean(3),r.GetBoolean(4),r.GetBoolean(5),r.GetBoolean(6),r.GetBoolean(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11)) });
+        return Ok(new { canEdit, policy=new CompanyMenuDataAccessController.PolicyRequest(r.GetString(0),r.GetString(1),r.GetString(2),r.GetBoolean(3),r.GetBoolean(4),r.GetBoolean(5),r.GetBoolean(6),r.GetBoolean(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11),r.GetBoolean(12),r.GetBoolean(13),r.GetBoolean(14)) });
     }
 
     [HttpPut("global-access")]
@@ -77,12 +77,16 @@ IF @@ROWCOUNT=0 INSERT dbo.TDSTTravelGeneralSettings(CompanyID,DocumentExpiryDay
         if(CompanyId<=0 || UserId<=0 || !await CompanyProjectPermission.IsAllowedAsync(db,User,"05001","EDIT",token)) return Forbid();
         await using var tx=(SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,token);
         const string sql="""
-UPDATE dbo.TDSTCompanyDataAccessDefault SET ViewScope=@v,EditScope=@e,DeleteScope=@d,ViewStaff=@vs,ViewHead=@vh,ViewManager=@vm,EditStaff=@es,EditHead=@eh,EditManager=@em,DeleteStaff=@ds,DeleteHead=@dh,DeleteManager=@dm,UpdateBy=@user,UpdateDate=SYSUTCDATETIME() WHERE CompanyID=@company;
-IF @@ROWCOUNT=0 INSERT dbo.TDSTCompanyDataAccessDefault(CompanyID,ViewScope,EditScope,DeleteScope,ViewStaff,ViewHead,ViewManager,EditStaff,EditHead,EditManager,DeleteStaff,DeleteHead,DeleteManager,UpdateBy) VALUES(@company,@v,@e,@d,@vs,@vh,@vm,@es,@eh,@em,@ds,@dh,@dm,@user);
+UPDATE dbo.TDSTCompanyDataAccessDefault SET ViewScope=@v,EditScope=@e,DeleteScope=@d,ViewStaff=@vs,ViewHead=@vh,ViewManager=@vm,EditStaff=@es,EditHead=@eh,EditManager=@em,DeleteStaff=@ds,DeleteHead=@dh,DeleteManager=@dm,ViewExcludeSupervisorOwned=COALESCE(@vx,ViewExcludeSupervisorOwned),EditExcludeSupervisorOwned=COALESCE(@ex,EditExcludeSupervisorOwned),DeleteExcludeSupervisorOwned=COALESCE(@dx,DeleteExcludeSupervisorOwned),UpdateBy=@user,UpdateDate=SYSUTCDATETIME() WHERE CompanyID=@company;
+IF @@ROWCOUNT=0 INSERT dbo.TDSTCompanyDataAccessDefault(CompanyID,ViewScope,EditScope,DeleteScope,ViewStaff,ViewHead,ViewManager,EditStaff,EditHead,EditManager,DeleteStaff,DeleteHead,DeleteManager,ViewExcludeSupervisorOwned,EditExcludeSupervisorOwned,DeleteExcludeSupervisorOwned,UpdateBy) VALUES(@company,@v,@e,@d,@vs,@vh,@vm,@es,@eh,@em,@ds,@dh,@dm,COALESCE(@vx,0),COALESCE(@ex,0),COALESCE(@dx,0),@user);
 """;
         await using var q=new SqlCommand(sql,db,tx);q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@user",UserId);
-        void Add(string prefix,string scope,bool? staff,bool head,bool manager) { q.Parameters.AddWithValue("@"+prefix,scope);q.Parameters.AddWithValue("@"+prefix+"s",scope!="SELF");q.Parameters.AddWithValue("@"+prefix+"h",scope!="SELF" && head);q.Parameters.AddWithValue("@"+prefix+"m",scope is not ("SELF" or "DEPARTMENT") && manager); }
+        void Add(string prefix,string scope,bool? staff,bool head,bool manager) { q.Parameters.AddWithValue("@"+prefix,scope);q.Parameters.AddWithValue("@"+prefix+"s",scope!="SELF" && (staff ?? true));q.Parameters.AddWithValue("@"+prefix+"h",scope is not ("SELF" or "DIVISION") && head);q.Parameters.AddWithValue("@"+prefix+"m",scope!="SELF" && manager); }
         Add("v",input.ViewScope,input.ViewStaff,input.ViewHead,input.ViewManager);Add("e",input.EditScope,input.EditStaff,input.EditHead,input.EditManager);Add("d",input.DeleteScope,input.DeleteStaff,input.DeleteHead,input.DeleteManager);
+        void Exclusion(string name,string scope,bool? staff,bool? excluded) { q.Parameters.Add(name,SqlDbType.Bit).Value=scope=="SELF" || staff==false ? false : excluded.HasValue ? excluded.Value : DBNull.Value; }
+        Exclusion("@vx",input.ViewScope,input.ViewStaff,input.ViewExcludeSupervisorOwned);
+        Exclusion("@ex",input.EditScope,input.EditStaff,input.EditExcludeSupervisorOwned);
+        Exclusion("@dx",input.DeleteScope,input.DeleteStaff,input.DeleteExcludeSupervisorOwned);
         await q.ExecuteNonQueryAsync(token);await tx.CommitAsync(token);return Ok(new { saved=true });
     }
 

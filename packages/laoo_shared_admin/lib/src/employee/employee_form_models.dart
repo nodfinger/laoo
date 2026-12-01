@@ -59,6 +59,7 @@ class EmployeeFormInput {
     this.vehicle1 = const EmployeeVehicleInput(),
     this.vehicle2 = const EmployeeVehicleInput(),
     this.startWorkDate,
+    this.birthDate,
     this.isActive = true,
     this.isServiceTechnician = false,
     this.username,
@@ -88,6 +89,7 @@ class EmployeeFormInput {
   final EmployeeVehicleInput vehicle1;
   final EmployeeVehicleInput vehicle2;
   final DateTime? startWorkDate;
+  final DateTime? birthDate;
   final bool isActive;
   final bool isServiceTechnician;
   final String? username;
@@ -164,6 +166,7 @@ class EmployeeFormInput {
     'carTypeCode2': _text(vehicle2.typeCode),
     'carOilType2': _text(vehicle2.oilTypeCode),
     'startWorkDate': startWorkDate?.toIso8601String().split('T').first,
+    'birthDate': birthDate?.toIso8601String().split('T').first,
     'isActive': isActive,
     'isServiceTechnician': isServiceTechnician,
     'username': _text(username),

@@ -16,6 +16,7 @@
 | `49002` | `/company/knowledge-taxonomy` | 1 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |
 | `49003` | `/company/knowledge-articles` | 4 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |
 | `49004` | `/company/knowledge-reviews` | 2 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |
+
 | `49005` | `/company/knowledge-library` | 3 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |
 | `49006` | `/company/knowledge-questions` | 1 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |
 | `49007` | `/company/my-knowledge` | 3 | `LAOO_KNOWLEDGE` | true | [`projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart`](../../projects/knowledge/lib/features/knowledge/knowledge_route_contract.dart) |

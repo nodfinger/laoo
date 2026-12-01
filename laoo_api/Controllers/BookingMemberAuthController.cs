@@ -122,6 +122,14 @@ WHERE CompanyID=@company AND MemberID=@member
 """, ("@company", company), ("@member", id));
             await fail.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); return Failed();
         }
+        if (!passwords.IsNormalizedPassword(code, hash, input.Password))
+        {
+            await using var upgrade = Cmd(db, tx, """
+UPDATE dbo.TDBKMemberCredential SET PasswordHash=@hash
+WHERE CompanyID=@company AND MemberID=@member
+""", ("@hash", passwords.HashPassword(code, input.Password)), ("@company", company), ("@member", id));
+            await upgrade.ExecuteNonQueryAsync(ct);
+        }
         await using (var success = Cmd(db, tx, """
 UPDATE dbo.TDBKMemberCredential SET FailedLoginCount=0,LockedUntil=NULL
 WHERE CompanyID=@company AND MemberID=@member

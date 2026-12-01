@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using Laoo.Shared.Contracts;
 
 namespace LaooApi.Controllers;
 
@@ -21,7 +22,7 @@ public sealed class GlobalSettingsController(
     [HttpGet("home-page")]
     public async Task<IActionResult> GetHomePage(CancellationToken token)
     {
-        if (!IsLaoo()) return Forbid();
+        if (!await CanManageHomePage("VIEW", token)) return Forbid();
         try
         {
             var root = await ReadAppSettings(token);
@@ -31,7 +32,11 @@ public sealed class GlobalSettingsController(
                 : 3;
             if (mode is < 1 or > 4) mode = 3;
             var url = home?["Options"]?["2"]?["Url"]?.ToString() ?? string.Empty;
-            return Ok(new { defaultMode = mode, externalUrl = url });
+            var options = (home?["Options"] as JsonObject ?? new JsonObject())
+                .Select(entry => new { id = int.TryParse(entry.Key, out var id) ? id : 0, name = (entry.Value as JsonObject)?["Name"]?.ToString() })
+                .Where(option => option.id is >= 1 and <= 4 && !string.IsNullOrWhiteSpace(option.name))
+                .OrderBy(option => option.id).ToArray();
+            return Ok(new { defaultMode = mode, externalUrl = url, options });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -48,7 +53,7 @@ public sealed class GlobalSettingsController(
         HomePageSettingsRequest request,
         CancellationToken token)
     {
-        if (!IsLaoo()) return Forbid();
+        if (!await CanManageHomePage("EDIT", token)) return Forbid();
         if (request.DefaultMode is < 1 or > 4)
             return BadRequest(new { message = "กรุณาเลือกรูปแบบการเริ่มต้นหน้าจอ 1 ถึง 4" });
 
@@ -79,6 +84,8 @@ public sealed class GlobalSettingsController(
                 options = new JsonObject();
                 home["Options"] = options;
             }
+            if (options[request.DefaultMode.ToString()] is not JsonObject selected || string.IsNullOrWhiteSpace(selected["Name"]?.ToString()))
+                return BadRequest(new { message = "ไม่พบรูปแบบหน้าแรกใน appsettings.json" });
             if (options["2"] is not JsonObject external)
             {
                 external = new JsonObject();
@@ -161,6 +168,13 @@ ELSE
         return NoContent();
     }
     private bool IsLaoo() => string.Equals(User.FindFirstValue("user_type"), "LAOO_SUPPORT", StringComparison.OrdinalIgnoreCase);
+    private async Task<bool> CanManageHomePage(string action, CancellationToken token)
+    {
+        if (IsLaoo()) return true;
+        if (User.FindFirstValue("user_type") != "COMPANY_USER") return false;
+        await using var db = await OpenAsync(token);
+        return await CompanyMenuAccess.IsAllowedAsync(db, User, "05001", action, token);
+    }
     private long ProjectID() => long.TryParse(User.FindFirstValue("project_id"), out var value) ? value : 0;
     private long UserID() => long.TryParse(User.FindFirstValue("laoo_user_id")?.Replace("laoo:", ""), out var value) ? value : 0;
     private async Task<SqlConnection> OpenAsync(CancellationToken token) { var c = new SqlConnection(_configuration.GetConnectionString("LaooDatabase")); await c.OpenAsync(token); return c; }

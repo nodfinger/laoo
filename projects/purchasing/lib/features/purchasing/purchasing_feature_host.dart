@@ -23,6 +23,8 @@ LaooWorkspaceUiTokens Function()? _tokens;
 Future<String> Function(String, String)? _title;
 void Function(BuildContext, {required String message, required bool error})?
 _message;
+late Widget Function(JsonApiClient, Map<String, dynamic>)
+purchasingDetailBuilder;
 PurchasingUpload? _upload;
 Listenable? _listDisplayRevision;
 String Function(DateTime, String)? _dateFormatter;
@@ -35,6 +37,7 @@ void configurePurchasingFeatureHost(
   Future<String> Function(String menuCode, String fallback)? menuTitleResolver,
   void Function(BuildContext, {required String message, required bool error})?
   messagePresenter,
+  required Widget Function(JsonApiClient, Map<String, dynamic>) detailBuilder,
   PurchasingUpload? upload,
   Listenable? listDisplayRevision,
   String Function(DateTime, String)? dateFormatter,
@@ -45,6 +48,7 @@ void configurePurchasingFeatureHost(
   _tokens = uiTokensProvider;
   _title = menuTitleResolver;
   _message = messagePresenter;
+  purchasingDetailBuilder = detailBuilder;
   _upload = upload;
   _listDisplayRevision = listDisplayRevision;
   _dateFormatter = dateFormatter;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart' show FilePickerResult;
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../../core/auth/app_auth_controller.dart';
 import '../../../core/auth/auth_session.dart';
 import '../../../core/navigation/menu_style_preferences.dart';
 import '../../../core/widgets/auto_dismiss_message.dart';
+import '../../../core/widgets/chart_display_preferences.dart';
 import '../../assistant/ai_chat_settings_card.dart' show aiChatSettingsRevision;
 import '../data/user_profile_repository.dart';
 import 'profile_image_picker.dart';
@@ -54,12 +56,14 @@ class _UserProfileThemeLoaderState extends State<UserProfileThemeLoader> {
       _loadedUser = null;
       userProfileAvatarNotifier.value = null;
       userProfileIntroductionNotifier.value = null;
+      userDefaultChartModeNotifier.value = 'horizontal';
       return;
     }
     if (identity == _loadedUser) {
       return;
     }
     _loadedUser = identity;
+    userDefaultChartModeNotifier.value = 'horizontal';
     final requestIdentity = identity;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _loadedUser == requestIdentity) {
@@ -104,6 +108,9 @@ class _UserProfileThemeLoaderState extends State<UserProfileThemeLoader> {
         });
       }
       if (_loadedUser == requestIdentity) {
+        userDefaultChartModeNotifier.value = normalizeChartMode(
+          profile['defaultChartMode'],
+        );
         workspaceButtonMenu.value = menuStyle == null || menuStyle.isEmpty
             ? true
             : menuStyle == menuStyleButton;
@@ -178,11 +185,13 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
   bool _removeAvatar = false;
   bool _loading = true;
   bool _saving = false;
+  bool _loadingAvatars = false;
   String? _error;
   late String _originalThemeCode;
   late String _originalMenuStyleCode;
   String _menuStyleCode = menuStyleSlide;
   String _defaultViewMode = 'LIST';
+  String _defaultChartMode = 'horizontal';
 
   @override
   void initState() {
@@ -228,6 +237,7 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
             item['defaultViewMode']?.toString().toUpperCase() == 'CARD'
             ? 'CARD'
             : 'LIST';
+        _defaultChartMode = normalizeChartMode(item['defaultChartMode']);
         _originalMenuStyleCode = _menuStyleCode;
         _avatarBase64 = item['avatarDataBase64']?.toString();
         _avatarType = item['avatarContentType']?.toString();
@@ -276,6 +286,130 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
     });
   }
 
+  Future<void> _chooseSystemAvatar() async {
+    if (_loadingAvatars) return;
+    setState(() => _loadingAvatars = true);
+    try {
+      final sheets = await _repo.avatarCatalog();
+      final options = <String, List<Uint8List>>{};
+      for (final category in ['people', 'animals', 'landscapes']) {
+        final encoded = sheets[category];
+        if (encoded is! String) throw StateError('Missing avatar category');
+        final codec = await ui.instantiateImageCodec(base64Decode(encoded));
+        final frame = await codec.getNextFrame();
+        final source = frame.image;
+        final images = <Uint8List>[];
+        for (var index = 0; index < 20; index++) {
+          final width = source.width / 5;
+          final height = source.height / 4;
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          final sourceRect = Rect.fromLTWH(
+            (index % 5) * width,
+            (index ~/ 5) * height,
+            width,
+            height,
+          );
+          canvas.drawImageRect(
+            source,
+            sourceRect,
+            const Rect.fromLTWH(0, 0, 160, 160),
+            Paint(),
+          );
+          final image = await recorder.endRecording().toImage(160, 160);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          image.dispose();
+          if (data == null) throw StateError('Unable to read avatar');
+          images.add(data.buffer.asUint8List());
+        }
+        source.dispose();
+        codec.dispose();
+        options[category] = images;
+      }
+      if (!mounted) return;
+      final selected = await showDialog<Uint8List>(
+        context: context,
+        builder: (dialog) => DefaultTabController(
+          length: 3,
+          child: AlertDialog(
+            title: const Text('เลือกรูปจากระบบ'),
+            content: SizedBox(
+              width: 600,
+              height: 450,
+              child: Column(
+                children: [
+                  const TabBar(
+                    tabs: [
+                      Tab(text: 'คน'),
+                      Tab(text: 'สัตว์'),
+                      Tab(text: 'วิว'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        for (final category in [
+                          'people',
+                          'animals',
+                          'landscapes',
+                        ])
+                          GridView.builder(
+                            padding: const EdgeInsets.all(12),
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 110,
+                                  crossAxisSpacing: 8,
+                                  mainAxisSpacing: 8,
+                                ),
+                            itemCount: 20,
+                            itemBuilder: (context, index) => InkWell(
+                              onTap: () => Navigator.pop(
+                                dialog,
+                                options[category]![index],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: Image.memory(
+                                  options[category]![index],
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('ปิด'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || selected == null) return;
+      setState(() {
+        _error = null;
+        _avatarBase64 = base64Encode(selected);
+        _avatarName = 'system-avatar.png';
+        _avatarType = 'image/png';
+        _removeAvatar = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'โหลดรูปโปรไฟล์ของระบบไม่สำเร็จ กรุณาลองอีกครั้ง',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAvatars = false);
+    }
+  }
+
   void _deleteImage() => setState(() {
     _avatarBase64 = null;
     _avatarType = null;
@@ -317,6 +451,7 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
         'themeCode': _themeCode,
         'menuStyleCode': _isPhone ? menuStyleButton : _menuStyleCode,
         'defaultViewMode': _defaultViewMode,
+        'defaultChartMode': _defaultChartMode,
         'introduction': _intro.text.trim(),
         'avatarDataBase64': _avatarBase64,
         'avatarContentType': _avatarType,
@@ -335,6 +470,7 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
       workspaceButtonMenu.value =
           (_isPhone ? menuStyleButton : _menuStyleCode) == menuStyleButton;
       userDefaultViewModeNotifier.value = _defaultViewMode;
+      userDefaultChartModeNotifier.value = _defaultChartMode;
       if (appAuthController.isCompanyUser) aiChatSettingsRevision.value++;
       await appAuthController.updateSessionProfile(
         result['username']?.toString() ?? _username.text.trim(),
@@ -613,6 +749,29 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
                           );
                         },
                       ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        initialValue: _defaultChartMode,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'รูปแบบกราฟเริ่มต้น',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(4)),
+                          ),
+                        ),
+                        items: [
+                          for (final mode in chartModes.keys)
+                            DropdownMenuItem(
+                              value: mode,
+                              child: chartModeLabel(mode),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _defaultChartMode = value);
+                          }
+                        },
+                      ),
                     ]),
                     const SizedBox(height: 12),
                     _section(theme, 'การแสดงผลส่วนตัว', [
@@ -654,6 +813,20 @@ class _UserProfileDialogState extends State<_UserProfileDialog> {
                                         size: 18,
                                       ),
                                       label: const Text('เลือกรูป'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _loadingAvatars
+                                          ? null
+                                          : _chooseSystemAvatar,
+                                      icon: const Icon(
+                                        Icons.account_circle_outlined,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        _loadingAvatars
+                                            ? 'กำลังโหลดรูป...'
+                                            : 'เลือกรูปจากระบบ',
+                                      ),
                                     ),
                                     if (preview != null)
                                       OutlinedButton.icon(

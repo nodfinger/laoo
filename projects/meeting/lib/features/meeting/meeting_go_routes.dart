@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import 'meeting_route_contract.dart';
@@ -22,7 +23,12 @@ List<GoRoute> buildMeetingFeatureRoutes() => [
   GoRoute(
     path: MeetingRoutePaths.bookings,
     name: MeetingRouteNames.bookings,
-    builder: (context, state) => const MeetingRoomBookingPage(),
+    builder: (context, state) => MeetingRoomBookingPage(
+      key: ObjectKey(state.extra),
+      assistantDraft: state.extra is Map<String, String>
+          ? state.extra as Map<String, String>
+          : null,
+    ),
   ),
   GoRoute(
     path: MeetingRoutePaths.equipmentRequests,

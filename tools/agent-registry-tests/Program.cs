@@ -21,7 +21,7 @@ if (!ChatReviewPolicy.ShouldCaptureQuestion("คอมเปิดไม่ต�
     ChatReviewPolicy.ShouldCaptureQuestion("ไม่ระบุ"))
     throw new Exception("Capture policy must keep questions and exclude selection replies.");
 
-if (AssistantAgentRegistry.All.Count != 3 || AssistantAgentRegistry.Service.Id != "service" || AssistantAgentRegistry.Stock.Id != "stock" || AssistantAgentRegistry.Meeting.Id != "meeting" || AssistantAgentRegistry.Meeting.CapabilityIds.Count != 3)
+if (AssistantAgentRegistry.All.Count != 4 || AssistantAgentRegistry.Service.Id != "service" || AssistantAgentRegistry.Stock.Id != "stock" || AssistantAgentRegistry.Meeting.Id != "meeting" || AssistantAgentRegistry.Meeting.CapabilityIds.Count != 6)
     throw new Exception("Unexpected agent registration.");
 if (AssistantAgentRegistry.AvailableTo(Array.Empty<string>()).Any())
     throw new Exception("An agent without accessible capabilities must be hidden.");

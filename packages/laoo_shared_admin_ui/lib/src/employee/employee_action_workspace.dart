@@ -123,6 +123,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
   String? _carType2;
   String? _carOil2;
   DateTime? _startDate;
+  DateTime? _birthDate;
   bool _active = true;
   bool _technician = false;
   bool _notifyEmail = false;
@@ -410,6 +411,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     _notifyEmail = value?.notifyByEmail ?? false;
     _notifySystem = value?.notifyInSystem ?? true;
     _startDate = value?.startWorkDate;
+    _birthDate = value?.birthDate;
     field('employeeCode').text = value?.employeeCode ?? '';
     field('fullName').text = value?.fullName ?? '';
     field('nickName').text = value?.nickName ?? '';
@@ -609,6 +611,8 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
               if (widget.organizationMode == 2) _divisionField(),
               _departmentField(),
               _dateField(),
+              if (widget.repository.scope == EmployeeOwnerScope.company)
+                _birthDateField(),
             ]),
             SizedBox(height: widget.tokens.fieldSpacing),
             _generalRow(width, [
@@ -880,6 +884,33 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     );
     if (selected != null && mounted) setState(() => _startDate = selected);
   }
+
+  Widget _birthDateField() => InkWell(
+    onTap: () async {
+      final selected = await showDatePicker(
+        context: context,
+        initialDate: _birthDate ?? DateTime(1990),
+        firstDate: DateTime(1900),
+        lastDate: DateTime.now(),
+      );
+      if (selected != null && mounted) setState(() => _birthDate = selected);
+    },
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: 'วันเกิด',
+        suffixIcon: _birthDate == null
+            ? const Icon(Icons.calendar_month_outlined)
+            : IconButton(
+                tooltip: 'ล้างวันเกิด',
+                onPressed: () => setState(() => _birthDate = null),
+                icon: const Icon(Icons.clear),
+              ),
+      ),
+      child: Text(
+        _birthDate == null ? 'เลือกวันเกิด' : widget.formatDate(_birthDate!),
+      ),
+    ),
+  );
 
   Widget _notificationField() => FormField<bool>(
     initialValue: true,
@@ -1444,6 +1475,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
       oilTypeCode: _carOil2,
     ),
     startWorkDate: _startDate,
+    birthDate: _birthDate,
     isActive: _active,
     isServiceTechnician: _technician,
     username: field('username').text,

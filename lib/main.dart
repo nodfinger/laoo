@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'features/profile/pages/user_profile_dialog.dart'
+    show userDefaultViewModeNotifier;
 
 import 'package:flutter/material.dart';
 import 'package:laoo_meeting/meeting_feature.dart';
@@ -24,6 +26,7 @@ import 'package:laoo_digital_checklist/digital_checklist_feature.dart';
 import 'package:laoo_intranet/intranet_feature.dart';
 import 'package:laoo_purchasing/purchasing_feature.dart';
 import 'package:laoo_sap_pms/sap_pms_feature.dart';
+import 'features/home/presentation/pages/purchase_approval_detail_dialog.dart';
 import 'package:laoo_vote/vote_feature.dart';
 import 'package:laoo_pos/pos_feature.dart';
 import 'package:laoo_sales/sales_feature.dart';
@@ -530,6 +533,7 @@ void main() {
   );
   configureIntranetFeatureHost(
     _buildMeetingWorkspaceShell,
+    defaultViewMode: userDefaultViewModeNotifier,
     apiClientFactory: ApiClient.new,
     apiClientDisposer: (client) => (client as ApiClient).dispose(),
     listDisplayRevision: listDisplayPreferencesRevision,
@@ -537,10 +541,30 @@ void main() {
         .resolveMenuName(menuCode: menuCode, fallback: fallback),
     messagePresenter: (context, {required message, required error}) =>
         showTimedSnackBar(context, message: message, error: error),
+    videoBytes: (path) {
+      final client = ApiClient();
+      return client.getBytes(path).whenComplete(client.dispose);
+    },
+    upload: (path, bytes, fileName) {
+      final client = ApiClient();
+      return client
+          .upload(
+            path,
+            fileName: fileName,
+            bytes: bytes,
+            timeout: const Duration(minutes: 30),
+          )
+          .whenComplete(client.dispose);
+    },
     uiTokensProvider: _surveyWorkspaceTokens,
   );
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
+    detailBuilder: (client, row) => PurchaseApprovalDetailDialog(
+      api: client as ApiClient,
+      summary: row,
+      fromList: true,
+    ),
     apiClientFactory: ApiClient.new,
     apiClientDisposer: (client) => (client as ApiClient).dispose(),
     listDisplayRevision: listDisplayPreferencesRevision,
@@ -706,6 +730,7 @@ void main() {
   configureServiceAlertDuration(() => companySetupController.alertDuration);
   configureGatePassFeatureHost(
     _buildMeetingWorkspaceShell,
+    listDisplayRevision: listDisplayPreferencesRevision,
     apiClientFactory: ApiClient.new,
     apiClientDisposer: (client) => (client as ApiClient).dispose(),
     menuTitleResolver: (menuCode, fallback) => NavigationMenuRepository()

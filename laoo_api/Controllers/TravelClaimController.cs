@@ -10,11 +10,99 @@ using Microsoft.Data.SqlClient;
 namespace LaooApi.Controllers;
 
 [ApiController, Authorize, Route("api/company/travel-claims")]
-public sealed class TravelClaimController(IConfiguration configuration) : ControllerBase
+public sealed partial class TravelClaimController(IConfiguration configuration) : ControllerBase
 {
     private long CompanyId => RegistryControllerSupport.ClaimLong(User, "company_id");
     private long UserId => RegistryControllerSupport.ClaimLong(User, "user_id");
     private Task<bool> Allowed(SqlConnection db, string action, CancellationToken token) => CompanyProjectPermission.IsAllowedAsync(db, User, "66001", action, token);
+
+    [HttpGet("approval-configuration")]
+    public async Task<IActionResult> ApprovalConfiguration(CancellationToken token)
+    {
+        if (CompanyId <= 0 || UserId <= 0) return Forbid();
+        await using var db = await RegistryControllerSupport.Open(configuration, token);
+        if (!await Allowed(db, "VIEW", token)) return Forbid();
+        if (!await CompanyApprovalAvailability.IsEnabledAsync(db, null, CompanyId, "66001", token))
+            return Ok(new { enabled = false, configured = false, personal = false });
+
+        await using var query = new SqlCommand("""
+SELECT C.PatternCode,C.PatternName,C.PatternType,COALESCE(SW.SubmitAfterSave,CAST(0 AS bit))
+FROM dbo.TDSTMenuApprovalAssignment A
+JOIN dbo.TDSTApprovalPatternCatalog C ON C.CompanyID=A.CompanyID AND C.PatternCode=A.PatternCode
+LEFT JOIN dbo.TDSTMenuApprovalSwitch SW ON SW.CompanyID=A.CompanyID AND SW.MenuCode=A.MenuCode
+WHERE A.CompanyID=@company AND A.MenuCode=N'66001';
+""", db);
+        query.Parameters.AddWithValue("@company", CompanyId);
+        string? code = null, name = null, type = null;
+        var submitAfterSave = false;
+        await using (var reader = await query.ExecuteReaderAsync(token))
+        {
+            if (await reader.ReadAsync(token))
+            {
+                code = reader.GetString(0);
+                name = reader.GetString(1);
+                type = reader.IsDBNull(2) ? null : reader.GetString(2);
+                submitAfterSave = reader.GetBoolean(3);
+            }
+        }
+        var immediate = await IsImmediateApproval(db, null, UserId, token);
+        if (code is null) return Ok(new { enabled = true, configured = immediate, personal = false, immediate, missingPositionLevel = false, submitAfterSave = false });
+        try
+        {
+            var steps = await PersonalApprovalResolver.ReadAsync(db, null, CompanyId, UserId, "66001", token);
+            var requiresOwnerLevel = type == "LEVEL";
+            if (type == "SPECIAL")
+            {
+                await using var first = new SqlCommand("SELECT TOP(1) SegmentType FROM dbo.TDSTSpecialApprovalSegment WHERE CompanyID=@company AND PatternCode=@code ORDER BY SegmentNo", db);
+                first.Parameters.AddWithValue("@company", CompanyId); first.Parameters.AddWithValue("@code", code);
+                requiresOwnerLevel = Convert.ToString(await first.ExecuteScalarAsync(token)) == "LEVEL";
+            }
+            var missingPositionLevel = !immediate && steps is null && requiresOwnerLevel && !await HasPositionLevel(db, null, token);
+            return Ok(new { enabled = true, configured = true, patternCode = code, patternName = name, patternType = type, personal = steps is not null, personalSteps = steps?.Count ?? 0, missingPositionLevel, submitAfterSave, immediate });
+        }
+        catch (InvalidOperationException)
+        {
+            return Conflict(new { message = "ลำดับอนุมัติเฉพาะบุคคลไม่ถูกต้อง กรุณาติดต่อผู้ดูแลระบบ" });
+        }
+    }
+
+    private Task<bool> IsImmediateApproval(SqlConnection db, SqlTransaction? tx,long userId,CancellationToken token) =>
+        ImmediateApprovalPolicy.IsSelectedAsync(db, tx, CompanyId, "66001", userId, token);
+
+    private async Task<bool> HasPositionLevel(SqlConnection db, SqlTransaction? tx, CancellationToken token)
+    {
+        await using var cmd = new SqlCommand("""
+SELECT COUNT(DISTINCT p.PositionLevelCode)
+FROM dbo.TDADUserEmployee ue
+JOIN dbo.TDADEmployee e ON e.CompanyID=ue.CompanyID AND e.EmployeeID=ue.EmployeeID AND e.IsActive=1
+JOIN dbo.TDSTTravelPositionLevel p ON p.CompanyID=e.CompanyID AND p.PositionCode=e.PositionCode
+WHERE ue.CompanyID=@company AND ue.UserID=@user AND ue.IsActive=1
+  AND NULLIF(LTRIM(RTRIM(p.PositionLevelCode)), '') IS NOT NULL
+""", db, tx);
+        cmd.Parameters.AddWithValue("@company", CompanyId);
+        cmd.Parameters.AddWithValue("@user", UserId);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(token)) == 1;
+    }
+
+    [HttpGet("purposes")]
+    public async Task<IActionResult> Purposes(CancellationToken token)
+    {
+        if (CompanyId <= 0 || UserId <= 0) return Forbid();
+        await using var db = await RegistryControllerSupport.Open(configuration, token);
+        if (!await Allowed(db, "CREATE", token) && !await Allowed(db, "EDIT", token)) return Forbid();
+        await using var query = new SqlCommand("SELECT Purpose FROM dbo.TDSTTravelClaim WHERE CompanyID=@company AND UserID=@user AND Purpose IS NOT NULL ORDER BY ClaimDate DESC,Id DESC", db);
+        query.Parameters.AddWithValue("@company", CompanyId);
+        query.Parameters.AddWithValue("@user", UserId);
+        await using var reader = await query.ExecuteReaderAsync(token);
+        var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        while (await reader.ReadAsync(token))
+        {
+            var value = System.Text.RegularExpressions.Regex.Replace(reader.GetString(0).Trim(), @"\s+", " ");
+            if (value.Length > 0 && unique.Add(value)) result.Add(value);
+        }
+        return Ok(result);
+    }
 
     public sealed record TravelAssistantSummaryRequest(DateOnly From, DateOnly To, string Scope, long? OrgUnitId = null, string? Category = null, bool BreakdownByCategory = true);
     private sealed record TravelAssistantClaim(long OwnerId, long? DepartmentId, string Department,
@@ -35,7 +123,7 @@ public sealed class TravelClaimController(IConfiguration configuration) : Contro
 
     private sealed record ClaimListRow(long Id, string Number, string Date, string Origin,
         string Destination, decimal Total, string Purpose, string WorkPlace,
-        string Claimant, string Department, long OwnerId, long? DivisionId, string Division, long? DepartmentId);
+        string Claimant, string Department, long OwnerId, long? DivisionId, string Division, long? DepartmentId, long? FlatRouteId, DateTime TravelStart, DateTime TravelEnd, DateTime? LastSavedAt, string LastSavedBy, string? ApprovalStatus, long? SubmittedBy);
 
     private async Task<bool> RowAllowed(SqlConnection db, SqlTransaction? tx, long ownerId, string action, CancellationToken token)
     {
@@ -61,8 +149,9 @@ public sealed class TravelClaimController(IConfiguration configuration) : Contro
         await using var db=await RegistryControllerSupport.Open(configuration,token);
         if(CompanyId<=0 || UserId<=0 || !await Allowed(db,"CREATE",token)) return Forbid();
         const string sql="""
-SELECT TOP(1) VehicleTypeCode,VehicleRegistration FROM dbo.TDSTTravelClaim
- WHERE CompanyID=@company AND UserID=@user ORDER BY Id DESC;
+SELECT TOP(1) VehicleTypeCode,VehicleRegistration,
+ (SELECT TOP(1) c.StartTime FROM dbo.TDSTTravelClaim c WHERE c.CompanyID=@company AND c.UserID=@user ORDER BY c.ClaimDate DESC,c.Id DESC)
+ FROM dbo.TDSTTravelClaim WHERE CompanyID=@company AND UserID=@user ORDER BY Id DESC;
 SELECT e.CarTypeCode1,e.CarID1,e.CarTypeCode2,e.CarID2
  FROM dbo.TDADEmployee e JOIN dbo.TDADUserEmployee ue ON ue.EmployeeID=e.EmployeeID AND ue.CompanyID=e.CompanyID
  WHERE ue.CompanyID=@company AND ue.UserID=@user AND ue.IsActive=1 AND e.IsActive=1
@@ -70,7 +159,7 @@ SELECT e.CarTypeCode1,e.CarID1,e.CarTypeCode2,e.CarID2
 """;
         await using var q=new SqlCommand(sql,db);q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@user",UserId);
         await using var r=await q.ExecuteReaderAsync(token);
-        if(await r.ReadAsync(token)) return Ok(new { vehicle=r.GetString(0),registration=r.GetString(1),source="claim" });
+        if(await r.ReadAsync(token)) return Ok(new { vehicle=r.GetString(0),registration=r.GetString(1),startTime=r.IsDBNull(2)?null:r.GetTimeSpan(2).ToString(@"hh\:mm"),source="claim" });
         await r.NextResultAsync(token);
         if(await r.ReadAsync(token)) {
             string? Text(int i) => r.IsDBNull(i) ? null : Convert.ToString(r.GetValue(i))?.Trim();
@@ -86,11 +175,18 @@ SELECT e.CarTypeCode1,e.CarID1,e.CarTypeCode2,e.CarID2
     {
         await using var db = await RegistryControllerSupport.Open(configuration, token);
         if (CompanyId <= 0 || UserId <= 0 || !await Allowed(db, "VIEW", token)) return Forbid();
+        var approvalEnabled=await CompanyApprovalAvailability.IsEnabledAsync(db,null,CompanyId,"66001",token);
+        bool allowCancel=false,allowHold=false;
+        await using(var actions=new SqlCommand("SELECT AllowCancel,AllowHold FROM dbo.TDSTMenuApprovalSwitch WHERE CompanyID=@company AND MenuCode=N'66001'",db)) {
+            actions.Parameters.AddWithValue("@company",CompanyId);await using var ar=await actions.ExecuteReaderAsync(token);
+            if(await ar.ReadAsync(token)){allowCancel=ar.GetBoolean(0);allowHold=ar.GetBoolean(1);}
+        }
         var create = await Allowed(db, "CREATE", token); var edit = await Allowed(db, "EDIT", token); var delete = await Allowed(db, "DELETE", token);
         var print = await PrintAllowed(db, token);
         const string sql = """
 SELECT c.Id,c.ClaimNo,c.ClaimDate,c.Origin,c.Destination,c.TotalAmount,c.Purpose,c.WorkPlace,
- COALESCE(emp.FullName,N''),COALESCE(emp.NickName,N''),COALESCE(emp.DepartmentName,N''),COALESCE(cs.EmployeeNameDisplay,'FULL'),c.UserID,emp.DivisionOrgUnitID,COALESCE(emp.DivisionName,N''),emp.DepartmentOrgUnitID
+ COALESCE(emp.FullName,N''),COALESCE(emp.NickName,N''),COALESCE(emp.DepartmentName,N''),COALESCE(cs.EmployeeNameDisplay,'FULL'),c.UserID,emp.DivisionOrgUnitID,COALESCE(emp.DivisionName,N''),emp.DepartmentOrgUnitID,CASE WHEN c.FlatFare IS NOT NULL THEN c.RouteID ELSE NULL END,c.StartDate,c.EndDate,
+ COALESCE(c.UpdatedAt,c.CreatedAt),COALESCE(editor.FullName,N''),COALESCE(editor.NickName,N''),c.ApprovalStatus,c.SubmittedBy
 FROM dbo.TDSTTravelClaim c
 OUTER APPLY (SELECT TOP(1) EmployeeNameDisplay FROM dbo.TDSTCompanySetUp WHERE CompanyID=c.CompanyID AND OwnerType='C' AND IsActive=1) cs
 OUTER APPLY (SELECT TOP(1) e.FullName,e.NickName,d.NameTH DepartmentName,e.DivisionOrgUnitID,v.NameTH DivisionName,e.DepartmentOrgUnitID FROM dbo.TDADUserEmployee ue
@@ -98,6 +194,8 @@ OUTER APPLY (SELECT TOP(1) e.FullName,e.NickName,d.NameTH DepartmentName,e.Divis
  LEFT JOIN dbo.TDADOrganizationUnit d ON d.OrgUnitID=e.DepartmentOrgUnitID AND d.CompanyID=e.CompanyID
  LEFT JOIN dbo.TDADOrganizationUnit v ON v.OrgUnitID=e.DivisionOrgUnitID AND v.CompanyID=e.CompanyID
  WHERE ue.UserID=c.UserID AND ue.CompanyID=c.CompanyID ORDER BY ue.IsActive DESC,e.EmployeeID) emp
+OUTER APPLY (SELECT TOP(1) e.FullName,e.NickName FROM dbo.TDADUserEmployee ue JOIN dbo.TDADEmployee e ON e.EmployeeID=ue.EmployeeID AND e.CompanyID=ue.CompanyID
+ WHERE ue.CompanyID=c.CompanyID AND ue.UserID=COALESCE(c.UpdatedBy,CASE WHEN c.UpdatedAt IS NULL OR c.UpdatedAt=c.CreatedAt THEN c.UserID END) ORDER BY ue.IsActive DESC,e.EmployeeID) editor
 WHERE c.CompanyID=@company ORDER BY c.Id DESC;
 SELECT MasterCode,Name FROM dbo.TDSTMaster WHERE OwnerType=N'C' AND ISNULL(OwnerPartnerID,0)=0 AND OwnerCompanyID=@company AND MasterGroupCode=N'009' ORDER BY Seq,Name;
 SELECT Id,Origin,Destination,DistanceKm FROM dbo.TDSTTravelRoute WHERE CompanyID=@company ORDER BY Origin,Destination;
@@ -123,8 +221,8 @@ WHERE o.OwnerType='C' AND o.CompanyID=@company AND o.IsActive=1 AND o.UnitType I
 """;
         await using var q = new SqlCommand(sql, db); q.Parameters.AddWithValue("@company", CompanyId); q.Parameters.AddWithValue("@user", UserId);
         await using var r = await q.ExecuteReaderAsync(token);
-        var rows = new List<ClaimListRow>(); while (await r.ReadAsync(token)) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetDateTime(2).ToString("yyyy-MM-dd"), r.GetString(3), r.GetString(4), r.GetDecimal(5), r.GetString(6), r.GetString(7),
-            r.GetString(11)=="NICK" ? (string.IsNullOrWhiteSpace(r.GetString(9)) ? r.GetString(8) : r.GetString(9)) : r.GetString(11)=="BOTH" && !string.IsNullOrWhiteSpace(r.GetString(9)) ? $"{r.GetString(8)} ({r.GetString(9)})" : r.GetString(8), r.GetString(10), Convert.ToInt64(r.GetValue(12)),r.IsDBNull(13)?null:Convert.ToInt64(r.GetValue(13)),r.GetString(14),r.IsDBNull(15)?null:Convert.ToInt64(r.GetValue(15))));
+        var rows = new List<ClaimListRow>(); while (await r.ReadAsync(token)) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetDateTime(2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), r.GetString(3), r.GetString(4), r.GetDecimal(5), r.GetString(6), r.GetString(7),
+            r.GetString(11)=="NICK" ? (string.IsNullOrWhiteSpace(r.GetString(9)) ? r.GetString(8) : r.GetString(9)) : r.GetString(11)=="BOTH" && !string.IsNullOrWhiteSpace(r.GetString(9)) ? $"{r.GetString(8)} ({r.GetString(9)})" : r.GetString(8), r.GetString(10), Convert.ToInt64(r.GetValue(12)),r.IsDBNull(13)?null:Convert.ToInt64(r.GetValue(13)),r.GetString(14),r.IsDBNull(15)?null:Convert.ToInt64(r.GetValue(15)),r.IsDBNull(16)?null:Convert.ToInt64(r.GetValue(16)),r.GetDateTime(17),r.GetDateTime(18),r.IsDBNull(19)?null:DateTime.SpecifyKind(r.GetDateTime(19),DateTimeKind.Utc),r.GetString(11)=="NICK" && !string.IsNullOrWhiteSpace(r.GetString(21)) ? r.GetString(21) : r.GetString(11)=="BOTH" && !string.IsNullOrWhiteSpace(r.GetString(20)) && !string.IsNullOrWhiteSpace(r.GetString(21)) ? $"{r.GetString(20)} ({r.GetString(21)})" : r.GetString(20),r.IsDBNull(22)?null:r.GetString(22),r.IsDBNull(23)?null:r.GetInt64(23)));
         await r.NextResultAsync(token); var vehicles = new List<object>(); while(await r.ReadAsync(token)) vehicles.Add(new { code=r.GetString(0), name=r.GetString(1) });
         await r.NextResultAsync(token); var routes = new List<object>(); while(await r.ReadAsync(token)) routes.Add(new { id=r.GetInt64(0), origin=r.GetString(1), destination=r.GetString(2), distance=r.GetDecimal(3) });
         await r.NextResultAsync(token); var rates = new List<object>(); while(await r.ReadAsync(token)) rates.Add(new { code=r.GetString(0), rate=r.GetDecimal(1) });
@@ -147,11 +245,23 @@ WHERE o.OwnerType='C' AND o.CompanyID=@company AND o.IsActive=1 AND o.UnitType I
                 contexts.Add(row.OwnerId, context);
             }
             if (!MenuDataAccessPolicy.Allows(viewRule, context)) continue;
+            var editable = row.ApprovalStatus is (null or "DRAFT") || (row.ApprovalStatus=="RETURNED" && row.OwnerId==UserId);
+            var isImmediate = row.OwnerId==UserId && approvalEnabled && await IsImmediateApproval(db,null,row.OwnerId,token);
+            var canSubmit = edit && approvalEnabled && !isImmediate && editable && await CanSubmitForOwner(db, null, row.OwnerId, token);
             items.Add(new { id=row.Id, number=row.Number, date=row.Date, origin=row.Origin, destination=row.Destination, total=row.Total,
-                purpose=row.Purpose, workPlace=row.WorkPlace, claimant=row.Claimant, department=row.Department, claimantId=row.OwnerId, divisionId=row.DivisionId, division=row.Division, departmentId=row.DepartmentId,
-                canEdit=edit && MenuDataAccessPolicy.Allows(editRule, context), canDelete=delete && MenuDataAccessPolicy.Allows(deleteRule, context) });
+                purpose=row.Purpose, workPlace=row.WorkPlace, claimant=row.Claimant, department=row.Department, claimantId=row.OwnerId, divisionId=row.DivisionId, division=row.Division, departmentId=row.DepartmentId, flatRouteId=row.FlatRouteId, travelStart=row.TravelStart.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), travelEnd=row.TravelEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), lastSavedAt=row.LastSavedAt, lastSavedBy=row.LastSavedBy,
+                status=approvalEnabled ? row.ApprovalStatus ?? "DRAFT" : null, approvalStatus=row.ApprovalStatus,
+                canSubmit, submittedOnBehalf=row.SubmittedBy is > 0 && row.SubmittedBy != row.OwnerId,
+                ownDraft=row.OwnerId==UserId && row.ApprovalStatus is (null or "DRAFT"),
+                ownPending=row.OwnerId==UserId && row.ApprovalStatus=="PENDING",
+                canWithdraw=row.OwnerId==UserId && row.ApprovalStatus=="PENDING" && edit && MenuDataAccessPolicy.Allows(editRule,context),
+                canEdit=editable && edit && MenuDataAccessPolicy.Allows(editRule, context),
+                canHold=approvalEnabled && allowHold && row.OwnerId==UserId && edit && MenuDataAccessPolicy.Allows(editRule,context) && row.ApprovalStatus is (null or "DRAFT" or "RETURNED" or "PENDING"),
+                canResume=row.OwnerId==UserId && edit && MenuDataAccessPolicy.Allows(editRule,context) && row.ApprovalStatus=="HOLD",
+                canCancel=approvalEnabled && allowCancel && row.OwnerId==UserId && edit && MenuDataAccessPolicy.Allows(editRule,context) && row.ApprovalStatus is (null or "DRAFT" or "RETURNED" or "HOLD" or "PENDING"),
+                canDelete=row.ApprovalStatus is (null or "DRAFT") && delete && MenuDataAccessPolicy.Allows(deleteRule, context) });
         }
-        return Ok(new { items, vehicles, routes, rates, fares, lodging, organizations, create, edit, delete, print });
+        return Ok(new { items, vehicles, routes, rates, fares, lodging, organizations, create, edit, delete, print, approvalEnabled });
     }
 
     [HttpGet("assistant/options")]
@@ -282,7 +392,7 @@ ORDER BY c.ClaimDate,c.Id;
         var selectedUnit = groupResults.FirstOrDefault(x => x.id == request.OrgUnitId);
         return Ok(new
         {
-            from = request.From.ToString("yyyy-MM-dd"), to = request.To.ToString("yyyy-MM-dd"), scope,
+            from = request.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), to = request.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), scope,
             scopeName = scope == "self" ? "ของฉัน" : scope == "department" ? "แผนก" : "ฝ่าย",
             unitName = selectedUnit?.name, claimCount = grand.ClaimCount, total = grand.Total,
             categories, groups = groupResults
@@ -375,7 +485,7 @@ WHERE c.Id=@id AND c.CompanyID=@company;
 """;
         await using var q=new SqlCommand(sql,db);q.Parameters.AddWithValue("@id",id);q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@user",UserId);
         await using var r=await q.ExecuteReaderAsync(token);if(!await r.ReadAsync(token)) return NotFound(new { message="ไม่พบเอกสารในบริษัทของคุณ" });
-        var item=new { id,number=r.GetString(0),date=r.GetDateTime(1).ToString("yyyy-MM-dd"),routeId=r.IsDBNull(2)?(long?)null:r.GetInt64(2),origin=r.GetString(3),destination=r.GetString(4),purpose=r.GetString(5),workPlace=r.GetString(6),mapUrl=r.IsDBNull(7)?null:r.GetString(7),distance=r.GetDecimal(8),start=r.GetDateTime(9).ToString("yyyy-MM-dd"),end=r.GetDateTime(10).ToString("yyyy-MM-dd"),vehicle=r.GetString(11),registration=r.GetString(12),nights=r.GetInt32(13),toll=r.GetDecimal(14),parking=r.GetDecimal(15),transport=r.GetDecimal(16),fuel=r.GetDecimal(17),lodging=r.GetDecimal(18),total=r.GetDecimal(19),isInterbranch=r.GetBoolean(20),rate=r.IsDBNull(21)?(decimal?)null:r.GetDecimal(21),flat=r.IsDBNull(22)?(decimal?)null:r.GetDecimal(22),lodgingRate=r.GetDecimal(23),startTime=r.IsDBNull(24)?null:r.GetTimeSpan(24).ToString(@"hh\:mm"),endTime=r.IsDBNull(25)?null:r.GetTimeSpan(25).ToString(@"hh\:mm") };
+        var item=new { id,number=r.GetString(0),date=r.GetDateTime(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),routeId=r.IsDBNull(2)?(long?)null:r.GetInt64(2),origin=r.GetString(3),destination=r.GetString(4),purpose=r.GetString(5),workPlace=r.GetString(6),mapUrl=r.IsDBNull(7)?null:r.GetString(7),distance=r.GetDecimal(8),start=r.GetDateTime(9).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),end=r.GetDateTime(10).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),vehicle=r.GetString(11),registration=r.GetString(12),nights=r.GetInt32(13),toll=r.GetDecimal(14),parking=r.GetDecimal(15),transport=r.GetDecimal(16),fuel=r.GetDecimal(17),lodging=r.GetDecimal(18),total=r.GetDecimal(19),isInterbranch=r.GetBoolean(20),rate=r.IsDBNull(21)?(decimal?)null:r.GetDecimal(21),flat=r.IsDBNull(22)?(decimal?)null:r.GetDecimal(22),lodgingRate=r.GetDecimal(23),startTime=r.IsDBNull(24)?null:r.GetTimeSpan(24).ToString(@"hh\:mm"),endTime=r.IsDBNull(25)?null:r.GetTimeSpan(25).ToString(@"hh\:mm") };
         await r.NextResultAsync(token);var attachments=new List<object>();while(await r.ReadAsync(token))attachments.Add(new {id=r.GetInt64(0),name=r.GetString(1)});
         await r.NextResultAsync(token); decimal? ownerLodging=await r.ReadAsync(token) && !r.IsDBNull(0) ? r.GetDecimal(0) : null;
         await r.NextResultAsync(token);
@@ -399,6 +509,7 @@ WHERE c.Id=@id AND c.CompanyID=@company;
         var owner = await ClaimOwner(db, tx, id, true, token);
         if (owner is null) return NotFound();
         if (!await RowAllowed(db, tx, owner.Value, "EDIT", token)) return Forbid();
+        if (!await IsDraft(db, tx, id, token)) return Conflict(new { message = "เอกสารที่ส่งอนุมัติแล้วเปลี่ยนแปลงไม่ได้" });
         await using var q=new SqlCommand("""
 INSERT dbo.TDSTTravelClaimAttachment(ClaimID,CompanyID,FileName,ContentType,FileData)
 SELECT Id,CompanyID,@name,@type,@data FROM dbo.TDSTTravelClaim WHERE Id=@id AND CompanyID=@company;
@@ -433,6 +544,7 @@ SELECT @@ROWCOUNT;
         var owner = await ClaimOwner(db, tx, id, true, token);
         if (owner is null) return NotFound();
         if (!await RowAllowed(db, tx, owner.Value, "EDIT", token)) return Forbid();
+        if (!await IsDraft(db, tx, id, token)) return Conflict(new { message = "เอกสารที่ส่งอนุมัติแล้วเปลี่ยนแปลงไม่ได้" });
         await using var q=new SqlCommand("DELETE a FROM dbo.TDSTTravelClaimAttachment a JOIN dbo.TDSTTravelClaim c ON c.Id=a.ClaimID AND c.CompanyID=a.CompanyID WHERE a.Id=@attachment AND c.Id=@id AND c.CompanyID=@company",db,tx);
         q.Parameters.AddWithValue("@attachment",attachment);q.Parameters.AddWithValue("@id",id);q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@user",UserId);
         var count=await q.ExecuteNonQueryAsync(token);
@@ -449,6 +561,7 @@ SELECT @@ROWCOUNT;
         var owner = await ClaimOwner(db, tx, id, true, token);
         if (owner is null) return NotFound();
         if (!await RowAllowed(db, tx, owner.Value, "DELETE", token)) return Forbid();
+        if (!await IsDraft(db, tx, id, token)) return Conflict(new { message = "เอกสารที่ส่งอนุมัติแล้วเปลี่ยนแปลงไม่ได้" });
         await using var q=new SqlCommand("""
 DELETE a FROM dbo.TDSTTravelClaimAttachment a JOIN dbo.TDSTTravelClaim c ON c.Id=a.ClaimID AND c.CompanyID=a.CompanyID WHERE c.Id=@id AND c.CompanyID=@company;
 DELETE FROM dbo.TDSTTravelClaim WHERE Id=@id AND CompanyID=@company; SELECT @@ROWCOUNT;
@@ -490,6 +603,17 @@ DELETE FROM dbo.TDSTTravelClaim WHERE Id=@id AND CompanyID=@company; SELECT @@RO
         await using var tx=(SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,token);
         try {
             if(id is null) {
+                if (await CompanyApprovalAvailability.IsEnabledAsync(db, tx, CompanyId, "66001", token))
+                {
+                    await using var pattern = new SqlCommand("""
+SELECT C.PatternType FROM dbo.TDSTMenuApprovalAssignment A
+JOIN dbo.TDSTApprovalPatternCatalog C ON C.CompanyID=A.CompanyID AND C.PatternCode=A.PatternCode
+WHERE A.CompanyID=@company AND A.MenuCode='66001'
+""", db, tx);
+                    pattern.Parameters.AddWithValue("@company", CompanyId);
+                    if (Equals(await pattern.ExecuteScalarAsync(token), "LEVEL") && !await IsImmediateApproval(db,tx,UserId,token) && !await HasPositionLevel(db, tx, token))
+                        return BadRequest(new { message = "ไม่พบระดับตำแหน่ง" });
+                }
                 await using(var allocationLock=new SqlCommand("DECLARE @result int,@resource nvarchar(255)=CONCAT(N'LAOO_DOCUMENT_NUMBER:66001:',@company); EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=15000; IF @result<0 THROW 53965,N'Unable to lock document numbering.',1;",db,tx)) {
                     allocationLock.Parameters.AddWithValue("@company",CompanyId);await allocationLock.ExecuteNonQueryAsync(token);
                 }
@@ -505,6 +629,31 @@ DELETE FROM dbo.TDSTTravelClaim WHERE Id=@id AND CompanyID=@company; SELECT @@RO
                 var owner=await ownerQuery.ExecuteScalarAsync(token); if(owner is null) return NotFound(new {message="ไม่พบเอกสารหรือไม่มีสิทธิ์แก้ไข"});
                 ownerId=Convert.ToInt64(owner);
                 if (!await RowAllowed(db, tx, ownerId, "EDIT", token)) return Forbid();
+                if (!await IsDraft(db, tx, id.Value, token)) return Conflict(new { message = "เอกสารที่ส่งอนุมัติแล้วเปลี่ยนแปลงไม่ได้" });
+            }
+            await using (var duplicate = new SqlCommand("""
+DECLARE @lockResult int,@resource nvarchar(255)=CONCAT(N'LAOO_TRAVEL_DUPLICATE:',@company,N':',@owner);
+EXEC @lockResult=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=15000;
+IF @lockResult<0 THROW 53965,N'Unable to lock travel claim.',1;
+SELECT TOP(1) ClaimNo,COALESCE(ApprovalStatus,'DRAFT') FROM dbo.TDSTTravelClaim WITH(UPDLOCK,HOLDLOCK)
+WHERE CompanyID=@company AND UserID=@owner AND StartDate=@start
+  AND (StartTime=@time OR (StartTime IS NULL AND @time IS NULL))
+  AND COALESCE(ApprovalStatus,'DRAFT') NOT IN ('CANCELLED','REJECTED')
+  AND (@id IS NULL OR Id<>@id);
+""",db,tx)) {
+                duplicate.Parameters.AddWithValue("@company",CompanyId);
+                duplicate.Parameters.AddWithValue("@owner",ownerId);
+                duplicate.Parameters.Add("@start",SqlDbType.Date).Value=input.StartDate.ToDateTime(TimeOnly.MinValue);
+                duplicate.Parameters.Add("@time",SqlDbType.Time).Value=(object?)input.StartTime?.ToTimeSpan()??DBNull.Value;
+                duplicate.Parameters.Add("@id",SqlDbType.BigInt).Value=(object?)id??DBNull.Value;
+                await using var existing=await duplicate.ExecuteReaderAsync(token);
+                if(await existing.ReadAsync(token)) {
+                    var status=existing.GetString(1) switch {
+                        "DRAFT" => "ฉบับร่าง", "PENDING" => "รออนุมัติ", "APPROVED" => "อนุมัติแล้ว",
+                        "REJECTED" => "ไม่อนุมัติ", "RETURNED" => "ตีกลับ", "HOLD" => "พักเอกสาร", _ => "ไม่ทราบสถานะ"
+                    };
+                    return Conflict(new {message=$"วันที่เดินทางและเวลาเริ่มซ้ำกับเอกสาร {existing.GetString(0)} (สถานะ {status}) กรุณาตรวจสอบเอกสารเดิมหรือระบุเวลาเริ่มให้ถูกต้อง"});
+                }
             }
             const string lookup="""
 IF NOT EXISTS(SELECT 1 FROM dbo.TDSTMaster WHERE OwnerType=N'C' AND OwnerCompanyID=@company AND ISNULL(OwnerPartnerID,0)=0 AND MasterGroupCode=N'009' AND MasterCode=@vehicle) THROW 54080,N'Invalid vehicle',1;
@@ -553,15 +702,15 @@ SELECT @head+RIGHT(N'0000'+CONVERT(nvarchar(20),@next),4);
                 number=(await q.ExecuteScalarAsync(token)) as string; if(number is null) return NotFound(new { message="ไม่พบเอกสารในบริษัทของคุณ" });
             }
             const string insert="""
-INSERT dbo.TDSTTravelClaim(CompanyID,UserID,ClaimNo,RequestKey,RequestHash,ClaimDate,RouteID,IsInterbranch,Origin,Destination,Purpose,WorkPlace,MapUrl,DistanceKm,StartDate,EndDate,StartTime,EndTime,VehicleTypeCode,VehicleRegistration,RatePerKm,FlatFare,LodgingRate,Nights,Toll,Parking,PublicTransport,FuelAmount,LodgingAmount,TotalAmount)
-OUTPUT INSERTED.Id VALUES(@company,@user,@number,@requestKey,@requestHash,@date,@route,@interbranch,@origin,@destination,@purpose,@workplace,@map,@distance,@start,@end,@startTime,@endTime,@vehicle,@registration,@rate,@flat,@lodging,@nights,@toll,@parking,@transport,@fuel,@lodgingAmount,@total);
+INSERT dbo.TDSTTravelClaim(CompanyID,UserID,UpdatedBy,ApprovalStatus,ClaimNo,RequestKey,RequestHash,ClaimDate,RouteID,IsInterbranch,Origin,Destination,Purpose,WorkPlace,MapUrl,DistanceKm,StartDate,EndDate,StartTime,EndTime,VehicleTypeCode,VehicleRegistration,RatePerKm,FlatFare,LodgingRate,Nights,Toll,Parking,PublicTransport,FuelAmount,LodgingAmount,TotalAmount)
+OUTPUT INSERTED.Id VALUES(@company,@user,@user,@status,@number,@requestKey,@requestHash,@date,@route,@interbranch,@origin,@destination,@purpose,@workplace,@map,@distance,@start,@end,@startTime,@endTime,@vehicle,@registration,@rate,@flat,@lodging,@nights,@toll,@parking,@transport,@fuel,@lodgingAmount,@total);
 """;
             const string update="""
-UPDATE dbo.TDSTTravelClaim SET ClaimDate=@date,RouteID=@route,IsInterbranch=@interbranch,Origin=@origin,Destination=@destination,Purpose=@purpose,WorkPlace=@workplace,MapUrl=@map,DistanceKm=@distance,StartDate=@start,EndDate=@end,StartTime=@startTime,EndTime=@endTime,VehicleTypeCode=@vehicle,VehicleRegistration=@registration,RatePerKm=@rate,FlatFare=@flat,LodgingRate=@lodging,Nights=@nights,Toll=@toll,Parking=@parking,PublicTransport=@transport,FuelAmount=@fuel,LodgingAmount=@lodgingAmount,TotalAmount=@total,UpdatedAt=SYSUTCDATETIME() OUTPUT INSERTED.Id WHERE Id=@id AND CompanyID=@company;
+UPDATE dbo.TDSTTravelClaim SET ClaimDate=@date,RouteID=@route,IsInterbranch=@interbranch,Origin=@origin,Destination=@destination,Purpose=@purpose,WorkPlace=@workplace,MapUrl=@map,DistanceKm=@distance,StartDate=@start,EndDate=@end,StartTime=@startTime,EndTime=@endTime,VehicleTypeCode=@vehicle,VehicleRegistration=@registration,RatePerKm=@rate,FlatFare=@flat,LodgingRate=@lodging,Nights=@nights,Toll=@toll,Parking=@parking,PublicTransport=@transport,FuelAmount=@fuel,LodgingAmount=@lodgingAmount,TotalAmount=@total,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user OUTPUT INSERTED.Id WHERE Id=@id AND CompanyID=@company;
 """;
             await using var cmd=new SqlCommand(id is null ? insert : update,db,tx);
             if(id is not null) cmd.Parameters.AddWithValue("@id",id.Value);
-            else { cmd.Parameters.AddWithValue("@requestKey",input.RequestKey!.Value);cmd.Parameters.Add("@requestHash",SqlDbType.VarBinary,32).Value=requestHash; }
+            else { cmd.Parameters.AddWithValue("@requestKey",input.RequestKey!.Value);cmd.Parameters.Add("@requestHash",SqlDbType.VarBinary,32).Value=requestHash;cmd.Parameters.Add("@status",SqlDbType.VarChar,32).Value=await CompanyApprovalAvailability.IsEnabledAsync(db,tx,CompanyId,"66001",token) ? "DRAFT" : DBNull.Value; }
             cmd.Parameters.AddWithValue("@company",CompanyId);cmd.Parameters.AddWithValue("@user",UserId);cmd.Parameters.AddWithValue("@number",number);
             cmd.Parameters.AddWithValue("@date",input.ClaimDate.ToDateTime(TimeOnly.MinValue));cmd.Parameters.AddWithValue("@route",(object?)input.RouteId??DBNull.Value);
             cmd.Parameters.AddWithValue("@interbranch",input.IsInterbranch);
@@ -580,7 +729,19 @@ UPDATE dbo.TDSTTravelClaim SET ClaimDate=@date,RouteID=@route,IsInterbranch=@int
                 attachment.Parameters.AddWithValue("@id",savedId);attachment.Parameters.AddWithValue("@company",CompanyId);attachment.Parameters.AddWithValue("@name",file.Name);attachment.Parameters.AddWithValue("@type",file.Type);attachment.Parameters.Add("@data",SqlDbType.VarBinary,-1).Value=file.Data;
                 await attachment.ExecuteNonQueryAsync(token);
             }
-            await tx.CommitAsync(token);return Ok(new { id=savedId,number,total=amounts.Total });
+            var approvalEnabledForSave = await CompanyApprovalAvailability.IsEnabledAsync(db,tx,CompanyId,"66001",token);
+            var selectedForImmediate = approvalEnabledForSave && ownerId==UserId && await IsImmediateApproval(db,tx,ownerId,token);
+            var immediate = ImmediateApprovalPolicy.ShouldApprove(approvalEnabledForSave,selectedForImmediate,ownerId,UserId);
+            if(immediate) {
+                await using var approve=new SqlCommand("""
+UPDATE dbo.TDSTTravelClaim SET ApprovalStatus='APPROVED',UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@user WHERE CompanyID=@company AND Id=@id AND COALESCE(ApprovalStatus,'DRAFT') IN ('DRAFT','RETURNED');
+IF @@ROWCOUNT<>1 THROW 54620,N'Invalid status for immediate approval.',1;
+INSERT dbo.TDSTTravelApprovalHistory(CompanyID,ClaimID,EventCode,ActorUserID,Reason) VALUES(@company,@id,'APPROVED',@user,N'บันทึกและอนุมัติทันที');
+""",db,tx);
+                approve.Parameters.AddWithValue("@company",CompanyId);approve.Parameters.AddWithValue("@id",savedId);approve.Parameters.AddWithValue("@user",UserId);await approve.ExecuteNonQueryAsync(token);
+            }
+            if (immediate) await PostApprovalWorkflow.BeginAsync(db, tx, CompanyId, "66001", savedId, UserId, null, token);
+            await tx.CommitAsync(token);return Ok(new { id=savedId,number,total=amounts.Total,immediateApproved=immediate });
         } catch(ArgumentException ex) { return BadRequest(new { message=ex.Message }); }
         catch(SqlException ex) when(ex.Number is 54080 or 54081) { return BadRequest(new { message="ไม่พบเส้นทางหรือประเภทรถของบริษัท กรุณาโหลดข้อมูลใหม่" }); }
         catch(OverflowException) { return BadRequest(new { message="จำนวนเงินหรือระยะทางสูงเกินกว่าที่ระบบรองรับ" }); }

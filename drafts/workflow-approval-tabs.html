@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบขั้นตอนงานและลำดับการอนุมัติ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #1b29238f; color: #20332c; font: 16px Tahoma, "Segoe UI", sans-serif; }
+    button, textarea, select, input { font: inherit; }
+    button { cursor: pointer; }
+    .dialog { width: min(1180px, calc(100% - 30px)); height: min(920px, calc(100vh - 30px)); margin: 15px auto; background: white; border-radius: 4px; display: flex; flex-direction: column; box-shadow: 0 12px 40px #0002; }
+    .header { padding: 18px 22px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #d3e0dc; }
+    h1 { margin: 0; font-size: 21px; flex: 1; }
+    h2 { margin: 0; font-size: 17px; }
+    .primary { color: #17755d; }
+    .x { border: 0; background: transparent; font-size: 25px; color: #6c8079; }
+    .summary { padding: 14px 22px; background: #f5faf8; display: flex; gap: 30px; flex-wrap: wrap; }
+    .muted { color: #75847f; font-size: 13px; }
+    .badge { background: #def3e8; color: #16765c; border-radius: 4px; padding: 5px 9px; display: inline-block; }
+    .tabs { padding: 0 22px; display: flex; gap: 8px; border-bottom: 1px solid #d3e0dc; }
+    .tabs button { border: 0; border-bottom: 3px solid transparent; background: transparent; padding: 14px 18px; color: #6c7e79; }
+    .tabs button.active { border-color: #168b9a; color: #088fa0; font-weight: bold; }
+    .body { padding: 18px 22px; overflow: auto; flex: 1; }
+    .columns { display: grid; grid-template-columns: minmax(240px, 35%) minmax(0, 1fr); gap: 14px; }
+    .card { border: 1px solid #d2dfda; border-radius: 4px; padding: 16px; }
+    .card-title { border-bottom: 1px solid #d8e4df; padding-bottom: 12px; margin-bottom: 14px; }
+    .step { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid #eef3f1; }
+    .step:last-child { border-bottom: 0; }
+    .dot { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; display: grid; place-items: center; background: #e9f1ee; color: #17755d; }
+    .done .dot { background: #17755d; color: white; }
+    .step strong { display: block; margin-bottom: 4px; }
+    .step p, .event p { margin: 5px 0; }
+    .timeline { border-left: 2px solid #9dc8b7; margin: 8px 0 0 9px; padding-left: 24px; }
+    .event { position: relative; padding: 0 0 22px; }
+    .event:last-child { padding-bottom: 0; }
+    .event::before { content: ''; position: absolute; left: -32px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #17755d; border: 2px solid white; box-shadow: 0 0 0 1px #17755d; }
+    .file { color: #17755d; display: inline-block; border: 1px solid #d2dfda; border-radius: 4px; padding: 6px 8px; margin-top: 4px; font-size: 13px; }
+    .fields { margin-top: 16px; }
+    .progress { margin-bottom: 16px; }
+    .progress-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .progress-track { height: 10px; background: #e6efeb; border-radius: 5px; overflow: hidden; }
+    .progress-track span { display: block; height: 100%; width: 14.2857%; background: #17755d; }
+    select, textarea { display: block; width: 100%; border: 1px solid #baccc5; border-radius: 4px; padding: 10px; color: #20332c; background: white; margin-top: 10px; }
+    textarea { min-height: 65px; resize: vertical; }
+    .attach { margin-top: 10px; display: inline-block; border: 1px solid #a7bab3; border-radius: 4px; padding: 10px 14px; color: #17755d; cursor: pointer; }
+    .footer { border-top: 1px solid #d3e0dc; padding: 14px 22px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button { padding: 10px 15px; border-radius: 4px; border: 1px solid #a8bbb4; background: white; color: #17755d; }
+    .filled { background: #17755d; border-color: #17755d; color: white; }
+    [hidden] { display: none !important; }
+    @media(max-width: 720px) { .columns { grid-template-columns: 1fr; } .header, .body, .footer { padding: 14px; } .tabs { padding: 0 14px; } }
+  </style>
+</head>
+<body>
+  <main class="dialog" role="dialog" aria-label="ดำเนินงานหลังอนุมัติ">
+    <div class="header"><span class="primary">▤</span><h1>ดำเนินงานหลังอนุมัติ · PR26110002</h1><button class="x" aria-label="ปิด" id="close">×</button></div>
+    <div class="summary">
+      <div><div class="muted">รายการสินค้า</div><strong>Mainboard</strong></div>
+      <div><div class="muted">ผู้ขอ</div><strong>น.ส.พรพิสุทธิ์ หอมาลัยกุล (เพรส)</strong></div>
+      <div><div class="muted">สถานะงาน</div><span class="badge">รับงานแล้ว</span></div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="active" role="tab" aria-selected="true" data-tab="work">ขั้นตอนการทำงาน</button>
+      <button role="tab" aria-selected="false" data-tab="approval">ลำดับการอนุมัติ</button>
+    </div>
+    <div class="body">
+      <section id="work">
+        <div class="progress">
+          <div class="progress-heading"><h2>ความคืบหน้าของงาน</h2><strong>1 / 7 ขั้นตอน</strong></div>
+          <div class="progress-track" role="progressbar" aria-label="ความคืบหน้าของงาน" aria-valuenow="1" aria-valuemin="0" aria-valuemax="7"><span></span></div>
+        </div>
+        <div class="columns">
+          <div class="card">
+            <div class="card-title"><h2>ขั้นตอนที่กำหนด</h2></div>
+            <div class="step done"><span class="dot">✓</span><div><strong>รับงาน</strong><div class="muted">จอย · 30/11/2569 11:20</div></div></div>
+            <div class="step"><span class="dot">2</span><div><strong>กำหนดผู้รับผิดชอบ</strong><div class="muted">รอดำเนินการ</div></div></div>
+            <div class="step"><span class="dot">3</span><div><strong>เริ่มงาน</strong><div class="muted">รอดำเนินการ</div></div></div>
+            <div class="step"><span class="dot">4</span><div><strong>ส่งประเมิน</strong><div class="muted">รอดำเนินการ</div></div></div>
+            <div class="step"><span class="dot">5</span><div><strong>ผู้ขอประเมิน</strong><div class="muted">รอดำเนินการ</div></div></div>
+            <div class="step"><span class="dot">6</span><div><strong>ปิดงาน</strong><div class="muted">รอดำเนินการ</div></div></div>
+            <div class="step"><span class="dot">7</span><div><strong>รับทราบ</strong><div class="muted">รอดำเนินการ</div></div></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><h2>รายละเอียดการทำงาน</h2></div>
+            <label for="assignee">ผู้รับผิดชอบ</label>
+            <select id="assignee"><option>เลือกผู้รับผิดชอบ</option><option>ไอซ์</option><option>จอย</option></select>
+            <label for="note" style="display:block;margin-top:16px">หมายเหตุ / เหตุผล</label>
+            <textarea id="note" placeholder="ระบุหมายเหตุหรือเหตุผล"></textarea>
+            <label class="attach">▧ แนบรูป / เอกสาร <input id="files" type="file" multiple hidden></label>
+            <div class="muted" id="file-names"></div>
+            <div class="muted" id="message"></div>
+          </div>
+        </div>
+      </section>
+      <section id="approval" hidden>
+        <div>
+          <div class="card">
+            <div class="card-title"><h2>การอนุมัติ</h2><span class="muted">ตั้งแต่บันทึกจนถึงอนุมัติ</span></div>
+            <div class="timeline">
+              <div class="event"><strong>บันทึกเอกสาร</strong><div class="muted">น.ส.พรพิสุทธิ์ หอมาลัยกุล (เพรส) · 30/11/2569 09:33</div></div>
+              <div class="event"><strong>ส่งขออนุมัติ</strong><div class="muted">น.ส.พรพิสุทธิ์ หอมาลัยกุล (เพรส) · 30/11/2569 09:35</div></div>
+              <div class="event"><strong>อนุมัติลำดับ 1</strong><div class="muted">พี่อ้อย · 30/11/2569 10:10</div></div>
+              <div class="event"><strong>อนุมัติลำดับ 2</strong><div class="muted">พี่กิตติ · 30/11/2569 10:44</div><p>อนุมัติครบทุกลำดับ</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="footer">
+      <div class="buttons" id="work-buttons"><button class="button filled" data-action="เริ่มงาน">เริ่มงาน</button><button class="button filled" data-action="ตีกลับ">ตีกลับ</button><button class="button filled" data-action="หยุดชั่วคราว">หยุดชั่วคราว</button><button class="button filled" data-action="บันทึกความคืบหน้า">บันทึกความคืบหน้า</button></div>
+      <div class="buttons"><button class="button" id="reload">โหลดใหม่</button><button class="button" id="close-footer">ปิด</button></div>
+    </div>
+  </main>
+  <script>
+    const tabs = document.querySelectorAll('[data-tab]');
+    tabs.forEach(button => button.onclick = () => {
+      const selected = button.dataset.tab;
+      tabs.forEach(tab => { const active = tab === button; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
+      document.getElementById('work').hidden = selected !== 'work';
+      document.getElementById('approval').hidden = selected !== 'approval';
+      document.getElementById('work-buttons').hidden = selected !== 'work';
+    });
+    document.getElementById('files').onchange = event => {
+      document.getElementById('file-names').textContent = Array.from(event.target.files, file => file.name).join(' · ');
+    };
+    document.querySelectorAll('[data-action]').forEach(button => button.onclick = () => {
+      const note = document.getElementById('note').value.trim();
+      if (['ตีกลับ', 'หยุดชั่วคราว', 'บันทึกความคืบหน้า'].includes(button.dataset.action) && !note) {
+        document.getElementById('message').textContent = 'กรุณาระบุหมายเหตุหรือเหตุผล';
+        return;
+      }
+      document.getElementById('note').value = '';
+      document.getElementById('files').value = '';
+      document.getElementById('file-names').textContent = '';
+      document.getElementById('message').textContent = 'ทดลองทำรายการแล้ว';
+    });
+    document.getElementById('reload').onclick = () => location.reload();
+    document.getElementById('close').onclick = document.getElementById('close-footer').onclick = () => document.querySelector('.dialog').hidden = true;
+  </script>
+</body>
+</html>

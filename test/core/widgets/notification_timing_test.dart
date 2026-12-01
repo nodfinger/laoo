@@ -72,6 +72,33 @@ void main() {
     expect(find.byType(AutoDismissMessage), findsNothing);
   });
 
+  testWidgets('replaced alert disappears when replaced before its first frame', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () {
+                showTimedSnackBar(context, message: 'บันทึกสำเร็จ');
+                showTimedSnackBar(context, message: 'ส่งอนุมัติแล้ว');
+              },
+              child: const Text('ส่ง'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('ส่ง'));
+    await tester.pump();
+    expect(find.text('บันทึกสำเร็จ'), findsNothing);
+    expect(find.text('ส่งอนุมัติแล้ว'), findsOneWidget);
+    await tester.pump(companySetupController.alertDuration);
+    await tester.pump();
+    expect(find.byType(AutoDismissMessage), findsNothing);
+  });
+
   testWidgets(
     'AutoDismissMessage keeps the original deadline across parent rebuilds',
     (tester) async {

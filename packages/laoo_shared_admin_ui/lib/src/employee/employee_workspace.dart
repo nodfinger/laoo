@@ -42,6 +42,7 @@ class EmployeeWorkspace extends StatefulWidget {
     this.pickImage,
     this.thumbnailBuilder,
     this.canShowEmployeeImages = false,
+    this.canFilterBirthday = false,
     this.onSignature,
   });
 
@@ -74,6 +75,7 @@ class EmployeeWorkspace extends StatefulWidget {
   final EmployeeImagePicker? pickImage;
   final EmployeeThumbnailBuilder? thumbnailBuilder;
   final bool canShowEmployeeImages;
+  final bool canFilterBirthday;
   final EmployeeAction? onSignature;
 
   @override
@@ -223,6 +225,7 @@ class _EmployeeWorkspaceState extends State<EmployeeWorkspace> {
                 onSignature: widget.onSignature,
                 thumbnailBuilder: widget.thumbnailBuilder,
                 canShowEmployeeImages: widget.canShowEmployeeImages,
+                canFilterBirthday: widget.canFilterBirthday,
               ),
       ),
       if (_message != null)

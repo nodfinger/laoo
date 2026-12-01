@@ -4,6 +4,8 @@ export 'features/intranet/intranet_route_contract.dart';
 
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 
+export 'features/intranet/public_intranet_view.dart';
+
 abstract final class IntranetProject {
   static const code = 'LAOO_INTRANET';
 }
@@ -15,6 +17,8 @@ abstract final class IntranetMenuCodes {
   static const myIntranet = '43004';
   static const reports = '43005';
   static const annualHolidays = '43006';
+  static const birthdayCards = '43007';
+  static const welcomeCards = '43008';
 }
 
 abstract final class IntranetRouteNames {
@@ -24,6 +28,8 @@ abstract final class IntranetRouteNames {
   static const myIntranet = 'myIntranet';
   static const reports = 'intranetReports';
   static const annualHolidays = 'intranetAnnualHolidays';
+  static const birthdayCards = 'intranetBirthdayCards';
+  static const welcomeCards = 'intranetWelcomeCards';
 }
 
 abstract final class IntranetRoutePaths {
@@ -33,10 +39,36 @@ abstract final class IntranetRoutePaths {
   static const myIntranet = '/company/my-intranet';
   static const reports = '/company/intranet-reports';
   static const annualHolidays = '/company/intranet-annual-holidays';
+  static const birthdayCards = '/company/intranet-birthday-cards';
+  static const welcomeCards = '/company/intranet-welcome-cards';
 }
 
 abstract final class IntranetRoutes {
   static const all = <FeatureRouteContract>[
+    FeatureRouteContract(
+      projectCode: IntranetProject.code,
+      menuCode: IntranetMenuCodes.welcomeCards,
+      screenType: 2,
+      routeName: IntranetRouteNames.welcomeCards,
+      routePath: IntranetRoutePaths.welcomeCards,
+      isImplemented: true,
+    ),
+    FeatureRouteContract(
+      projectCode: IntranetProject.code,
+      menuCode: IntranetMenuCodes.birthdayCards,
+      screenType: 2,
+      routeName: IntranetRouteNames.birthdayCards,
+      routePath: IntranetRoutePaths.birthdayCards,
+      isImplemented: true,
+    ),
+    FeatureRouteContract(
+      projectCode: IntranetProject.code,
+      menuCode: IntranetMenuCodes.annualHolidays,
+      screenType: 1,
+      routeName: IntranetRouteNames.annualHolidays,
+      routePath: IntranetRoutePaths.annualHolidays,
+      isImplemented: true,
+    ),
     FeatureRouteContract(
       projectCode: IntranetProject.code,
       menuCode: IntranetMenuCodes.settings,

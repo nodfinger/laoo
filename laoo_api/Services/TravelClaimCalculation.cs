@@ -17,7 +17,7 @@ public static class TravelClaimCalculation
             throw new ArgumentException("ไม่พบราคาเหมาจ่ายหรืออัตราต่อกิโลเมตรของประเภทรถ");
 
         var days = checked(end.DayNumber - start.DayNumber + 1);
-        var fuel = Round(flatFare ?? checked(distancePerDay * days * ratePerKm!.Value));
+        var fuel = Round(flatFare.HasValue ? checked(flatFare.Value * days) : checked(distancePerDay * days * ratePerKm!.Value));
         var lodging = Round(checked(lodgingPerNight * nights));
         var total = Round(checked(fuel + lodging + toll + parking + publicTransport));
         return new Amounts(days, fuel, lodging, total);

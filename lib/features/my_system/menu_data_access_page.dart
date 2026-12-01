@@ -22,6 +22,8 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _rows = [];
   String _query = '', _title = 'การเข้าถึงข้อมูล';
+  String? _systemFilter;
+  bool? _overrideFilter;
   bool _loading = true, _canManage = false, _card = false;
   String? _error;
   int _page = 0;
@@ -72,6 +74,45 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
     }
   }
 
+  Future<void> _responsible(Map<String, dynamic> row) async {
+    try {
+      final result = await _api.get('/api/company/menu-data-access/${row['code']}/responsible-org-units');
+      if (!mounted || result is! Map) return;
+      final units = (result['units'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      final selected = (result['selected'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      var search = '';
+      var saving = false;
+      await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(builder: (dialog, update) {
+        final divisions = units.where((u) => u['type'] == 'DIV').toList();
+        return AlertDialog(
+          title: Text('ผู้รับผิดชอบ · ${row['name']}'),
+          content: SizedBox(width: 680, height: 520, child: Column(children: [
+            const Divider(thickness: .6),
+            TextField(decoration: const InputDecoration(labelText: 'ค้นหาฝ่ายหรือแผนก', prefixIcon: Icon(Icons.search)), onChanged: (v) => update(() => search = v.trim().toLowerCase())),
+            const SizedBox(height: 12),
+            Expanded(child: ListView(children: [
+              for (final division in divisions)
+                if ('${division['name']}'.toLowerCase().contains(search) || units.any((u) => u['type'] == 'DEP' && u['parentId'] == division['id'] && '${u['name']}'.toLowerCase().contains(search))) ...[
+                  CheckboxListTile(title: Text('${division['name']} (ทั้งฝ่าย)'), value: selected.any((s) => s['divisionId'] == division['id'] && s['departmentId'] == null), onChanged: saving ? null : (v) => update(() { selected.removeWhere((s) => s['divisionId'] == division['id']); if (v == true) selected.add({'divisionId': division['id'], 'departmentId': null}); })),
+                  const Divider(height: 1, thickness: .6),
+                  for (final dep in units.where((u) => u['type'] == 'DEP' && u['parentId'] == division['id'] && (search.isEmpty || '${division['name']}'.toLowerCase().contains(search) || '${u['name']}'.toLowerCase().contains(search)))) ...[
+                    CheckboxListTile(contentPadding: const EdgeInsets.only(left: 32, right: 16), title: Text('${dep['name']}'), value: selected.any((s) => s['divisionId'] == division['id'] && s['departmentId'] == dep['id']), onChanged: saving ? null : (v) => update(() { selected.removeWhere((s) => s['divisionId'] == division['id'] && (s['departmentId'] == null || s['departmentId'] == dep['id'])); if (v == true) selected.add({'divisionId': division['id'], 'departmentId': dep['id']}); })),
+                    const Divider(height: 1, thickness: .6),
+                  ],
+                ],
+            ])),
+            const Divider(thickness: .6),
+          ])),
+          actions: [OutlinedButton(onPressed: saving ? null : () => Navigator.pop(dialog), child: const Text('ยกเลิก')), FilledButton(onPressed: saving ? null : () async {
+            update(() => saving = true);
+            try { await _api.put('/api/company/menu-data-access/${row['code']}/responsible-org-units', body: selected); if (dialog.mounted) Navigator.pop(dialog); if (mounted) showTimedSnackBar(context, message: 'บันทึกผู้รับผิดชอบแล้ว'); }
+            catch (_) { if (dialog.mounted) update(() => saving = false); if (mounted) showTimedSnackBar(context, message: 'บันทึกไม่สำเร็จ กรุณาตรวจสอบข้อมูลและสิทธิ์', error: true); }
+          }, child: const Text('บันทึก'))],
+        );
+      }));
+    } catch (_) { if (mounted) showTimedSnackBar(context, message: 'โหลดผู้รับผิดชอบไม่สำเร็จ', error: true); }
+  }
+
   Future<void> _configure(Map<String, dynamic> row) async {
     final effective = row['effective'];
     if (effective is! Map) return;
@@ -89,7 +130,8 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: ValueKey('$prefix-${values['${prefix}Scope']}'),
-                initialValue: values['${prefix}Scope'] as String?,
+                initialValue: ['SELF', 'DEPARTMENT', 'DIVISION'].contains(values['${prefix}Scope']) ? values['${prefix}Scope'] as String : null,
+                hint: const Text('กรุณาเลือกขอบเขต'),
                 decoration: ocrInput(dialogContext, 'ขอบเขตข้อมูล'),
                 items: const [
                   DropdownMenuItem(
@@ -101,7 +143,6 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                     child: Text('ภายในแผนก'),
                   ),
                   DropdownMenuItem(value: 'DIVISION', child: Text('ภายในฝ่าย')),
-                  DropdownMenuItem(value: 'ALL', child: Text('ทั้งหมด')),
                 ],
                 onChanged: saving
                     ? null
@@ -109,68 +150,29 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                         values['${prefix}Scope'] = value;
                         if (value == 'SELF') {
                           values['${prefix}Staff'] = false;
+                          values['${prefix}ExcludeSupervisorOwned'] = false;
                           values['${prefix}Head'] = false;
                           values['${prefix}Manager'] = false;
-                        } else if (value == 'DEPARTMENT') {
-                          values['${prefix}Manager'] = false;
+                        } else if (value == 'DIVISION') {
+                          values['${prefix}Head'] = false;
                         }
                       }),
               ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  Tooltip(
-                    message: values['${prefix}Scope'] == 'DIVISION'
-                        ? 'ฝ่ายเดียวกันของเจ้าของข้อมูล'
-                        : values['${prefix}Scope'] == 'ALL'
-                        ? 'ทุกคนตามสิทธิ์เมนู'
-                        : 'แผนกเดียวกันของเจ้าของข้อมูล',
-                    child: _accessCheckbox(
-                      prefix == 'edit'
-                          ? 'เจ้าหน้าที่ภายในสังกัดทุกคนแก้ไขได้'
-                          : prefix == 'delete'
-                          ? 'เจ้าหน้าที่ภายในสังกัดทุกคนลบได้'
-                          : 'เจ้าหน้าที่ภายในสังกัดทุกคนเข้าถึงได้',
-                      values['${prefix}Scope'] != 'SELF',
-                      null,
+              Wrap(children: [
+                for (final (field, label, allowed) in [
+                  ('Staff', prefix == 'view' ? 'เจ้าหน้าที่เข้าถึงได้' : prefix == 'edit' ? 'เจ้าหน้าที่แก้ไขได้' : 'เจ้าหน้าที่ลบได้', values['${prefix}Scope'] != 'SELF'),
+                  ('ExcludeSupervisorOwned', 'ไม่อนุญาตให้เข้าถึงของหัวหน้า/ผู้จัดการ', values['${prefix}Scope'] != 'SELF' && values['${prefix}Staff'] == true),
+                  ('Head', prefix == 'view' ? 'หัวหน้าแผนกเข้าถึงได้' : prefix == 'edit' ? 'หัวหน้าแผนกแก้ไขได้' : 'หัวหน้าแผนกลบได้', values['${prefix}Scope'] == 'DEPARTMENT'),
+                  ('Manager', prefix == 'view' ? 'ผู้จัดการเข้าถึงได้' : prefix == 'edit' ? 'ผู้จัดการแก้ไขได้' : 'ผู้จัดการลบได้', values['${prefix}Scope'] != 'SELF'),
+                ])
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Checkbox(
+                      value: allowed && values['$prefix$field'] == true,
+                      onChanged: !saving && allowed ? (value) => update(() { values['$prefix$field'] = value == true; if (field == 'Staff' && value != true) values['${prefix}ExcludeSupervisorOwned'] = false; }) : null,
                     ),
-                  ),
-                  _accessCheckbox(
-                    prefix == 'edit'
-                        ? 'หัวหน้าแก้ไขได้'
-                        : prefix == 'delete'
-                        ? 'หัวหน้าลบได้'
-                        : 'หัวหน้าเข้าถึงได้',
-                    values['${prefix}Scope'] != 'SELF' &&
-                        (values['${prefix}Scope'] == 'ALL' ||
-                            values['${prefix}Head'] == true),
-                    saving ||
-                            values['${prefix}Scope'] == 'SELF' ||
-                            values['${prefix}Scope'] == 'ALL'
-                        ? null
-                        : (value) =>
-                              update(() => values['${prefix}Head'] = value),
-                  ),
-                  _accessCheckbox(
-                    prefix == 'edit'
-                        ? 'ผู้จัดการแก้ไขได้'
-                        : prefix == 'delete'
-                        ? 'ผู้จัดการลบได้'
-                        : 'ผู้จัดการเข้าถึงได้',
-                    values['${prefix}Scope'] != 'SELF' &&
-                        values['${prefix}Scope'] != 'DEPARTMENT' &&
-                        (values['${prefix}Scope'] == 'ALL' ||
-                            values['${prefix}Manager'] == true),
-                    saving ||
-                            values['${prefix}Scope'] == 'SELF' ||
-                            values['${prefix}Scope'] == 'DEPARTMENT' ||
-                            values['${prefix}Scope'] == 'ALL'
-                        ? null
-                        : (value) =>
-                              update(() => values['${prefix}Manager'] = value),
-                  ),
-                ],
-              ),
+                    Text(label),
+                  ]),
+              ]),
               const Divider(thickness: .6),
             ],
           );
@@ -213,6 +215,16 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                 ),
               );
               if (confirmed != true || !dialogContext.mounted) return;
+            }
+            if (!reset) {
+              if (!mounted) return;
+              for (final prefix in ['view', 'edit', 'delete']) {
+                final scope = values['${prefix}Scope'];
+                if (!['SELF', 'DEPARTMENT', 'DIVISION'].contains(scope)) {
+                  showTimedSnackBar(context, message: 'กรุณาเลือกขอบเขตการเข้าถึงทั้งสามรายการ', error: true);
+                  return;
+                }
+              }
             }
             update(() => saving = true);
             var resetCompleted = false;
@@ -296,10 +308,10 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'หมายเหตุ\n'
-                        'เฉพาะของตัวเอง : ผู้ใช้อื่นจะเข้าถึงข้อมูลของผู้บันทึกไม่ได้\n'
+                        '1. เฉพาะของตัวเอง : ผู้ใช้อื่นจะเข้าถึงข้อมูลของผู้บันทึกไม่ได้\n'
                         'ภายในแผนก : ผู้ใช้ทุกคนที่สังกัดแผนกเดียวกับผู้บันทึก สามารถเข้าถึงข้อมูลได้\n'
                         'ภายในฝ่าย : ผู้ใช้ทุกคนที่สังกัดฝ่ายเดียวกับผู้บันทึก สามารถเข้าถึงข้อมูลได้\n'
-                        'ทั้งนี้ขึ้นอยู่กับสิทธิ์เมนูและตัวเลือกเจ้าหน้าที่ หัวหน้า และผู้จัดการด้านล่าง',
+                        '2. กรณีในฝ่าย : หัวหน้าไม่มีสิทธิ์ดำเนินการ ต้องเป็น ผจก.เท่านั้น',
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -359,26 +371,6 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
     );
   }
 
-  Widget _accessCheckbox(
-    String label,
-    bool value,
-    ValueChanged<bool>? onChanged,
-  ) {
-    return InkWell(
-      onTap: onChanged == null ? null : () => onChanged(!value),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Checkbox(
-            value: value,
-            onChanged: onChanged == null ? null : (v) => onChanged(v == true),
-          ),
-          Text(label),
-        ],
-      ),
-    );
-  }
-
   String _updatedAt(dynamic value) {
     final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
     if (date == null) return '-';
@@ -391,11 +383,24 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
     child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
+  Widget _policyIndicator(BuildContext context, bool overridden) => Tooltip(
+    message: overridden ? 'กำหนดเฉพาะเมนู' : 'ใช้ส่วนกลาง',
+    child: overridden
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(4)),
+            child: Text('เฉพาะเมนู', style: TextStyle(color: Colors.red.shade900)),
+          )
+        : Icon(Icons.check_circle, color: businessCardOcrUi(context).primaryColor),
+  );
+
   @override
   Widget build(BuildContext context) {
     final filtered = _rows
         .where(
-          (r) => '${r['project']} ${r['group']} ${r['name']}'
+          (r) => (_systemFilter == null || r['project'] == _systemFilter) &&
+              (_overrideFilter == null || (r['hasOverride'] == true) == _overrideFilter) &&
+              '${r['project']} ${r['group']} ${r['name']} ${r['code']}'
               .toLowerCase()
               .contains(_query.toLowerCase()),
         )
@@ -414,7 +419,7 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
         menuScope: WorkspaceMenuScope.company,
         child: LayoutBuilder(
           builder: (context, available) {
-            const columnWidths = <double>[90, 110, 150, 145, 160, 180];
+            const columnWidths = <double>[70, 85, 110, 90, 150, 110, 160, 180];
             final tableWidth =
                 available.maxWidth -
                 2 * LaooLayout.cardMargin -
@@ -474,7 +479,37 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                               }),
                             ),
                           ),
-                          FilledButton.icon(
+                          SizedBox(
+                            width: 190,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('system-$_systemFilter'),
+                              initialValue: _systemFilter,
+                              isExpanded: true,
+                              decoration: ocrInput(context, 'ระบบ'),
+                              items: [
+                                const DropdownMenuItem(value: null, child: Text('ทุกระบบ')),
+                                for (final system in (_rows.map((row) => row['project']).whereType<String>().toSet().toList()..sort()))
+                                  DropdownMenuItem(value: system, child: Text(system)),
+                              ],
+                              onChanged: (value) => setState(() { _systemFilter = value; _page = 0; }),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 190,
+                            child: DropdownButtonFormField<bool>(
+                              key: ValueKey('policy-$_overrideFilter'),
+                              initialValue: _overrideFilter,
+                              isExpanded: true,
+                              decoration: ocrInput(context, 'ส่วนกลาง'),
+                              items: const [
+                                DropdownMenuItem(value: null, child: Text('ทั้งหมด')),
+                                DropdownMenuItem(value: false, child: Text('ใช้ส่วนกลาง')),
+                                DropdownMenuItem(value: true, child: Text('เฉพาะเมนู')),
+                              ],
+                              onChanged: (value) => setState(() { _overrideFilter = value; _page = 0; }),
+                            ),
+                          ),
+                          SizedBox(height: height, child: FilledButton.icon(
                             style: filterActionHeightStyle(height),
                             onPressed: () => setState(() {
                               _query = _search.text.trim();
@@ -482,17 +517,19 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                             }),
                             icon: const Icon(Icons.search),
                             label: const Text('ค้นหา'),
-                          ),
-                          OutlinedButton.icon(
+                          )),
+                          SizedBox(height: height, child: OutlinedButton.icon(
                             style: filterActionHeightStyle(height),
                             onPressed: () => setState(() {
                               _search.clear();
                               _query = '';
+                              _systemFilter = null;
+                              _overrideFilter = null;
                               _page = 0;
                             }),
                             icon: const Icon(Icons.filter_alt_off_outlined),
                             label: const Text('ล้าง Filter'),
-                          ),
+                          )),
                         ],
                       ),
                     ),
@@ -553,23 +590,27 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                                             ),
                                                       ),
                                                     ),
-                                                    TextButton(
+                                                    IconButton(
+                                                      tooltip: 'กำหนดการเข้าถึง',
                                                       onPressed: _canManage
                                                           ? () =>
                                                                 _configure(row)
                                                           : null,
-                                                      child: const Text(
-                                                        'กำหนด',
-                                                      ),
+                                                      icon: const Icon(Icons.settings_outlined),
                                                     ),
                                                   ],
                                                 ),
                                                 const SizedBox(height: 8),
+                                                Text('ID: ${row['code'] ?? '-'}'),
+                                                const SizedBox(height: 6),
                                                 Text('ระบบ: ${row['project']}'),
                                                 const SizedBox(height: 6),
-                                                Text(
-                                                  'นโยบาย: ${row['hasOverride'] == true ? 'กำหนดเฉพาะเมนู' : 'ส่วนกลาง'}',
-                                                ),
+                                                TextButton.icon(onPressed: _canManage && row['allowResponsibleOrgUnit'] == true ? () => _responsible(row) : null, icon: const Icon(Icons.group_outlined), label: const Text('กำหนดผู้รับผิดชอบ')),
+                                                const SizedBox(height: 6),
+                                                Row(children: [
+                                                  const Text('ส่วนกลาง: '),
+                                                  _policyIndicator(context, row['hasOverride'] == true),
+                                                ]),
                                                 const SizedBox(height: 6),
                                                 Text(
                                                   'พนักงานแก้ไขล่าสุด: ${row['updatedByName'] ?? '-'}',
@@ -604,9 +645,11 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                         columns: [
                                           for (final (index, label) in <String>[
                                             'กำหนดค่า',
+                                            'ID',
                                             'ระบบ',
+                                            'รับผิดชอบ',
                                             'เมนู',
-                                            'นโยบาย',
+                                            'ส่วนกลาง',
                                             'พนักงานแก้ไขล่าสุด',
                                             'วันที่-เวลาแก้ไขล่าสุด',
                                           ].indexed)
@@ -629,32 +672,29 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                                               (row) => DataRow(
                                                 cells: [
                                                   DataCell(
-                                                    TextButton(
+                                                    IconButton(
+                                                      tooltip: 'กำหนดการเข้าถึง',
                                                       onPressed: _canManage
                                                           ? () =>
                                                                 _configure(row)
                                                           : null,
-                                                      child: const Text(
-                                                        'กำหนด',
-                                                      ),
+                                                      icon: const Icon(Icons.settings_outlined),
                                                     ),
                                                   ),
+                                                  DataCell(_tableText('${row['code'] ?? '-'}')),
                                                   DataCell(
                                                     _tableText(
                                                       '${row['project']}',
                                                     ),
                                                   ),
+                                                  DataCell(IconButton(tooltip: 'กำหนดผู้รับผิดชอบ', onPressed: _canManage && row['allowResponsibleOrgUnit'] == true ? () => _responsible(row) : null, icon: const Icon(Icons.group_outlined))),
                                                   DataCell(
                                                     _tableText(
                                                       '${row['name']}',
                                                     ),
                                                   ),
                                                   DataCell(
-                                                    _tableText(
-                                                      row['hasOverride'] == true
-                                                          ? 'กำหนดเฉพาะเมนู'
-                                                          : 'ส่วนกลาง',
-                                                    ),
+                                                    _policyIndicator(context, row['hasOverride'] == true),
                                                   ),
                                                   DataCell(
                                                     _tableText(

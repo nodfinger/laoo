@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบติดตามงานแยกตามสินค้า</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #20332f; background: #f4f6f7; font: 16px Tahoma, "Segoe UI", sans-serif; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { background: #fff; border-bottom: 1px solid #dce8e7; padding: 17px 24px; color: #1195a4; font-weight: bold; }
+    main { max-width: 1440px; margin: auto; padding: 10px; }
+    .card { background: white; border-radius: 4px; padding: 18px; margin-bottom: 10px; }
+    h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+    h2 { margin: 0; font-size: 18px; }
+    h3 { margin: 0; font-size: 16px; }
+    .accent { color: #0999aa; }
+    .muted { font-size: 14px; color: #75858e; }
+    .layout { display: grid; grid-template-columns: 240px 1fr; gap: 10px; }
+    .rail { padding: 10px; align-self: start; }
+    .rail-head { background: #e4f2f4; border-radius: 4px; padding: 12px; font-weight: bold; color: #0697a8; }
+    .filter-status { width: 100%; border: 0; border-bottom: 1px solid #e5eeee; background: white; text-align: left; padding: 12px; color: #078e9d; display: flex; justify-content: space-between; }
+    .filter-status.selected { background: #e8f6f7; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+    .field { border: 1px solid #c8d9d7; border-radius: 4px; background: white; padding: 11px; color: #263734; }
+    .search { min-width: 240px; flex: 1; }
+    .button { border: 1px solid #aebfbb; border-radius: 4px; color: #167960; padding: 10px 15px; background: white; cursor: pointer; }
+    .primary { color: white; background: #17755e; border-color: #17755e; }
+    .item { border: 1px solid #d7e4e1; border-radius: 4px; padding: 0; margin-bottom: 10px; overflow: hidden; }
+    .item-header { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #f8fbfa; cursor: pointer; list-style: none; color: inherit; }
+    .item-header::-webkit-details-marker { display: none; }
+    .item[open] > .item-header { border-bottom: 1px solid #e1eae7; }
+    .chevron { color: #078e9d; font-size: 18px; }
+    .item[open] .chevron { transform: rotate(180deg); }
+    .item-title { display: flex; align-items: center; gap: 10px; }
+    .number { display: grid; place-items: center; width: 36px; height: 36px; background: #dff3ea; color: #137559; border-radius: 50%; }
+    .badge { border-radius: 4px; padding: 6px 10px; font-size: 14px; color: #17735a; background: #def3e8; }
+    .badge.wait { color: #8c640d; background: #fff1cb; }
+    .body { padding: 15px 18px; }
+    .data { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px 20px; }
+    .label { color: #71818e; font-size: 13px; margin-bottom: 5px; }
+    .elapsed { color: #116d58; font-weight: bold; }
+    .footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #e1eae7; margin-top: 14px; padding-top: 12px; flex-wrap: wrap; }
+    .owner { background: #e5f3f3; color: #078e9d; padding: 5px 9px; border-radius: 4px; }
+    details.timeline { border-top: 1px solid #e1eae7; padding: 12px 18px; }
+    summary { color: #15765d; cursor: pointer; font-weight: bold; }
+    .events { margin: 16px 0 4px 10px; padding-left: 24px; border-left: 2px solid #acd2c4; }
+    .event { position: relative; padding-bottom: 18px; }
+    .event:last-child { padding-bottom: 0; }
+    .event::before { content: ''; position: absolute; left: -31px; top: 4px; height: 12px; width: 12px; border-radius: 50%; background: #18765e; border: 2px solid #fff; box-shadow: 0 0 0 1px #18765e; }
+    .event p { margin: 6px 0; }
+    .file { display: inline-block; border: 1px solid #d5e2dd; border-radius: 4px; padding: 6px 9px; color: #16765e; font-size: 13px; }
+    .notice { color: #668079; font-size: 13px; margin-top: 12px; }
+    dialog { width: min(540px,95vw); border: 0; border-radius: 4px; padding: 0; }
+    dialog::backdrop { background: #0008; }
+    .dialog-head, .dialog-body, .dialog-foot { padding: 18px; }
+    .dialog-head { border-bottom: 1px solid #d8e5e0; }
+    .dialog-foot { border-top: 1px solid #d8e5e0; display: flex; justify-content: flex-end; gap: 8px; }
+    textarea { width: 100%; border: 1px solid #c8d9d7; border-radius: 4px; padding: 10px; min-height: 85px; margin: 10px 0; }
+    @media(max-width: 850px) { .layout { grid-template-columns: 1fr; } .data { grid-template-columns: repeat(2,1fr); } }
+    @media(max-width: 480px) { .data { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">▣ &nbsp; Royal plus &nbsp; <span class="muted">หน้าติดตามงาน · ตัวอย่าง</span></header>
+  <main>
+    <div class="card"><h1><span class="accent">◉</span> ติดตามงานของฉัน <span class="accent">☆</span></h1><div class="notice">ตัวอย่างการแสดงแยกตามสินค้าในใบแจ้งความต้องการสินค้า</div></div>
+    <div class="layout">
+      <aside class="card rail">
+        <div class="rail-head">สถานะงานหลังอนุมัติ</div>
+        <button class="filter-status selected" data-filter="ทั้งหมด">ทั้งหมด <span>2</span></button>
+        <button class="filter-status" data-filter="ยังไม่รับงาน">ยังไม่รับงาน <span>1</span></button>
+        <button class="filter-status" data-filter="กำลังดำเนินการ">กำลังดำเนินการ <span>1</span></button>
+        <button class="filter-status" data-filter="หยุดชั่วคราว">หยุดชั่วคราว <span>0</span></button>
+        <button class="filter-status" data-filter="ปิดงานแล้ว">ปิดงานแล้ว <span>0</span></button>
+      </aside>
+      <div>
+        <section class="card filters">
+          <input class="field search" id="search" placeholder="ค้นหาเลขที่เอกสาร สินค้า หรือผู้ขอ">
+          <select class="field"><option>ฝ่ายทั้งหมด</option><option>Information</option></select>
+          <select class="field"><option>แผนกทั้งหมด</option><option>IT</option></select>
+          <select class="field"><option>ผู้รับผิดชอบทั้งหมด</option><option>ไอซ์</option></select>
+          <select class="field"><option>ระดับความต้องการทั้งหมด</option><option>ด่วน</option></select>
+          <button class="button" id="reset">ล้างตัวกรอง</button>
+        </section>
+        <section class="card">
+          <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:14px"><h2>รายการสินค้า</h2><span class="muted" id="count">2 รายการ</span></div>
+          <details class="item" data-status="กำลังดำเนินการ" data-search="pr26110002 computer เพรส">
+            <summary class="item-header"><div class="item-title"><span class="number">1</span><div><h3>Computer</h3><span class="muted">PR26110002 · จำนวน 2 เครื่อง</span></div></div><span class="badge">กำลังดำเนินการ</span><span class="chevron">⌄</span></summary>
+            <div class="body"><div class="data">
+              <div><div class="label">ผู้ขอ · ฝ่าย / แผนก</div>น.ส.พรพิสุทธิ์ (เพรส) · Information / IT</div>
+              <div><div class="label">วันที่–เวลาบันทึก</div>30/11/2569 09:20</div>
+              <div><div class="label">วันที่–เวลาส่งขออนุมัติ</div>30/11/2569 09:33</div>
+              <div><div class="label">ระยะเวลาดำเนินการ</div><span class="elapsed" data-start="2026-11-30T09:33:00+07:00"></span><div class="muted">นับตั้งแต่ส่งขออนุมัติ</div></div>
+            </div><div class="footer"><div>ผู้รับผิดชอบ <span class="owner">ไอซ์</span> &nbsp; <span class="muted">ระดับความต้องการ ปกติ</span></div><button class="button primary" data-item="Computer">บันทึกประวัติทำงาน</button></div></div>
+            <details class="timeline"><summary>ดู Timeline ของสินค้า</summary><div class="events" id="events-Computer">
+              <div class="event"><strong>เริ่มงาน</strong><div class="muted">ไอซ์ · 30/11/2569 10:30</div><p>กำลังติดต่อผู้ขาย</p><span class="file">▤ รายละเอียดสินค้า.pdf</span></div>
+              <div class="event"><strong>รับงาน</strong><div class="muted">ไอซ์ · 30/11/2569 10:00</div></div>
+              <div class="event"><strong>อนุมัติแล้ว</strong><div class="muted">30/11/2569 09:50</div></div>
+              <div class="event"><strong>ส่งขออนุมัติ</strong><div class="muted">เพรส · 30/11/2569 09:33</div></div>
+              <div class="event"><strong>บันทึกเอกสาร</strong><div class="muted">เพรส · 30/11/2569 09:20</div></div>
+            </div></details>
+          </details>
+          <details class="item" data-status="ยังไม่รับงาน" data-search="pr26110002 จอภาพ เพรส">
+            <summary class="item-header"><div class="item-title"><span class="number">2</span><div><h3>จอภาพ 24 นิ้ว</h3><span class="muted">PR26110002 · จำนวน 2 เครื่อง</span></div></div><span class="badge wait">ยังไม่รับงาน</span><span class="chevron">⌄</span></summary>
+            <div class="body"><div class="data">
+              <div><div class="label">ผู้ขอ · ฝ่าย / แผนก</div>น.ส.พรพิสุทธิ์ (เพรส) · Information / IT</div>
+              <div><div class="label">วันที่–เวลาบันทึก</div>30/11/2569 09:20</div>
+              <div><div class="label">วันที่–เวลาส่งขออนุมัติ</div>30/11/2569 09:33</div>
+              <div><div class="label">ระยะเวลาดำเนินการ</div><span class="elapsed" data-start="2026-11-30T09:33:00+07:00"></span><div class="muted">นับตั้งแต่ส่งขออนุมัติ</div></div>
+            </div><div class="footer"><div>ผู้รับผิดชอบ <span class="owner">ยังไม่กำหนด</span> &nbsp; <span class="muted">ระดับความต้องการ ด่วน</span></div><button class="button primary" data-item="จอภาพ 24 นิ้ว">บันทึกประวัติทำงาน</button></div></div>
+            <details class="timeline"><summary>ดู Timeline ของสินค้า</summary><div class="events" id="events-จอภาพ 24 นิ้ว">
+              <div class="event"><strong>อนุมัติแล้ว</strong><div class="muted">30/11/2569 09:50</div></div>
+              <div class="event"><strong>ส่งขออนุมัติ</strong><div class="muted">เพรส · 30/11/2569 09:33</div></div>
+              <div class="event"><strong>บันทึกเอกสาร</strong><div class="muted">เพรส · 30/11/2569 09:20</div></div>
+            </div></details>
+          </details>
+          <div id="empty" class="muted" hidden>ไม่พบรายการสินค้า</div>
+          <div class="notice">ตัวอย่างคำนวณเวลาต่อเนื่องตั้งแต่ส่งขออนุมัติจนปิดงาน โดยใช้เวลาปัจจุบันขณะงานยังเปิดอยู่</div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <dialog id="dialog">
+    <div class="dialog-head"><h2>บันทึกประวัติทำงาน</h2></div>
+    <div class="dialog-body"><div class="muted" id="reference"></div><p class="muted">บันทึกช่วยจำของผู้ขอสำหรับรายการสินค้านี้</p><textarea id="note" placeholder="ระบุประวัติหรือข้อความช่วยจำ"></textarea><label>แนบรูป / เอกสาร <input id="files" type="file" multiple></label></div>
+    <div class="dialog-foot"><button class="button" id="close">ปิด</button><button class="button primary" id="save">บันทึก</button></div>
+  </dialog>
+  <script>
+    let status = 'ทั้งหมด';
+    let activeItem = '';
+    const items = Array.from(document.querySelectorAll('.item'));
+    function filterItems() {
+      const query = document.getElementById('search').value.trim().toLowerCase();
+      let visible = 0;
+      for (const item of items) {
+        const matches = (status === 'ทั้งหมด' || item.dataset.status === status) && item.dataset.search.includes(query);
+        item.hidden = !matches;
+        if (matches) visible++;
+      }
+      document.getElementById('count').textContent = visible + ' รายการ';
+      document.getElementById('empty').hidden = visible !== 0;
+    }
+    document.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => {
+      status = button.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(entry => entry.classList.toggle('selected', entry === button));
+      filterItems();
+    });
+    document.getElementById('search').oninput = filterItems;
+    document.getElementById('reset').onclick = () => {
+      document.getElementById('search').value = '';
+      document.querySelectorAll('select').forEach(select => select.selectedIndex = 0);
+      document.querySelector('[data-filter="ทั้งหมด"]').click();
+    };
+    function updateElapsed() {
+      document.querySelectorAll('[data-start]').forEach(element => {
+        const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(element.dataset.start)) / 60000));
+        const days = Math.floor(minutes / 1440);
+        const hours = Math.floor(minutes % 1440 / 60);
+        element.textContent = (days ? days + ' วัน ' : '') + hours + ' ชั่วโมง ' + minutes % 60 + ' นาที';
+      });
+    }
+    updateElapsed();
+    setInterval(updateElapsed, 60000);
+    const dialog = document.getElementById('dialog');
+    document.querySelectorAll('[data-item]').forEach(button => button.onclick = () => {
+      activeItem = button.dataset.item;
+      document.getElementById('reference').textContent = 'PR26110002 · ' + activeItem;
+      document.getElementById('note').value = '';
+      document.getElementById('files').value = '';
+      dialog.showModal();
+    });
+    document.getElementById('close').onclick = () => dialog.close();
+    document.getElementById('save').onclick = () => {
+      const note = document.getElementById('note').value.trim();
+      if (!note) { alert('กรุณาระบุประวัติหรือข้อความช่วยจำ'); return; }
+      const event = document.createElement('div');
+      event.className = 'event';
+      const title = document.createElement('strong');
+      title.textContent = 'ผู้ขอบันทึกประวัติทำงาน';
+      const time = document.createElement('div');
+      time.className = 'muted';
+      time.textContent = 'ตัวอย่าง · ' + new Date().toLocaleString('th-TH');
+      const text = document.createElement('p');
+      text.textContent = note;
+      event.append(title, time, text);
+      for (const file of document.getElementById('files').files) {
+        const link = document.createElement('a');
+        link.className = 'file';
+        link.href = URL.createObjectURL(file);
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = '▤ ' + file.name;
+        event.append(link);
+      }
+      const timeline = document.getElementById('events-' + activeItem);
+      timeline.prepend(event);
+      timeline.parentElement.open = true;
+      dialog.close();
+    };
+  </script>
+</body>
+</html>

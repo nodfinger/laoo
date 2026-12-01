@@ -8,9 +8,11 @@ import '../../app/theme/laoo_design_tokens.dart';
 import '../../app/theme/laoo_typography.dart';
 import '../../app/theme/workspace_theme_presets.dart';
 import '../../core/api/api_client.dart';
+import '../../core/api/api_exception.dart';
 import '../../core/widgets/timed_snack_bar.dart';
 import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
+import 'special_approval_editor.dart';
 
 class ApprovalCatalogPage extends StatefulWidget {
   const ApprovalCatalogPage({super.key});
@@ -68,6 +70,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
   }
 
   Future<void> edit([Map<String, dynamic>? row]) async {
+    final primaryColor = businessCardOcrUi(context).primaryColor;
     final random = Random.secure();
     final code =
         row?['code'] as String? ??
@@ -82,10 +85,7 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
           title: Row(
             children: [
-              Icon(
-                Icons.edit_outlined,
-                color: Theme.of(dc).colorScheme.primary,
-              ),
+              Icon(Icons.edit_outlined, color: primaryColor),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -113,10 +113,15 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
           ),
           actions: [
             OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: primaryColor),
               onPressed: busy ? null : () => Navigator.pop(dc),
               child: const Text('ยกเลิก'),
             ),
             FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryColor,
+                foregroundColor: Colors.white,
+              ),
               onPressed: busy
                   ? null
                   : () async {
@@ -180,6 +185,16 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
                 '/api/company/approval-catalog/${Uri.encodeComponent(code)}/configuration',
               )
               as Map;
+      final immediateData =
+          await api.get(
+                '/api/company/approval-catalog/${Uri.encodeComponent(code)}/immediate',
+              )
+              as Map;
+      final specialData =
+          await api.get(
+                '/api/company/approval-catalog/${Uri.encodeComponent(code)}/special',
+              )
+              as Map;
       if (!mounted) return;
       final saved = await showDialog<bool>(
         context: context,
@@ -189,6 +204,8 @@ class _ApprovalCatalogPageState extends State<ApprovalCatalogPage> {
           code: code,
           name: row['name'] as String,
           data: data,
+          immediateData: immediateData,
+          specialData: specialData,
         ),
       );
       if (mounted && saved == true) {
@@ -621,10 +638,14 @@ class _ConfigurationDialog extends StatefulWidget {
     required this.code,
     required this.name,
     required this.data,
+    required this.immediateData,
+    required this.specialData,
   });
   final ApiClient api;
   final String code, name;
   final Map data;
+  final Map immediateData;
+  final Map specialData;
   @override
   State<_ConfigurationDialog> createState() => _ConfigurationDialogState();
 }
@@ -635,11 +656,43 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
   late TextEditingController levels;
   final positions = <String, String>{};
   final steps = <Map<String, dynamic>>[];
+  final specialSegments = <Map<String, dynamic>>[];
+  late final List<Map<String, dynamic>> specialEmployees;
   bool busy = false;
+  late bool immediateEnabled;
+  late List<Map<String, dynamic>> immediateEmployees;
+  String? immediateDepartment;
+  String immediateSearch = '';
   @override
   void initState() {
     super.initState();
     type = '${widget.data['type'] ?? 'MANUAL'}';
+    specialEmployees = (widget.specialData['employees'] as List)
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    for (final s in (widget.specialData['segments'] as List).whereType<Map>()) {
+      specialSegments.add({
+        'type': s['type'],
+        'levelsUp': s['levelsUp'],
+        'condition': s['condition'],
+        'positions': List<String>.from(s['positions'] as List),
+        'employees': List<int>.from(s['employees'] as List),
+      });
+    }
+    immediateEnabled = false;
+    immediateEmployees = (widget.immediateData['employees'] as List)
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final departments =
+        immediateEmployees
+            .map((e) => '${e['department'] ?? ''}'.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    immediateDepartment = departments.isEmpty ? null : departments.first;
     levelOrderMethod = '${widget.data['levelOrderMethod'] ?? 'SEQUENCE'}';
     levels = TextEditingController(text: '${widget.data['levelsUp'] ?? 1}');
     for (final p in (widget.data['positions'] as List).whereType<Map>()) {
@@ -668,6 +721,69 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
   }
 
   Future<void> save() async {
+    if (type == 'IMMEDIATE' || type == 'SAVE_AND_APPROVE') {
+      showTimedSnackBar(
+        context,
+        message: 'กรุณาเลือกรูปแบบการอนุมัติ',
+        error: true,
+      );
+      return;
+    }
+    if (!immediateEnabled && type == 'SPECIAL') {
+      if (specialSegments.isEmpty ||
+          specialSegments.any(
+            (s) =>
+                (s['type'] == 'POSITION' && (s['positions'] as List).isEmpty) ||
+                (s['type'] == 'EMPLOYEE' && (s['employees'] as List).isEmpty),
+          )) {
+        showTimedSnackBar(
+          context,
+          message: 'กรุณากำหนดข้อมูลให้ครบทุกขั้น',
+          error: true,
+        );
+        return;
+      }
+      final allEmployees = specialSegments
+          .expand((s) => (s['employees'] as List).cast<int>())
+          .toList();
+      if (allEmployees.toSet().length != allEmployees.length) {
+        showTimedSnackBar(
+          context,
+          message: 'กรุณาเลือกพนักงานไม่ซ้ำกัน',
+          error: true,
+        );
+        return;
+      }
+      setState(() => busy = true);
+      try {
+        await widget.api.put(
+          '/api/company/approval-catalog/${Uri.encodeComponent(widget.code)}/special',
+          body: {'segments': specialSegments},
+        );
+        if (mounted) Navigator.pop(context, true);
+      } catch (error) {
+        if (mounted) {
+          showTimedSnackBar(
+            context,
+            message: error is ApiException
+                ? error.message
+                : 'บันทึกไม่สำเร็จ กรุณาตรวจสอบข้อมูลและสิทธิ์',
+            error: true,
+          );
+          setState(() => busy = false);
+        }
+      }
+      return;
+    }
+    if (immediateEnabled &&
+        !immediateEmployees.any((e) => e['selected'] == true)) {
+      showTimedSnackBar(
+        context,
+        message: 'กรุณาเลือกพนักงานสำหรับอนุมัติทันที',
+        error: true,
+      );
+      return;
+    }
     final n = int.tryParse(levels.text.trim());
     final codes = steps
         .expand((s) => (s['positions'] as List).cast<Map<String, dynamic>>())
@@ -810,7 +926,9 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
       ],
     ),
     content: SizedBox(
-      width: 720,
+      width: !immediateEnabled && type == 'SPECIAL'
+          ? min(1100.0, max(0.0, MediaQuery.sizeOf(context).width - 80))
+          : 720,
       height: MediaQuery.sizeOf(context).height * .65,
       child: Column(
         children: [
@@ -821,8 +939,14 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Leave room for the floating caption so it does not touch
+                  // the scroll viewport's top edge.
+                  const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    initialValue: type,
+                    initialValue:
+                        type == 'IMMEDIATE' || type == 'SAVE_AND_APPROVE'
+                        ? null
+                        : type,
                     isExpanded: true,
                     style: businessCardOcrUi(context).inputStyle.copyWith(
                       fontSize: LaooTypography.comboBox,
@@ -844,24 +968,130 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
                       ),
                       DropdownMenuItem(
                         value: 'POSITION',
-                        child: Text('ตามตำแหน่งงาน'),
+                        child: Text('ตามตำแหน่งงานแบบมีเงื่อนไข'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SPECIAL',
+                        child: Text('แบบพิเศษ'),
                       ),
                     ],
-                    onChanged: busy ? null : (v) => setState(() => type = v!),
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            if (v != null) type = v;
+                          }),
                   ),
                   const SizedBox(height: 8),
-                  Text(switch (type) {
-                    'MANUAL' => 'ผู้บันทึกจะต้องเลือกการส่งอนุมัติทุกครั้ง',
-                    'LEVEL' =>
-                      'ระบุจำนวนระดับขึ้นไป เช่น 2 ระบบจะส่งอนุมัติตามลำดับขึ้นไป 2 ลำดับต่อจากผู้บันทึก',
-                    'SPECIFIC' =>
-                      'ระบบจะส่งแบบเจาะจงตามตำแหน่งงาน เช่น ผู้จัดการฝ่ายบัญชี เหมาะสำหรับองค์กรที่ระบุชื่อตำแหน่งงานแบบเจาะจง',
-                    'POSITION' =>
-                      'ระบบจะส่งตามตำแหน่งงาน เช่น ผู้จัดการ และเลือกได้ว่าต้องอยู่ในฝ่ายเดียวกันหรือไม่ เหมาะสำหรับองค์กรที่ไม่ระบุชื่อตำแหน่งงานแบบเจาะจงฝ่ายชัดเจน',
-                    _ => '',
-                  }),
+                  if (immediateEnabled) ...[
+                    const Text(
+                      'พนักงานที่เลือกจะบันทึกและอนุมัติทันที ส่วนคนอื่นใช้รูปแบบปกติ',
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: immediateDepartment,
+                      decoration: ocrInput(context, 'แผนก'),
+                      isExpanded: true,
+                      style: businessCardOcrUi(context).inputStyle.copyWith(
+                        fontSize: LaooTypography.comboBox,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: null,
+                          child: Text('ทุกแผนก'),
+                        ),
+                        ...(immediateEmployees
+                                .map((e) => '${e['department']}')
+                                .where((e) => e.isNotEmpty)
+                                .toSet()
+                                .toList()
+                              ..sort())
+                            .map(
+                              (d) => DropdownMenuItem(value: d, child: Text(d)),
+                            ),
+                      ],
+                      onChanged: busy
+                          ? null
+                          : (v) => setState(() => immediateDepartment = v),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      decoration: ocrInput(
+                        context,
+                        'ค้นหาพนักงานหรือแผนก',
+                        icon: Icons.search,
+                      ),
+                      onChanged: (v) => setState(
+                        () => immediateSearch = v.trim().toLowerCase(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 220,
+                      child: ListView.separated(
+                        itemCount: immediateEmployees
+                            .where(
+                              (e) =>
+                                  (immediateDepartment == null ||
+                                      e['department'] == immediateDepartment) &&
+                                  '${e['name']} ${e['department']}'
+                                      .toLowerCase()
+                                      .contains(immediateSearch),
+                            )
+                            .length,
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: 1, thickness: .6),
+                        itemBuilder: (context, i) {
+                          final e = immediateEmployees
+                              .where(
+                                (e) =>
+                                    (immediateDepartment == null ||
+                                        e['department'] ==
+                                            immediateDepartment) &&
+                                    '${e['name']} ${e['department']}'
+                                        .toLowerCase()
+                                        .contains(immediateSearch),
+                              )
+                              .elementAt(i);
+                          return CheckboxListTile(
+                            dense: true,
+                            title: Text(
+                              '${e['name']}',
+                              style: TextStyle(
+                                fontSize: LaooTypography.inputText,
+                              ),
+                            ),
+                            subtitle: Text('${e['department']}'),
+                            value: e['selected'] == true,
+                            onChanged: busy
+                                ? null
+                                : (v) =>
+                                      setState(() => e['selected'] = v == true),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  if (!immediateEnabled)
+                    Text(switch (type) {
+                      'MANUAL' => 'ผู้บันทึกจะต้องเลือกการส่งอนุมัติทุกครั้ง',
+                      'LEVEL' =>
+                        'ระบุจำนวนระดับขึ้นไป เช่น 2 ระบบจะส่งอนุมัติตามลำดับขึ้นไป 2 ลำดับต่อจากผู้บันทึก',
+                      'SPECIFIC' =>
+                        'ระบบจะส่งแบบเจาะจงตามตำแหน่งงาน เช่น ผู้จัดการฝ่ายบัญชี เหมาะสำหรับองค์กรที่ระบุชื่อตำแหน่งงานแบบเจาะจง',
+                      'POSITION' =>
+                        'ระบบจะส่งตามตำแหน่งงาน เช่น ผู้จัดการ และเลือกได้ว่าต้องอยู่ในฝ่ายเดียวกันหรือไม่ เหมาะสำหรับองค์กรที่ไม่ระบุชื่อตำแหน่งงานแบบเจาะจงฝ่ายชัดเจน',
+                      _ => '',
+                    }),
                   const SizedBox(height: 14),
-                  if (type == 'LEVEL') ...[
+                  if (!immediateEnabled && type == 'SPECIAL')
+                    SpecialApprovalEditor(
+                      segments: specialSegments,
+                      positions: positions,
+                      employees: specialEmployees,
+                      enabled: !busy,
+                    ),
+                  if (!immediateEnabled && type == 'LEVEL') ...[
                     TextField(
                       controller: levels,
                       style: businessCardOcrUi(context).inputStyle,
@@ -904,7 +1134,8 @@ class _ConfigurationDialogState extends State<_ConfigurationDialog> {
                       'วิธีจัดระดับใช้ข้อมูลชื่อ รหัสย่อ หรือลำดับจากรหัสพื้นฐานกลุ่มระดับตำแหน่งงาน โดยเรียงจากน้อยไปมากและรายการที่อยู่หลังเป็นระดับสูงกว่า',
                     ),
                   ],
-                  if (type == 'POSITION' || type == 'SPECIFIC') ...[
+                  if (!immediateEnabled &&
+                      (type == 'POSITION' || type == 'SPECIFIC')) ...[
                     for (var i = 0; i < steps.length; i++) ...[
                       if (i > 0) const Divider(thickness: .6),
                       _step(i),

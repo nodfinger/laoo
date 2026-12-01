@@ -65,6 +65,7 @@ GatePassUiTokens Function()? _uiTokensProvider;
 GatePassMenuTitleResolver? _menuTitleResolver;
 GatePassMessagePresenter? _messagePresenter;
 GatePassUpload? _upload;
+Listenable? _displayRevision;
 
 void configureGatePassFeatureHost(
   GatePassWorkspaceShellBuilder builder, {
@@ -74,6 +75,7 @@ void configureGatePassFeatureHost(
   GatePassMenuTitleResolver? menuTitleResolver,
   GatePassMessagePresenter? messagePresenter,
   GatePassUpload? upload,
+  Listenable? listDisplayRevision,
 }) {
   _workspaceShellBuilder = builder;
   _apiFactory = apiClientFactory;
@@ -82,7 +84,10 @@ void configureGatePassFeatureHost(
   _menuTitleResolver = menuTitleResolver;
   _messagePresenter = messagePresenter;
   _upload = upload;
+  _displayRevision = listDisplayRevision;
 }
+
+Listenable? get gatePassListDisplayRevision => _displayRevision;
 
 JsonApiClient createGatePassApiClient() =>
     _apiFactory?.call() ??

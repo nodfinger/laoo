@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตัวอย่างหน้าแรก Intranet</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { --page-bg: #f5f8f6; --page-text: #20312b; --button-bg: #147955; --button-text: #ffffff; margin: 0; background: var(--page-bg); color: var(--page-text); font: 15px/1.5 "Segoe UI", Tahoma, sans-serif; }
+    [hidden] { display: none !important; }
+    .top { background: #fff; border-bottom: 1px solid #dfe9e3; box-shadow: 0 2px 12px #15422b0a; }
+    .top-inner { max-width: 1500px; min-height: 82px; margin: auto; padding: 12px 24px; display: flex; align-items: center; gap: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 160px; }
+    .brand img { width: 48px; height: 48px; object-fit: contain; }
+    .brand strong { display: block; color: #147955; font-size: 18px; line-height: 1.25; }
+    .brand small { color: #6c7f76; font-size: 12px; }
+    .right { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+    .help { color: #426a59; font-size: 13px; white-space: nowrap; padding-right: 10px; border-right: 1px solid #dfe9e3; }
+    .help span { color: #70857a; }
+    .field { display: flex; align-items: center; gap: 7px; width: 145px; height: 40px; padding: 0 10px; background: #f8fbf9; border: 1px solid #d6e3db; border-radius: 4px; color: #147955; }
+    .field svg { width: 17px; height: 17px; flex: none; }
+    input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; font: inherit; font-size: 13px; color: #20312b; }
+    input::placeholder { color: #71837b; }
+    button { min-height: 40px; border: 0; border-radius: 4px; padding: 0 15px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .login, .forgot { background: var(--button-bg); color: var(--button-text); }
+    .forgot { padding: 0 10px; }
+    main { max-width: 1500px; margin: auto; padding: 26px 24px; }
+    .welcome { background: #eaf5ef; border-radius: 10px; padding: 25px 28px; margin-bottom: 18px; }
+    .welcome small { color: var(--page-text); font-weight: 700; letter-spacing: .08em; }
+    .welcome h1 { margin: 3px 0; color: var(--page-text); font-size: 24px; }
+    .welcome p { margin: 0; color: var(--page-text); }
+    .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(230px, 1fr); gap: 16px; }
+    .card { background: #fff; border: 1px solid #e4ece7; border-radius: 8px; overflow: hidden; min-width: 0; }
+    .card h2 { margin: 0; padding: 12px 16px; font-size: 16px; color: #fff; background: #147955; }
+    .news { margin: 16px; min-height: 260px; border-radius: 6px; padding: 22px; display: flex; align-items: end; color: #fff; background: linear-gradient(120deg, #0b4937bb, #398a5da3), linear-gradient(135deg, #a8dbc0, #267855); }
+    .news strong { font-size: 22px; }
+    .news p { margin: 3px 0 0; }
+    .line { padding: 14px 16px; border-bottom: 1px solid #edf2ef; }
+    .line:last-child { border: 0; }
+    .line b { color: #187a58; }
+    .settings { max-width: 1500px; margin: 16px auto 0; padding: 0 24px; }
+    .settings details { border: 1px solid #dce8e1; border-radius: 8px; background: #fff; }
+    .settings summary { cursor: pointer; padding: 12px 16px; color: #147955; font-weight: 700; }
+    .settings-inner { padding: 0 16px 16px; border-top: 1px solid #edf2ef; }
+    .check { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+    .check input { width: 18px; height: 18px; accent-color: #147955; }
+    .message-row { display: grid; grid-template-columns: 85px minmax(120px, 1fr) 125px; gap: 10px; align-items: center; margin: 8px 0; }
+    .message-row input { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #d6e3db; border-radius: 4px; }
+    .size-input { display: flex; gap: 6px; align-items: center; }
+    .colors { display: flex; flex-wrap: wrap; gap: 18px; padding-top: 12px; }
+    .colors label { display: flex; gap: 8px; align-items: center; }
+    .colors input { width: 46px; height: 36px; padding: 2px; border: 1px solid #d6e3db; border-radius: 4px; }
+    .settings-note { color: #65796f; font-size: 13px; margin: 12px 0 0; }
+    @media (max-width: 920px) { .top-inner { flex-wrap: wrap; gap: 8px; } .brand { margin-right: 0; } .right { margin-left: auto; } .help { border: 0; } }
+    @media (max-width: 680px) { .top-inner { padding: 12px 16px; } .brand { width: 100%; } .right { margin: 0; justify-content: flex-start; width: 100%; } .help { width: 100%; padding: 0; } .field { flex: 1 1 135px; } main { padding: 16px; } .settings { padding: 0 16px; } .message-row { grid-template-columns: 1fr 105px; } .message-row > label { grid-column: 1 / -1; } .grid { grid-template-columns: 1fr; } .welcome { padding: 18px; } .news { min-height: 180px; } }
+  </style>
+</head>
+<body>
+  <header class="top" id="top-bar">
+    <div class="top-inner">
+      <div class="brand"><img src="../../assets/images/ryp_login_logo.png" alt="Royal Plus"><div><strong>Royal Plus</strong><small>Intranet</small></div></div>
+      <form class="right" onsubmit="return false">
+        <div class="help"><span>ติดต่อฝ่าย IT</span> &nbsp; ☎ <strong>02-XXX-XXXX</strong> <span>(ตัวอย่าง)</span></div>
+        <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2z"/></svg><input aria-label="ชื่อผู้ใช้งาน" placeholder="ชื่อผู้ใช้งาน" autocomplete="username"></label>
+        <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><input aria-label="รหัสผ่าน" type="password" placeholder="รหัสผ่าน" autocomplete="current-password"></label>
+        <button class="login" type="submit">เข้าสู่ระบบ</button><button class="forgot" type="button">ลืมรหัสผ่าน?</button>
+      </form>
+    </div>
+  </header>
+  <section class="settings" aria-label="ตัวเลือกแบบร่าง">
+    <details open>
+      <summary>ตัวเลือกหน้าแรก Intranet</summary>
+      <div class="settings-inner">
+        <label class="check"><input id="show-top" type="checkbox" checked> แสดงแถบด้านบน พร้อมโลโก้และปุ่ม Login</label>
+        <label class="check"><input id="show-message" type="checkbox" checked> แสดงแถบข้อความ</label>
+        <div id="message-settings">
+          <div class="message-row"><label for="line1">บรรทัดที่ 1</label><input id="line1" value="ROYAL PLUS INTRANET"><div class="size-input"><input id="size1" type="number" min="10" max="72" value="15" aria-label="ขนาดอักษรบรรทัดที่ 1"> px</div></div>
+          <div class="message-row"><label for="line2">บรรทัดที่ 2</label><input id="line2" value="ยินดีต้อนรับ"><div class="size-input"><input id="size2" type="number" min="10" max="72" value="24" aria-label="ขนาดอักษรบรรทัดที่ 2"> px</div></div>
+          <div class="message-row"><label for="line3">บรรทัดที่ 3</label><input id="line3" value="ติดตามข่าวสารและข้อมูลที่เป็นประโยชน์สำหรับพนักงาน"><div class="size-input"><input id="size3" type="number" min="10" max="72" value="15" aria-label="ขนาดอักษรบรรทัดที่ 3"> px</div></div>
+        </div>
+        <div class="colors"><label>สีพื้นหลัง <input type="color" id="page-color" value="#f5f8f6"></label><label>สีอักษรหน้าแรก <input type="color" id="page-text-color" value="#20312b"></label><label>สีพื้นปุ่ม <input type="color" id="button-color" value="#147955"></label><label>สีอักษรปุ่ม <input type="color" id="button-text-color" value="#ffffff"></label></div>
+        <p class="settings-note">ปรับตัวเลือกเพื่อดูตัวอย่างทันที · เบอร์ติดต่อเป็นตัวอย่าง</p>
+      </div>
+    </details>
+  </section>
+  <main>
+    <section class="welcome" id="message-bar"><small id="message1">ROYAL PLUS INTRANET</small><h1 id="message2">ยินดีต้อนรับ</h1><p id="message3">ติดตามข่าวสารและข้อมูลที่เป็นประโยชน์สำหรับพนักงาน</p></section>
+    <div class="grid">
+      <section class="card"><h2>ข่าวสาร</h2><div class="news"><div><strong>ข่าวสารและกิจกรรมของเรา</strong><p>พื้นที่แสดงข่าวที่เผยแพร่บนหน้า Intranet</p></div></div></section>
+      <aside class="card"><h2>วันหยุดประจำปี</h2><div class="line"><b>01 ม.ค.</b><br>วันขึ้นปีใหม่</div><div class="line"><b>13 เม.ย.</b><br>วันสงกรานต์</div><div class="line"><b>01 พ.ค.</b><br>วันแรงงาน</div></aside>
+    </div>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    function updatePreview() {
+      byId('top-bar').hidden = !byId('show-top').checked;
+      byId('message-bar').hidden = !byId('show-message').checked;
+      byId('message-settings').hidden = !byId('show-message').checked;
+      for (let n = 1; n <= 3; n++) {
+        const text = byId('message' + n);
+        text.textContent = byId('line' + n).value;
+        const size = Number(byId('size' + n).value);
+        if (size >= 10 && size <= 72) text.style.fontSize = size + 'px';
+      }
+      document.body.style.setProperty('--page-bg', byId('page-color').value);
+      document.body.style.setProperty('--page-text', byId('page-text-color').value);
+      document.body.style.setProperty('--button-bg', byId('button-color').value);
+      document.body.style.setProperty('--button-text', byId('button-text-color').value);
+    }
+    document.querySelectorAll('.settings input').forEach(input => input.addEventListener('input', updatePreview));
+    updatePreview();
+  </script>
+</body>
+</html>

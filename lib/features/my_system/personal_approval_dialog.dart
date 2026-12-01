@@ -21,7 +21,7 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
   List<Map<String, dynamic>> employees = [], saved = [];
   final List<int?> approvers = [];
   int? requester;
-  bool loading = true, saving = false;
+  bool loading = true, saving = false, changed = false;
   String? error;
 
   @override
@@ -123,8 +123,37 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
                             separatorBuilder: (_, _) =>
                                 const Divider(height: 1, thickness: .6),
                             itemBuilder: (context, i) => ListTile(
-                              title: Text('${matches[i]['name']}'),
-                              subtitle: Text('${matches[i]['department']}'),
+                              title: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text('${matches[i]['name']}'),
+                                  if ('${matches[i]['department'] ?? ''}'
+                                      .trim()
+                                      .isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: businessCardOcrUi(
+                                          context,
+                                        ).primaryColor.withValues(alpha: .12),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        '${matches[i]['department']}',
+                                        style: TextStyle(
+                                          color: businessCardOcrUi(
+                                            context,
+                                          ).primaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                               onTap: () => Navigator.pop(
                                 dialogContext,
                                 matches[i]['id'] as int,
@@ -270,8 +299,7 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
                     ? savedRequesters()
                     : ListView.separated(
                         itemCount: approvers.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: 12),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, i) => Row(
                           children: [
                             Text('${i + 1}'),
@@ -343,7 +371,7 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
       ),
       actions: [
         OutlinedButton(
-          onPressed: saving ? null : () => Navigator.pop(context, false),
+          onPressed: saving ? null : () => Navigator.pop(context, changed),
           child: const Text('ยกเลิก'),
         ),
         FilledButton.icon(
@@ -353,6 +381,50 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
         ),
       ],
     );
+  }
+
+  Future<void> deleteRequester(int id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('ยืนยันการลบ'),
+        content: Text(
+          'ลบการอนุมัติเฉพาะบุคคลของ ${employeeName(id)} หรือไม่? หลังลบจะใช้รูปแบบอนุมัติปกติของเมนู',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('ลบ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await widget.api.delete(
+        '/api/company/approval-assignment/${Uri.encodeComponent(widget.menuCode)}/personal/$id',
+      );
+      if (!mounted) return;
+      setState(() {
+        saved.removeWhere((step) => step['requesterId'] == id);
+        saving = false;
+        changed = true;
+      });
+      showTimedSnackBar(context, message: 'ลบการกำหนดเฉพาะบุคคลแล้ว');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => saving = false);
+      showTimedSnackBar(
+        context,
+        message: 'ลบการกำหนดเฉพาะบุคคลไม่สำเร็จ',
+        error: true,
+      );
+    }
   }
 
   Widget savedRequesters() {
@@ -379,7 +451,20 @@ class _PersonalApprovalDialogState extends State<PersonalApprovalDialog> {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           subtitle: Text('ผู้อนุมัติ $count ลำดับ'),
-          trailing: Icon(Icons.chevron_right, color: primary),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'ลบการกำหนดเฉพาะบุคคล',
+                onPressed: saving ? null : () => deleteRequester(id),
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+              Icon(Icons.chevron_right, color: primary),
+            ],
+          ),
           onTap: saving ? null : () => selectRequester(id),
         );
       },

@@ -30,6 +30,11 @@ class PurchasingRequestRepository {
     await api.get('/api/purchasing/requests/$id') as Map,
   );
 
+  Future<Map<String, dynamic>> approvalConfiguration() async =>
+      Map<String, dynamic>.from(
+        await api.get('/api/purchasing/requests/approval-configuration') as Map,
+      );
+
   Future<Map<String, dynamic>> save(Map<String, dynamic> body) async =>
       Map<String, dynamic>.from(
         await api.post('/api/purchasing/requests', body: body) as Map,
@@ -43,6 +48,44 @@ class PurchasingRequestRepository {
   );
 
   Future<dynamic> delete(int id) => api.delete('/api/purchasing/requests/$id');
+
+  Future<Map<String, dynamic>> completeSave(int id) async =>
+      Map<String, dynamic>.from(
+        await api.post(
+              '/api/purchasing/requests/$id/complete-save',
+              body: const {},
+            )
+            as Map,
+      );
+
+  Future<Map<String, dynamic>> previewApproval(
+    int id,
+    List<int> employees,
+  ) async => Map<String, dynamic>.from(
+    await api.post(
+          '/api/company/purchase-approval/$id/preview',
+          body: {'employeeIds': employees},
+        )
+        as Map,
+  );
+
+  Future<Map<String, dynamic>> manualApprovalOptions(int id) async =>
+      Map<String, dynamic>.from(
+        await api.get('/api/company/purchase-approval/$id/manual-options')
+            as Map,
+      );
+
+  Future<Map<String, dynamic>> submit(
+    int id, {
+    List<int> employees = const [],
+    String? routeKey,
+  }) async => Map<String, dynamic>.from(
+    await api.post(
+          '/api/company/purchase-approval/$id/submit',
+          body: {'employeeIds': employees, 'routeKey': routeKey},
+        )
+        as Map,
+  );
 
   Future<dynamic> uploadAttachment({
     required int requestId,

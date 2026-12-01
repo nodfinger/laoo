@@ -64,6 +64,13 @@ class AppMenuRouteSpec {
 
 abstract final class AppMenuRouteRegistry {
   static final Map<String, AppMenuRouteSpec> _byMenuCode = {
+    '67003': AppMenuRouteSpec(
+      menuCode: '67003',
+      databaseRouteName: 'travelDashboard',
+      goRouteName: 'travelDashboard',
+      path: '/company/my-system/travel-dashboard',
+      scope: AppMenuScope.company,
+    ),
     '68002': AppMenuRouteSpec(
       menuCode: '68002',
       databaseRouteName: 'companyApprovalAssignment',
@@ -106,6 +113,20 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/my-system/sap-pms',
       scope: AppMenuScope.company,
     ),
+    '65003': AppMenuRouteSpec(
+      menuCode: '65003',
+      databaseRouteName: 'availabilitySecurityTypes',
+      goRouteName: 'availabilitySecurityTypes',
+      path: '/company/my-system/availability-security-types',
+      scope: AppMenuScope.company,
+    ),
+    '65004': AppMenuRouteSpec(
+      menuCode: '65004',
+      databaseRouteName: 'availabilitySecurity',
+      goRouteName: 'availabilitySecurity',
+      path: '/company/my-system/availability-security',
+      scope: AppMenuScope.company,
+    ),
     '66001': AppMenuRouteSpec(
       menuCode: '66001',
       databaseRouteName: 'mySystemTravel',
@@ -113,11 +134,11 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/my-system/travel',
       scope: AppMenuScope.company,
     ),
-    '66002': AppMenuRouteSpec(
-      menuCode: '66002',
-      databaseRouteName: 'mySystemPurchase',
-      goRouteName: 'mySystemPurchase',
-      path: '/company/my-system/purchase',
+    PurchasingMenuCodes.settings: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.settings,
+      databaseRouteName: PurchasingRouteNames.settings,
+      goRouteName: PurchasingRouteNames.settings,
+      path: PurchasingRoutePaths.settings,
       scope: AppMenuScope.company,
     ),
     PurchasingMenuCodes.requests: AppMenuRouteSpec(
@@ -125,6 +146,20 @@ abstract final class AppMenuRouteRegistry {
       databaseRouteName: PurchasingRouteNames.requests,
       goRouteName: PurchasingRouteNames.requests,
       path: PurchasingRoutePaths.requests,
+      scope: AppMenuScope.company,
+    ),
+    PurchasingMenuCodes.responsibleQueue: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.responsibleQueue,
+      databaseRouteName: PurchasingRouteNames.responsibleQueue,
+      goRouteName: PurchasingRouteNames.responsibleQueue,
+      path: PurchasingRoutePaths.responsibleQueue,
+      scope: AppMenuScope.company,
+    ),
+    PurchasingMenuCodes.requesterFollowUp: AppMenuRouteSpec(
+      menuCode: PurchasingMenuCodes.requesterFollowUp,
+      databaseRouteName: PurchasingRouteNames.requesterFollowUp,
+      goRouteName: PurchasingRouteNames.requesterFollowUp,
+      path: PurchasingRoutePaths.requesterFollowUp,
       scope: AppMenuScope.company,
     ),
     '70002': AppMenuRouteSpec(
@@ -772,6 +807,20 @@ abstract final class AppMenuRouteRegistry {
       path: '/company/menu-data-access',
       scope: AppMenuScope.company,
     ),
+    '10013': AppMenuRouteSpec(
+      menuCode: '10013',
+      databaseRouteName: 'companyExternalServices',
+      goRouteName: 'companyExternalServices',
+      path: '/company/external-services',
+      scope: AppMenuScope.company,
+    ),
+    '10012': AppMenuRouteSpec(
+      menuCode: '10012',
+      databaseRouteName: 'companyNotificationSettings',
+      goRouteName: 'companyNotificationSettings',
+      path: '/company/notification-settings',
+      scope: AppMenuScope.company,
+    ),
     '10011': AppMenuRouteSpec(
       menuCode: '10011',
       databaseRouteName: 'companyApprovalPattern',
@@ -1022,6 +1071,20 @@ abstract final class AppMenuRouteRegistry {
       databaseRouteName: IntranetRouteNames.myIntranet,
       goRouteName: IntranetRouteNames.myIntranet,
       path: IntranetRoutePaths.myIntranet,
+      scope: AppMenuScope.company,
+    ),
+    IntranetMenuCodes.birthdayCards: AppMenuRouteSpec(
+      menuCode: IntranetMenuCodes.birthdayCards,
+      databaseRouteName: IntranetRouteNames.birthdayCards,
+      goRouteName: IntranetRouteNames.birthdayCards,
+      path: IntranetRoutePaths.birthdayCards,
+      scope: AppMenuScope.company,
+    ),
+    IntranetMenuCodes.welcomeCards: AppMenuRouteSpec(
+      menuCode: IntranetMenuCodes.welcomeCards,
+      databaseRouteName: IntranetRouteNames.welcomeCards,
+      goRouteName: IntranetRouteNames.welcomeCards,
+      path: IntranetRoutePaths.welcomeCards,
       scope: AppMenuScope.company,
     ),
     IntranetMenuCodes.annualHolidays: AppMenuRouteSpec(

@@ -18,8 +18,12 @@ const _fields = <String, List<ListDisplayField>>{
   '10008': aiCapabilityDisplayFields,
   '05002': masterDataDisplayFields,
   '66001': travelClaimDisplayFields,
+  '38003': gatePassDisplayFields,
   '43002': intranetContentDisplayFields,
+  '43007': intranetBirthdayCardFields,
+  '43008': intranetWelcomeCardFields,
   '69002': purchasingRequestDisplayFields,
+  '65004': availabilitySecurityDisplayFields,
 };
 
 Future<bool> _confirmReset(BuildContext context, String? screenName) async {
@@ -440,53 +444,77 @@ Future<void> _edit(BuildContext context, String menu, String name) async {
                     thickness: 0.6,
                     color: workspaceThemeController.value.border,
                   ),
-                  for (var i = 0; i < fields.length; i++) ...[
-                    ListTile(
-                      leading: Checkbox(
-                        value: !hidden.contains(fields[i].key),
-                        onChanged: fields[i].requiredVisible
-                            ? null
-                            : (checked) => update(() {
-                                if (checked == true) {
-                                  hidden.remove(fields[i].key);
-                                } else {
-                                  hidden.add(fields[i].key);
-                                }
-                              }),
-                      ),
-                      title: Text(fields[i].label),
-                      trailing: Wrap(
-                        children: [
-                          IconButton(
-                            tooltip: 'เลื่อนขึ้น',
-                            icon: const Icon(Icons.arrow_upward),
-                            onPressed: i == 0
-                                ? null
-                                : () => update(() {
-                                    final field = fields.removeAt(i);
-                                    fields.insert(i - 1, field);
-                                  }),
-                          ),
-                          IconButton(
-                            tooltip: 'เลื่อนลง',
-                            icon: const Icon(Icons.arrow_downward),
-                            onPressed: i == fields.length - 1
-                                ? null
-                                : () => update(() {
-                                    final field = fields.removeAt(i);
-                                    fields.insert(i + 1, field);
-                                  }),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (i < fields.length - 1)
-                      Divider(
-                        height: 0.6,
-                        thickness: 0.6,
-                        color: workspaceThemeController.value.border,
-                      ),
-                  ],
+                  ReorderableListView(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    onReorderItem: (oldIndex, newIndex) => update(() {
+                      fields.insert(newIndex, fields.removeAt(oldIndex));
+                    }),
+                    children: [
+                      for (var i = 0; i < fields.length; i++)
+                        Column(
+                          key: ValueKey(fields[i].key),
+                          children: [
+                            ListTile(
+                              leading: Checkbox(
+                                value: !hidden.contains(fields[i].key),
+                                onChanged: fields[i].requiredVisible
+                                    ? null
+                                    : (checked) => update(() {
+                                        if (checked == true) {
+                                          hidden.remove(fields[i].key);
+                                        } else {
+                                          hidden.add(fields[i].key);
+                                        }
+                                      }),
+                              ),
+                              title: Text(fields[i].label),
+                              trailing: Wrap(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'เลื่อนขึ้น',
+                                    icon: const Icon(Icons.arrow_upward),
+                                    onPressed: i == 0
+                                        ? null
+                                        : () => update(() {
+                                            final field = fields.removeAt(i);
+                                            fields.insert(i - 1, field);
+                                          }),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'เลื่อนลง',
+                                    icon: const Icon(Icons.arrow_downward),
+                                    onPressed: i == fields.length - 1
+                                        ? null
+                                        : () => update(() {
+                                            final field = fields.removeAt(i);
+                                            fields.insert(i + 1, field);
+                                          }),
+                                  ),
+                                  ReorderableDragStartListener(
+                                    index: i,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: Tooltip(
+                                        message: 'ลากเพื่อจัดลำดับ',
+                                        child: Icon(Icons.drag_handle),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (i < fields.length - 1)
+                              Divider(
+                                height: 0.6,
+                                thickness: 0.6,
+                                color: workspaceThemeController.value.border,
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 16),
                   Divider(
                     height: 0.6,

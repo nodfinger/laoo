@@ -11,6 +11,7 @@
     <Compile Include="../../laoo_api/Services/Assistant/AssistantAgentRouter.cs" Link="AssistantAgentRouter.cs" />
     <Compile Include="../../laoo_api/Services/Assistant/Agents/ServiceAssistantAgent.cs" Link="ServiceAssistantAgent.cs" />
     <Compile Include="../../laoo_api/Services/Assistant/Agents/StockAssistantAgent.cs" Link="StockAssistantAgent.cs" />
+    <Compile Include="../../laoo_api/Services/Assistant/Agents/TravelAssistantAgent.cs" Link="TravelAssistantAgent.cs" />
     <Compile Include="../../laoo_api/Services/Assistant/Agents/MeetingAssistantAgent.cs" Link="MeetingAssistantAgent.cs" />
     <Compile Include="../../laoo_api/Services/Assistant/AssistantIntentClassifier.cs" Link="AssistantIntentClassifier.cs" />
     <Compile Include="../../laoo_api/Services/Assistant/ChatReviewPolicy.cs" Link="ChatReviewPolicy.cs" />

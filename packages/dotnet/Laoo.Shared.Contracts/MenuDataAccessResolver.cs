@@ -19,7 +19,9 @@ public static class MenuDataAccessResolver
 SELECT m.AllowDataAccessSettings,p.ViewScope,p.EditScope,p.DeleteScope,
        p.ViewHead,p.ViewManager,p.EditHead,p.EditManager,p.DeleteHead,p.DeleteManager,
        g.ViewScope,g.EditMode,g.DeleteMode,p.ViewStaff,p.EditStaff,p.DeleteStaff,
-       d.ViewScope,d.EditScope,d.DeleteScope,d.ViewHead,d.ViewManager,d.EditHead,d.EditManager,d.DeleteHead,d.DeleteManager,d.ViewStaff,d.EditStaff,d.DeleteStaff
+       d.ViewScope,d.EditScope,d.DeleteScope,d.ViewHead,d.ViewManager,d.EditHead,d.EditManager,d.DeleteHead,d.DeleteManager,d.ViewStaff,d.EditStaff,d.DeleteStaff,
+       p.ViewExcludeSupervisorOwned,p.EditExcludeSupervisorOwned,p.DeleteExcludeSupervisorOwned,
+       d.ViewExcludeSupervisorOwned,d.EditExcludeSupervisorOwned,d.DeleteExcludeSupervisorOwned
 FROM dbo.TDADMainMenu m
 LEFT JOIN dbo.TDSTMenuDataAccessPolicy p ON p.CompanyID=@company AND p.MenuCode=m.MenuCode
 LEFT JOIN dbo.TDSTTravelClaimAccess g ON g.CompanyID=@company
@@ -36,14 +38,16 @@ WHERE m.MenuCode=@menu AND m.IsActive=1;
             var index = action == "VIEW" ? 1 : action == "EDIT" ? 2 : 3;
             var headIndex = action == "VIEW" ? 4 : action == "EDIT" ? 6 : 8;
             var selectedScope=reader.GetString(index);
-            return new(selectedScope,selectedScope != "SELF" && reader.GetBoolean(headIndex),selectedScope is not ("SELF" or "DEPARTMENT") && reader.GetBoolean(headIndex+1),selectedScope != "SELF");
+            var staffIndex = action == "VIEW" ? 13 : action == "EDIT" ? 14 : 15;
+            return new(selectedScope,selectedScope is not ("SELF" or "DIVISION") && reader.GetBoolean(headIndex),selectedScope != "SELF" && reader.GetBoolean(headIndex+1),selectedScope != "SELF" && (reader.IsDBNull(staffIndex) || reader.GetBoolean(staffIndex)),reader.GetBoolean(action == "VIEW" ? 28 : action == "EDIT" ? 29 : 30));
         }
         if (!reader.IsDBNull(16))
         {
             var index=action=="VIEW"?16:action=="EDIT"?17:18;
             var headIndex=action=="VIEW"?19:action=="EDIT"?21:23;
             var selectedScope=reader.GetString(index);
-            return new(selectedScope,selectedScope!="SELF" && reader.GetBoolean(headIndex),selectedScope is not ("SELF" or "DEPARTMENT") && reader.GetBoolean(headIndex+1),selectedScope!="SELF");
+            var staffIndex=action=="VIEW"?25:action=="EDIT"?26:27;
+            return new(selectedScope,selectedScope is not ("SELF" or "DIVISION") && reader.GetBoolean(headIndex),selectedScope!="SELF" && reader.GetBoolean(headIndex+1),selectedScope!="SELF" && (reader.IsDBNull(staffIndex) || reader.GetBoolean(staffIndex)),reader.GetBoolean(action == "VIEW" ? 31 : action == "EDIT" ? 32 : 33));
         }
         // If no per-menu override exists, inherit the company-wide setting.
         var scope = reader.IsDBNull(10) ? "SELF" : reader.GetString(10);
@@ -84,13 +88,15 @@ SELECT
         cmd.Parameters.Clear();
         cmd.CommandText = """
 SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.TDADUserEmployee ue JOIN dbo.TDADEmployee e ON e.CompanyID=ue.CompanyID AND e.EmployeeID=ue.EmployeeID AND e.IsActive=1 JOIN dbo.TDADOrganizationSupervisor s ON s.CompanyID=ue.CompanyID AND s.EmployeeID=e.EmployeeID AND s.IsActive=1 WHERE ue.CompanyID=@company AND ue.UserID=@actor AND ue.IsActive=1 AND s.SupervisorType=N'DEPARTMENT_HEAD' AND s.OrgUnitID=@department) THEN 1 ELSE 0 END AS bit),
-CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.TDADUserEmployee ue JOIN dbo.TDADEmployee e ON e.CompanyID=ue.CompanyID AND e.EmployeeID=ue.EmployeeID AND e.IsActive=1 JOIN dbo.TDADOrganizationSupervisor s ON s.CompanyID=ue.CompanyID AND s.EmployeeID=e.EmployeeID AND s.IsActive=1 WHERE ue.CompanyID=@company AND ue.UserID=@actor AND ue.IsActive=1 AND s.SupervisorType=N'DIVISION_MANAGER' AND s.OrgUnitID=@division) THEN 1 ELSE 0 END AS bit);
+CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.TDADUserEmployee ue JOIN dbo.TDADEmployee e ON e.CompanyID=ue.CompanyID AND e.EmployeeID=ue.EmployeeID AND e.IsActive=1 JOIN dbo.TDADOrganizationSupervisor s ON s.CompanyID=ue.CompanyID AND s.EmployeeID=e.EmployeeID AND s.IsActive=1 WHERE ue.CompanyID=@company AND ue.UserID=@actor AND ue.IsActive=1 AND s.SupervisorType=N'DIVISION_MANAGER' AND s.OrgUnitID=@division) THEN 1 ELSE 0 END AS bit),
+CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.TDADUserEmployee ue JOIN dbo.TDADEmployee e ON e.CompanyID=ue.CompanyID AND e.EmployeeID=ue.EmployeeID AND e.IsActive=1 JOIN dbo.TDADOrganizationSupervisor s ON s.CompanyID=ue.CompanyID AND s.EmployeeID=e.EmployeeID AND s.IsActive=1 WHERE ue.CompanyID=@company AND ue.UserID=@owner AND ue.IsActive=1 AND s.SupervisorType IN (N'DEPARTMENT_HEAD',N'DIVISION_MANAGER')) THEN 1 ELSE 0 END AS bit);
 """;
         Add(cmd,"@company",DbType.Int64,companyId); Add(cmd,"@actor",DbType.Int64,actorId);
+        Add(cmd,"@owner",DbType.Int64,ownerId);
         Add(cmd,"@department",DbType.Int64,ownerDept); Add(cmd,"@division",DbType.Int64,ownerDiv);
         await using var supervisors = await cmd.ExecuteReaderAsync(token);
         if (!await supervisors.ReadAsync(token)) throw new InvalidOperationException("Supervisor context unavailable.");
-        return new(admin,actorId,ownerId,actorDept,ownerDept,actorDiv,ownerDiv,supervisors.GetBoolean(0),supervisors.GetBoolean(1));
+        return new(admin,actorId,ownerId,actorDept,ownerDept,actorDiv,ownerDiv,supervisors.GetBoolean(0),supervisors.GetBoolean(1),supervisors.GetBoolean(2));
     }
 
     private static long? GetLong(DbDataReader r,int i) => r.IsDBNull(i) ? null : Convert.ToInt64(r.GetValue(i));

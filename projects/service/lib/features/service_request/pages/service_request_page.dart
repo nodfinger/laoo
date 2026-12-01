@@ -1559,11 +1559,12 @@ class _RequestEditDialogState extends State<_RequestEditDialog> {
                                     _subjectApi,
                                     _equipmentId!,
                                   );
-                                  if (mounted && value != null)
+                                  if (mounted && value != null) {
                                     setState(() {
                                       _serial.text = value;
                                       _serialChanged = true;
                                     });
+                                  }
                                 },
                           icon: const Icon(Icons.search),
                         ),
@@ -2337,8 +2338,9 @@ class _RequestDialogState extends State<_RequestDialog> {
                                         _subjectApi,
                                         (_equipment!['itemID'] as num).toInt(),
                                       );
-                                      if (mounted && value != null)
+                                      if (mounted && value != null) {
                                         setState(() => _serial.text = value);
+                                      }
                                     },
                               icon: const Icon(Icons.search),
                             ),

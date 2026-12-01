@@ -386,8 +386,9 @@
 | `64003` | [ระบบส่วนกลาง](core.md) | `companyAiAgents` | พบ Route |
 | `65001` | [ระบบส่วนกลาง](core.md) | `/company/my-system/settings` | พบ Route |
 | `65002` | [ระบบส่วนกลาง](core.md) | `/company/my-system/sap-pms` | พบ Route |
+| `65003` | [ระบบส่วนกลาง](core.md) | `/company/my-system/availability-security-types` | ประเภทAvailability |
+| `65004` | [ระบบส่วนกลาง](core.md) | `/company/my-system/availability-security` | Availability & Security |
 | `66001` | [ระบบส่วนกลาง](core.md) | `/company/my-system/travel` | พบ Route |
-| `66002` | [ระบบส่วนกลาง](core.md) | `/company/my-system/purchase` | พบ Route |
 | `67001` | [ระบบค่าใช้จ่าย](expense.md) | `/company/my-system/travel-settings` | พบ Route |
 | `67002` | [ระบบค่าใช้จ่าย](expense.md) | `/company/my-system/travel-route-rates` | พบ Route |
 | `68001` | [ระบบอนุมัติ](approval.md) | `/company/approval-settings` | พบ Route |

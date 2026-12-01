@@ -31,6 +31,9 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
   final Map<String, String> _labels = {
     'repair.create_own': 'แจ้งงานซ่อมใหม่',
     'meeting.availability': 'ค้นหาห้องประชุมว่าง',
+    'meeting.book': 'จองห้องประชุม',
+    'meeting.reschedule': 'เปลี่ยนเวลา',
+    'meeting.cancel': 'ยกเลิกการจอง',
     'meeting.own_bookings': 'การจองห้องประชุมของฉัน',
     'meeting.invitations': 'คำเชิญประชุมของฉัน',
     'repair.track_own': 'ติดตามงานซ่อมของฉัน',
@@ -42,7 +45,9 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
   String _caption = '';
   final Set<String> _expected = {};
   Set<String> _detected = {};
-  String? _result, _error, _agentName;
+  String? _result, _error, _agentName, _method;
+  Map _parameters = {};
+  List<String> _missing=[];
   String? _testedQuestion, _approvalMessage;
   String? _approvalProof;
   List<Map<String, String>> _choices = [];
@@ -107,10 +112,6 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
       setState(() => _error = 'กรุณากรอกคำถาม');
       return;
     }
-    if (_expected.isEmpty) {
-      setState(() => _error = 'กรุณาเลือกคำตอบที่คาดหวังอย่างน้อยหนึ่งรายการ');
-      return;
-    }
     setState(() {
       _busy = true;
       _error = null;
@@ -133,6 +134,9 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
       if (mounted) {
         setState(() {
           _result = '${result['intent'] ?? 'unknown'}';
+          _method = result['method'] as String?;
+          _parameters = result['parameters'] as Map? ?? {};
+          _missing=(result['missingParameters'] as List? ?? []).whereType<String>().toList();
           final agent = result is Map ? result['agent'] : null;
           _agentName = agent is Map ? agent['name'] as String? : null;
           _testedQuestion = question;
@@ -463,6 +467,31 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
                         'ทดลองจำแนกคำถาม โดยไม่สร้างรายการหรือส่งอีเมล',
                       ),
                       const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final entry in const {
+                            'คำถามปกติ': 'พรุ่งนี้มีห้องประชุมว่างไหม',
+                            'คำสะกดผิด': 'จองห้องปรชุมทีมให้ที',
+                            'คำย่อ': 'ขอเลื่อนเวลา ปช. ที่จองไว้',
+                            'ภาษาพูด': 'ถอนบุ๊กกิ้งห้องอันเดิมให้ที',
+                            'กำกวม': 'ช่วยจัดการเรื่องห้องให้หน่อย',
+                          }.entries)
+                            ActionChip(
+                              label: Text(entry.key),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                      _text.text = entry.value;
+                                      _result = null;
+                                      _approvalProof = null;
+                                      _testedQuestion = null;
+                                      _selectedChoices.clear();
+                                    }),
+                            ),
+                        ],
+                      ),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: _text,
                         builder: (context, value, _) => TextField(
@@ -581,6 +610,10 @@ class _AiIntentTestPageState extends State<AiIntentTestPage> {
                           ),
                         ),
                         const SizedBox(height: 8),
+                        if (_method != null) Text('วิธีจำแนก · $_method'),
+                        if(_missing.isNotEmpty) Text('ข้อมูลที่ยังขาด · ${_missing.join(", ")}'),
+                        for (final p in _parameters.entries)
+                          Text('${p.key} · ${p.value}'),
                         if (_agentName != null) Text('Agent: $_agentName'),
                         Text(
                           'AI ตีความ: ${_labels[_result] ?? 'ไม่มีสิทธิ์หรือไม่พร้อมใช้งาน'}',

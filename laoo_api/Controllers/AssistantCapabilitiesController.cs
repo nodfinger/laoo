@@ -204,7 +204,7 @@ VALUES(@company,@code,@name,@greeting,@user);
         return allowed;
     }
 
-    public sealed record AssistantMessage(string? Text, string? SelectedCapability = null, string[]? ExpectedCapabilities = null);
+    public sealed record AssistantMessage(string? Text, string? SelectedCapability = null, string[]? ExpectedCapabilities = null, string[]? Context = null,string? FollowUpCapability=null);
 
     [HttpPost("/api/assistant/intent-test")]
     public async Task<IActionResult> TestIntent(AssistantMessage request, CancellationToken token)
@@ -219,7 +219,7 @@ VALUES(@company,@code,@name,@greeting,@user);
         if (string.IsNullOrEmpty(text) || text.Length > 300) return BadRequest(new { message = "กรุณาระบุคำถามไม่เกิน 300 ตัวอักษร" });
         if (User.FindFirst("user_type")?.Value != "COMPANY_USER" || !long.TryParse(User.FindFirst("user_id")?.Value, out var userId)) return Forbid();
         var allowed = await AllowedCapabilities(token);
-        var eligible = new List<(string Code, string Name, string Description, string[] Examples)>();
+        var eligible = new List<IntentSkill>();
         var duplicate = false;
         await using (var examples = new SqlCommand("SELECT CC.CapabilityCode,CC.ExamplesJson,COALESCE(NULLIF(CC.DisplayName,N''),C.NameTH),COALESCE(CC.DescriptionTH,C.DescriptionTH),CC.IsEnabled FROM dbo.TDADAiCapabilityCompany CC JOIN dbo.TDADAiCapability C ON C.CapabilityCode=CC.CapabilityCode AND C.IsActive=1 WHERE CC.CompanyID=@company", db))
         {
@@ -228,30 +228,28 @@ VALUES(@company,@code,@name,@greeting,@user);
             while (await reader.ReadAsync(token))
             {
                 var values = reader.IsDBNull(1) ? [] : System.Text.Json.JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [];
-                if (values.Any(x => ChatReviewPolicy.QuestionKey(x) == ChatReviewPolicy.QuestionKey(text))) duplicate = true;
+                if (values.Any(x => !x.StartsWith('!') && ChatReviewPolicy.QuestionKey(x) == ChatReviewPolicy.QuestionKey(text))) duplicate = true;
                 var code = reader.GetString(0);
-                if (reader.GetBoolean(4) && allowed.Contains(code)) eligible.Add((code, reader.GetString(2), reader.GetString(3), values));
+                if (reader.GetBoolean(4) && allowed.Contains(code)) eligible.Add(new(code, reader.GetString(2), reader.GetString(3), values));
             }
         }
         if (duplicate)
         {
-            var existing = eligible.Where(x => x.Examples.Any(example => ChatReviewPolicy.QuestionKey(example) == ChatReviewPolicy.QuestionKey(text)))
+            var existing = eligible.Where(x => x.Examples.Any(example => !example.StartsWith('!') && ChatReviewPolicy.QuestionKey(example) == ChatReviewPolicy.QuestionKey(text)))
                 .Select(x => new { code = x.Code, name = x.Name }).ToArray();
             return Ok(new { intent = existing.Length switch { 0 => "unknown", 1 => existing[0].code, _ => "ambiguous" }, choices = existing, duplicate = true, approvalProof = (string?)null });
         }
         var expected = IntentTestProofs.ValidateExpected(request.ExpectedCapabilities, eligible.Select(x => x.Code));
         if (expected is null) return BadRequest(new { message = "ความสามารถที่เลือกไม่พร้อมใช้งานหรือไม่มีสิทธิ์" });
+        IntentRecognition? tested = null;
         var matches = AssistantIntentClassifier.FindExactMatches(text, eligible.Select(x => (x.Code, (IReadOnlyList<string>)x.Examples)));
         if (matches.Length == 0 && !duplicate && eligible.Count > 0)
         {
-            var catalog = eligible.Select(x => (object)new { code = x.Code, name = x.Name, description = x.Description.Length > 120 ? x.Description[..120] : x.Description, examples = x.Examples.Take(2).Select(e => e.Length > 80 ? e[..80] : e).ToArray() }).ToArray();
-            var prompt = AssistantIntentClassifier.BuildMultiPrompt(text, catalog);
-            if (prompt.Length > 4000) return BadRequest(new { message = "รายการความสามารถมากเกินขนาดที่โมเดลรองรับ กรุณาลดจำนวนความสามารถที่เปิดใช้งาน" });
             try
             {
-                var response = await new LocalAssistantModel(configuration).InterpretAsync(prompt, token);
-                if (string.IsNullOrWhiteSpace(response)) return StatusCode(503, new { message = "บริการ AI ภายในยังไม่พร้อม" });
-                matches = AssistantIntentClassifier.ParseMulti(response, eligible.Select(x => x.Code));
+                tested = await new HybridIntentRecognizer(configuration).Recognize(text, eligible, request.Context, token);
+                matches = tested.Codes;
+                await AuditRecognition(tested, true,token);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or ArgumentException)
             {
@@ -262,7 +260,10 @@ VALUES(@company,@code,@name,@greeting,@user);
         var choices = eligible.Where(x => matches.Contains(x.Code, StringComparer.Ordinal)).Select(x => new { code = x.Code, name = x.Name }).ToArray();
         var proofCodes = expected.Length > 0 ? expected : matches;
         var proof = proofCodes.Length > 0 ? IntentTestProofs.Create(HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), AiChatSettingsStore.CompanyId(User)!.Value, userId, text, proofCodes) : null;
-        return Ok(new { intent = matches.Length switch { 0 => "unknown", 1 => matches[0], _ => "ambiguous" }, choices, duplicate, approvalProof = proof });
+        var skill=matches.Length==1?matches[0]:"";
+        var agent=AssistantAgentRouter.Resolve([skill],allowed).FirstOrDefault();
+        var missing=MeetingAssistantAgent.RequiredParameters(skill).Where(key=>tested?.Parameters.ContainsKey(key)!=true).ToArray();
+        return Ok(new { intent = matches.Length switch { 0 => "unknown", 1 => matches[0], _ => "ambiguous" }, choices, duplicate, agent=agent is null ? null : new {id=agent.Id,name=agent.Name},missingParameters=missing, parameters=tested?.Parameters, method=tested?.Method ?? "exact", model=configuration["Assistant:Model"], approvalProof = proof });
     }
 
     [HttpPost("/api/assistant/message")]
@@ -289,13 +290,13 @@ VALUES(@company,@code,@name,@greeting,@user);
         if (User.FindFirst("user_type")?.Value != "COMPANY_USER") return Forbid();
         var text = request.Text?.Trim();
         if (string.IsNullOrEmpty(text) || text.Length > 1000) return BadRequest(new { message = "กรุณากรอกข้อความไม่เกิน 1,000 ตัวอักษร" });
-        if (AssistantIntentClassifier.IsGreeting(text)) {
+        if (request.FollowUpCapability is null && AssistantIntentClassifier.IsGreeting(text)) {
             await using var greetingDb = new SqlConnection(configuration.GetConnectionString("LaooDatabase"));
             await greetingDb.OpenAsync(token);
             if (!await AiChatSettingsStore.IsEnabledAsync(greetingDb, User, token)) return Forbid();
             return Ok(new { intent = "greeting" });
         }
-        var reviewId = capture && request.SelectedCapability is null ? await CaptureQuestion(text, token) : null;
+        var reviewId = capture && request.SelectedCapability is null && request.FollowUpCapability is null ? await CaptureQuestion(text, token) : null;
         text = AssistantIntentClassifier.StripGreetingPrefix(text);
         var allowed = await AllowedCapabilities(token);
         if (allowed.Count == 0)
@@ -308,7 +309,14 @@ VALUES(@company,@code,@name,@greeting,@user);
         }
         try
         {
-            var examples = new List<(string Code, IReadOnlyList<string> Examples)>();
+            if(request.FollowUpCapability is { } follow)
+            {
+                if(follow is not ("meeting.availability" or "meeting.book" or "meeting.cancel" or "meeting.reschedule") || !allowed.Contains(follow)) return Forbid();
+                var slots=await new HybridIntentRecognizer(configuration).ReadMeetingParameters(follow,text,request.Context,token);
+                await AuditRecognition(new([follow],slots,"follow-up"),false,token);
+                return await IntentResult(follow,allowed,token,slots);
+            }
+            var eligible = new List<IntentSkill>();
             var names = new Dictionary<string, string>(StringComparer.Ordinal);
             await using (var db = new SqlConnection(configuration.GetConnectionString("LaooDatabase")))
             {
@@ -316,21 +324,34 @@ VALUES(@company,@code,@name,@greeting,@user);
                 await using var exists = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.TDADAiCapabilityCompany',N'U') IS NULL THEN 0 ELSE 1 END", db);
                 if (Convert.ToInt32(await exists.ExecuteScalarAsync(token)) == 1)
                 {
-                    await using var query = new SqlCommand("SELECT CC.CapabilityCode,CC.ExamplesJson,COALESCE(NULLIF(CC.DisplayName,N''),C.NameTH) FROM dbo.TDADAiCapabilityCompany CC JOIN dbo.TDADAiCapability C ON C.CapabilityCode=CC.CapabilityCode WHERE CC.CompanyID=@company AND CC.IsEnabled=1 AND CC.ExamplesJson IS NOT NULL", db);
+                    await using var query = new SqlCommand("SELECT CC.CapabilityCode,CC.ExamplesJson,COALESCE(NULLIF(CC.DisplayName,N''),C.NameTH),COALESCE(CC.DescriptionTH,C.DescriptionTH) FROM dbo.TDADAiCapabilityCompany CC JOIN dbo.TDADAiCapability C ON C.CapabilityCode=CC.CapabilityCode WHERE CC.CompanyID=@company AND CC.IsEnabled=1 AND C.IsActive=1", db);
                     query.Parameters.AddWithValue("@company", AiChatSettingsStore.CompanyId(User)!.Value);
                     await using var reader = await query.ExecuteReaderAsync(token);
                     while (await reader.ReadAsync(token))
                     {
                         var code = reader.GetString(0);
-                        if (allowed.Contains(code)) { examples.Add((code, System.Text.Json.JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [])); names[code] = reader.GetString(2); }
+                        if (allowed.Contains(code)) { eligible.Add(new(code,reader.GetString(2),reader.GetString(3),reader.IsDBNull(1) ? [] : System.Text.Json.JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [])); names[code] = reader.GetString(2); }
                     }
                 }
             }
-            var matches = AssistantIntentClassifier.FindExactMatches(text, examples);
+            var matches = AssistantIntentClassifier.FindExactMatches(text, eligible.Select(s => (s.Code,(IReadOnlyList<string>)s.Examples)));
+            IntentRecognition? analyzed = null;
+            if (matches.Length == 0 && eligible.Count > 0 && !AssistantIntentClassifier.IsSmartHelpRequest(text) && !AssistantIntentClassifier.IsMenuGuideRequest(text))
+            {
+                analyzed = await new HybridIntentRecognizer(configuration).Recognize(text, eligible, request.Context, token);
+                matches = analyzed.Codes;
+                await AuditRecognition(analyzed,false,token);
+            }
+            else if (matches.Length>0) await AuditRecognition(new(matches,new(),"exact"),false,token);
             if (request.SelectedCapability is not null)
             {
                 if (matches.Length < 2 || !matches.Contains(request.SelectedCapability, StringComparer.Ordinal) || !allowed.Contains(request.SelectedCapability)) return Forbid();
                 return await IntentResult(request.SelectedCapability, allowed, token);
+            }
+            if (analyzed is not null && matches.Length==2 && matches.Contains("stock.serial_lookup") && matches.Contains("repair.serial_history") && text.Contains("และ"))
+            {
+                await RecordQuestionIntent(reviewId,"repair.serial_combined",token);
+                return await IntentResult("repair.serial_combined",allowed,token);
             }
             if (matches.Length > 1)
             {
@@ -342,7 +363,7 @@ VALUES(@company,@code,@name,@greeting,@user);
                 await RecordQuestionIntent(reviewId, exact, token);
                 if (exact == AssistantCapabilities.MenuGuide.Id && AssistantIntentClassifier.IsSmartHelpRequest(text))
                     return Ok(new { intent = exact, smartHelp = true });
-                return await IntentResult(exact, allowed, token);
+                return await IntentResult(exact, allowed, token, analyzed?.Parameters);
             }
             if (AssistantIntentClassifier.IsSmartHelpRequest(text) || AssistantIntentClassifier.IsMenuGuideRequest(text))
             {
@@ -356,8 +377,13 @@ VALUES(@company,@code,@name,@greeting,@user);
                     ? Ok(new { intent = AssistantCapabilities.MenuGuide.Id, smartHelp = true })
                     : await IntentResult(AssistantCapabilities.MenuGuide.Id, allowed, token);
             }
+            if (analyzed is not null)
+            {
+                await RecordQuestionIntent(reviewId, "unknown", token);
+                return Ok(new {intent="unknown", clarification="ต้องการทำรายการใด กรุณาระบุเพิ่มเติม"});
+            }
             // Model text is never executable and cannot provide credentials, IDs, routes, or SQL.
-            var prompt = AssistantIntentClassifier.BuildPrompt(text, examples.Select(x => (object)new { code = x.Code, examples = x.Examples }));
+            var prompt = AssistantIntentClassifier.BuildPrompt(text, eligible.Select(x => (object)new { code = x.Code, examples = x.Examples }));
             var result = await new LocalAssistantModel(configuration).InterpretAsync(prompt, token);
             if (string.IsNullOrWhiteSpace(result))
             {
@@ -377,7 +403,20 @@ VALUES(@company,@code,@name,@greeting,@user);
         }
     }
 
-    private async Task<long?> CaptureQuestion(string text, CancellationToken token)
+    [HttpPost("/api/assistant/intent-feedback")]
+    public async Task<IActionResult> Feedback(AssistantMessage request,CancellationToken token)
+    {
+        var text=request.Text?.Trim();
+        if(string.IsNullOrEmpty(text) || text.Length>1000 || !ChatReviewPolicy.ShouldCaptureQuestion(text)) return BadRequest();
+        var code=request.SelectedCapability;
+        if(code is null || !(await AllowedCapabilities(token)).Contains(code)) return Forbid();
+        var review=await CaptureQuestion(text,token,true);
+        if(review is null) return Conflict(new {message="ยังไม่สามารถรับข้อเสนอแนะได้"});
+        await RecordQuestionIntent(review,code,token);
+        return NoContent();
+    }
+
+    private async Task<long?> CaptureQuestion(string text, CancellationToken token,bool feedback=false)
     {
         var normalized = text.Trim();
         if (!ChatReviewPolicy.ShouldCaptureQuestion(normalized)) return null;
@@ -396,7 +435,15 @@ VALUES(@company,@code,@name,@greeting,@user);
                 gate.Parameters.Add("@resource", SqlDbType.NVarChar, 255).Value = $"ai-chat-review:{company.Value}";
                 if (Convert.ToInt32(await gate.ExecuteScalarAsync(token)) < 0) return null;
             }
-            await using (var existing = new SqlCommand("SELECT MessageText,ReviewText FROM dbo.TDADAiChatReview WHERE CompanyID=@company; SELECT ExamplesJson FROM dbo.TDADAiCapabilityCompany WHERE CompanyID=@company AND ExamplesJson IS NOT NULL", db, tx))
+            if(feedback)
+            {
+                await using var pending=new SqlCommand("SELECT TOP(1) ReviewID FROM dbo.TDADAiChatReview WHERE CompanyID=@company AND UserID=@user AND StatusCode='PENDING' AND MessageText=@text",db,tx);
+                pending.Parameters.AddWithValue("@company",company.Value);
+                pending.Parameters.AddWithValue("@user",user);
+                pending.Parameters.AddWithValue("@text",storedText);
+                if(await pending.ExecuteScalarAsync(token) is long id) return id;
+            }
+            if(!feedback) await using (var existing = new SqlCommand("SELECT MessageText,ReviewText FROM dbo.TDADAiChatReview WHERE CompanyID=@company; SELECT ExamplesJson FROM dbo.TDADAiCapabilityCompany WHERE CompanyID=@company AND ExamplesJson IS NOT NULL", db, tx))
             {
                 existing.Parameters.AddWithValue("@company", company.Value);
                 await using var reader = await existing.ExecuteReaderAsync(token);
@@ -452,7 +499,11 @@ WHERE U.UserID=@user AND U.CompanyID=@company AND U.IsActive=1
         catch (SqlException) { }
     }
 
-    private async Task<IActionResult> IntentResult(string intent, IReadOnlyCollection<string> allowed, CancellationToken token)
+    private Task AuditRecognition(IntentRecognition result,bool test,CancellationToken token) =>
+        IntentAudit.Write(configuration,User,test ? "test" : "classify",string.Join(",",result.Codes),result.Method,
+            result.Codes.Length switch {0=>"unknown",1=>"selected",_=>"ambiguous"},token);
+
+    private async Task<IActionResult> IntentResult(string intent, IReadOnlyCollection<string> allowed, CancellationToken token, Dictionary<string,string>? parameters=null)
     {
         var agent = AssistantAgentRouter.Resolve([intent], allowed).FirstOrDefault();
         if (agent is null) return Ok(new { intent });
@@ -461,6 +512,6 @@ WHERE U.UserID=@user AND U.CompanyID=@company AND U.IsActive=1
         var settings = await AgentSettings(db, token);
         var name = settings.TryGetValue(agent.Id, out var value) ? value.Name : agent.Name;
         var greeting = settings.TryGetValue(agent.Id, out var configured) ? configured.Greeting : agent.Greeting;
-        return Ok(new { intent, agent = new { id = agent.Id, name, greeting } });
+        return Ok(new { intent, parameters, requiredParameters=MeetingAssistantAgent.RequiredParameters(intent), agent = new { id = agent.Id, name, greeting } });
     }
 }

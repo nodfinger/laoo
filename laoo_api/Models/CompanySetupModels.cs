@@ -55,7 +55,10 @@ public sealed record CompanySetupResponse(
     bool HasEmailPasswordCenter,
     bool HasPasswordEmpDefault,
     bool HasPasswordDirect,
-    string EmployeeNameDisplay);
+    string EmployeeNameDisplay,
+    string? WebsiteUrl = null,
+    string? FacebookUrl = null,
+    string? YoutubeUrl = null);
     
 
 public sealed class CompanySetupUpdateRequest
@@ -66,6 +69,9 @@ public sealed class CompanySetupUpdateRequest
     public string? Telephone { get; init; }
     public string? TaxID { get; init; }
     public string? CustomerEmail { get; init; }
+    public string? WebsiteUrl { get; init; }
+    public string? FacebookUrl { get; init; }
+    public string? YoutubeUrl { get; init; }
     public string Name { get; init; } = string.Empty;
     public string TitleHeader { get; init; } = string.Empty;
     public string? RunItem { get; init; }

@@ -23,6 +23,12 @@ void main() {
       expect(preferences.actionOnRight, isTrue);
     },
   );
+  test('intranet ignores previously saved code column', () {
+    const preferences = ListDisplayPreferences(order: ['code', 'type', 'title'], hidden: {'code'});
+    final fields = preferences.resolve(intranetContentDisplayFields);
+    expect(fields.map((field) => field.key), isNot(contains('code')));
+    expect(fields.take(2).map((field) => field.key), ['type', 'title']);
+  });
   test('travel claim order and required document number are preserved', () {
     const preferences = ListDisplayPreferences(
       order: ['total', 'number', 'date'],

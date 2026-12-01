@@ -61,4 +61,7 @@
   <ItemGroup>
     <ProjectReference Include="../projects/digital_checklist/packages/dotnet/Laoo.DigitalChecklist.Module/Laoo.DigitalChecklist.Module.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\profile-*.png" />
+  </ItemGroup>
 </Project>

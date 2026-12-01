@@ -30,6 +30,7 @@ class EmployeeListWorkspace extends StatefulWidget {
     this.onSignature,
     this.thumbnailBuilder,
     this.canShowEmployeeImages = false,
+    this.canFilterBirthday = false,
   });
 
   final String caption;
@@ -47,6 +48,7 @@ class EmployeeListWorkspace extends StatefulWidget {
   final EmployeeAction? onSignature;
   final EmployeeThumbnailBuilder? thumbnailBuilder;
   final bool canShowEmployeeImages;
+  final bool canFilterBirthday;
 
   @override
   State<EmployeeListWorkspace> createState() => _EmployeeListWorkspaceState();
@@ -60,6 +62,7 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
   int? _divisionId;
   int? _departmentId;
   bool? _active;
+  int? _birthMonth;
   int _sortColumn = 4;
   bool _sortAscending = true;
   bool _cardMode = false;
@@ -108,6 +111,7 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
     _divisionId = controller.divisionId;
     _departmentId = controller.departmentId;
     _active = controller.isActive;
+    _birthMonth = controller.birthMonth;
     _search.text = controller.search;
     controller.addListener(_changed);
   }
@@ -139,6 +143,7 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
     department: _departmentId,
     company: _companyId,
     active: _active,
+    month: widget.canFilterBirthday ? _birthMonth : null,
   );
 
   Future<void> _clearFilters() async {
@@ -148,6 +153,7 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
       _divisionId = null;
       _departmentId = null;
       _active = null;
+      _birthMonth = null;
     });
     await controller.clearFilters();
   }
@@ -302,7 +308,9 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
-          width: constraints.maxWidth < 600 ? constraints.maxWidth : 260,
+          width: constraints.maxWidth < 600
+              ? constraints.maxWidth
+              : (widget.canFilterBirthday ? 220 : 260),
           child: TextField(
             key: _searchFieldKey,
             controller: _search,
@@ -351,7 +359,7 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
           ),
         if (widget.organizationMode == 2)
           _dropdown<int?>(
-            width: constraints.maxWidth < 220 ? constraints.maxWidth : 220,
+            width: constraints.maxWidth < 180 ? constraints.maxWidth : 180,
             label: 'ฝ่าย',
             value: _divisionId,
             items: _organizationItems(divisions),
@@ -361,14 +369,14 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
             }),
           ),
         _dropdown<int?>(
-          width: constraints.maxWidth < 220 ? constraints.maxWidth : 220,
+          width: constraints.maxWidth < 180 ? constraints.maxWidth : 180,
           label: 'แผนก',
           value: _departmentId,
           items: _organizationItems(departments),
           changed: (value) => setState(() => _departmentId = value),
         ),
         _dropdown<bool?>(
-          width: constraints.maxWidth < 170 ? constraints.maxWidth : 170,
+          width: constraints.maxWidth < 140 ? constraints.maxWidth : 140,
           label: 'สถานะ',
           value: _active,
           items: const [
@@ -378,6 +386,37 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
           ],
           changed: (value) => setState(() => _active = value),
         ),
+        if (widget.canFilterBirthday)
+          _dropdown<int?>(
+            width: constraints.maxWidth < 150 ? constraints.maxWidth : 150,
+            label: 'เดือนเกิด',
+            value: _birthMonth,
+            items: [
+              const DropdownMenuItem<int?>(value: null, child: Text('ทั้งหมด')),
+              for (final entry in const [
+                'มกราคม',
+                'กุมภาพันธ์',
+                'มีนาคม',
+                'เมษายน',
+                'พฤษภาคม',
+                'มิถุนายน',
+                'กรกฎาคม',
+                'สิงหาคม',
+                'กันยายน',
+                'ตุลาคม',
+                'พฤศจิกายน',
+                'ธันวาคม',
+              ].asMap().entries)
+                DropdownMenuItem<int?>(
+                  value: entry.key + 1,
+                  child: Text(entry.value),
+                ),
+            ],
+            changed: (value) {
+              setState(() => _birthMonth = value);
+              _applyFilters();
+            },
+          ),
       ],
     ),
   );

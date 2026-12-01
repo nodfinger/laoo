@@ -94,7 +94,7 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _loadRows() async {
+  Future<void> _loadRows({bool preserveFilters = false}) async {
     final id = _selectedGroup;
     if (id == null) {
       setState(() {
@@ -110,11 +110,25 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         setState(() {
           _rows = rows;
           _savedRows = List.of(rows);
-          _selectedSystemLevel = null;
-          _selectedMenuGroup = null;
-          _collapsedMenuGroups
-            ..clear()
-            ..addAll(rows.map((row) => row.groupKey));
+          if (!preserveFilters) {
+            _selectedSystemLevel = null;
+            _selectedMenuGroup = null;
+            _collapsedMenuGroups
+              ..clear()
+              ..addAll(rows.map((row) => row.groupKey));
+          } else {
+            if (_selectedSystemLevel != null &&
+                !rows.any((row) => _systemKey(row) == _selectedSystemLevel)) {
+              _selectedSystemLevel = null;
+            }
+            if (_selectedMenuGroup != null &&
+                !rows.any((row) => row.groupKey == _selectedMenuGroup &&
+                    (_selectedSystemLevel == null || _systemKey(row) == _selectedSystemLevel))) {
+              _selectedMenuGroup = null;
+            }
+            final groupKeys = rows.map((row) => row.groupKey).toSet();
+            _collapsedMenuGroups.retainAll(groupKeys);
+          }
         });
       }
     } catch (e) {
@@ -123,9 +137,9 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _save() async {
+  Future<bool> _save() async {
     final id = _selectedGroup;
-    if (id == null) return;
+    if (id == null) return false;
     final submitted = List<MenuPermissionRow>.of(_rows);
     setState(() => _saving = true);
     try {
@@ -134,10 +148,85 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         setState(() => _savedRows = submitted);
       }
       _show('บันทึกสิทธิ์เมนูสำเร็จ');
+      return mounted && _selectedGroup == id;
     } catch (e) {
       _showError(_thai(e));
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    if (mounted) setState(() => _saving = false);
+  }
+
+  Future<bool> _confirmSavePendingPermissions(int groupId) async {
+    final before = {for (final row in _savedRows) '${row.projectId}:${row.menuCode}': row};
+    final snapshot = List<MenuPermissionRow>.of(_rows);
+    const actions = <(String, String)>[
+      ('VIEW', 'แสดง'), ('CREATE', 'เพิ่ม'), ('EDIT', 'แก้ไข'),
+      ('DELETE', 'ลบ'), ('PRINT', 'พิมพ์'), ('EXPORT', 'ส่งออก'),
+    ];
+    final changes = <String>[];
+    for (final row in snapshot) {
+      final previous = before['${row.projectId}:${row.menuCode}'];
+      if (previous == null) {
+        changes.add('${row.groupLabel} > ${row.menuName}');
+        continue;
+      }
+      final changed = actions.where((action) =>
+          MenuPermissionSelection.valueOf(row, action.$1) !=
+          MenuPermissionSelection.valueOf(previous, action.$1)).map((action) =>
+          '${action.$2}: ${MenuPermissionSelection.valueOf(row, action.$1) ? 'เปิด' : 'ปิด'}').toList();
+      if (changed.isNotEmpty) {
+        changes.add('${row.groupLabel} > ${row.menuName}\n${changed.join('  ·  ')}');
+      }
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Icon(Icons.save_outlined, color: workspaceThemeController.value.primary),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('บันทึกสิทธิ์ที่แก้ไขก่อน', style: LaooTypography.popupTitleStyle)),
+            ]),
+            const SizedBox(height: 10),
+            Divider(height: .6, thickness: .6, color: workspaceThemeController.value.border),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('มีสิทธิ์ที่ยังไม่ได้บันทึก ต้องการบันทึกก่อนให้สิทธิ์ทุกเมนูหรือไม่?'),
+            const SizedBox(height: 12),
+            ConstrainedBox(constraints: const BoxConstraints(maxHeight: 280), child: SingleChildScrollView(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final change in changes) ...[
+                  Text(change),
+                  const Divider(),
+                ],
+                if (changes.isEmpty) const Text('มีการเปลี่ยนแปลงรายการสิทธิ์'),
+              ],
+            ))),
+          ]),
+        ),
+        actions: [Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Divider(height: .6, thickness: .6, color: workspaceThemeController.value.border),
+          const SizedBox(height: 12),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
+            OutlinedButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ยกเลิก')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('บันทึกก่อน')),
+          ]),
+        ])],
+      ),
+    );
+    if (confirmed != true || !mounted) return false;
+    if (_selectedGroup != groupId || !MenuPermissionSelection.samePermissions(snapshot, _rows)) {
+      _showError('ข้อมูลสิทธิ์เปลี่ยนระหว่างยืนยัน กรุณาตรวจสอบแล้วลองใหม่');
+      return false;
+    }
+    return _save();
   }
 
   Future<void> _grantAll() async {
@@ -150,10 +239,8 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
       return;
     }
     if (!MenuPermissionSelection.samePermissions(_rows, _savedRows)) {
-      _showError(
-        'มีการแก้ไขสิทธิ์ที่ยังไม่บันทึก กรุณาบันทึกหรือโหลดรายการใหม่ก่อน',
-      );
-      return;
+      if (!await _confirmSavePendingPermissions(id) || !mounted) return;
+      if (_selectedGroup != id || !MenuPermissionSelection.samePermissions(_rows, _savedRows)) return;
     }
     if (_rows.isEmpty) {
       _showError('ไม่พบเมนูที่บริษัทเปิดใช้งาน');
@@ -578,7 +665,7 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         menuCode: group ? null : row.menuCode,
         grant: grant,
       );
-      await _loadRows();
+      await _loadRows(preserveFilters: true);
       if (mounted) {
         _show(
           grant
@@ -618,6 +705,102 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
         _collapsedMenuGroups.remove(menuGroupCode);
       }
     });
+  }
+
+  Widget _searchFilterField({
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+  }) => TextFormField(
+    key: ValueKey('$label-$value'),
+    initialValue: value,
+    readOnly: true,
+    enabled: !_saving && !_loading,
+    style: TextStyle(
+      fontSize: LaooTypography.comboBox,
+      color: Theme.of(context).colorScheme.onSurface,
+    ),
+    decoration: ocrInput(context, label).copyWith(
+      suffixIcon: Icon(
+        Icons.search,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+    ),
+    onTap: onTap,
+  );
+
+  Future<String?> _chooseSearchFilter(
+    String title,
+    List<(String, String)> entries,
+  ) async {
+    String query = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final visible = entries
+              .where(
+                (entry) =>
+                    entry.$2.toLowerCase().contains(query.trim().toLowerCase()),
+              )
+              .toList();
+          return AlertDialog(
+            title: Text('\u0e04\u0e49\u0e19\u0e2b\u0e32$title'),
+            content: SizedBox(
+              width: 480,
+              height: 400,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    style: const TextStyle(fontSize: LaooTypography.inputText),
+                    decoration: ocrInput(
+                      context,
+                      '\u0e04\u0e49\u0e19\u0e2b\u0e32$title',
+                      icon: Icons.search,
+                    ),
+                    onChanged: (value) => update(() => query = value),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        ListTile(
+                          title: const Text(
+                            '\u0e17\u0e31\u0e49\u0e07\u0e2b\u0e21\u0e14',
+                          ),
+                          onTap: () => Navigator.pop(dialogContext, '__all__'),
+                        ),
+                        const Divider(height: 1, thickness: .6),
+                        for (final entry in visible) ...[
+                          ListTile(
+                            title: Text(entry.$2),
+                            onTap: () => Navigator.pop(dialogContext, entry.$1),
+                          ),
+                          const Divider(height: 1, thickness: .6),
+                        ],
+                        if (visible.isEmpty)
+                          const ListTile(
+                            title: Text(
+                              '\u0e44\u0e21\u0e48\u0e1e\u0e1a\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _chooseRoleGroup() async {
@@ -863,68 +1046,51 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
                               ),
                               SizedBox(
                                 width: fieldWidth,
-                                child: DropdownButtonFormField<String>(
-                                  initialValue: _selectedSystemLevel,
-                                  isExpanded: true,
-                                  style: TextStyle(
-                                    fontSize: LaooTypography.comboBox,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
-                                  decoration: InputDecoration(
-                                    labelText: 'ระดับระบบ',
-                                    labelStyle: TextStyle(
-                                      fontSize: LaooTypography
-                                          .materialFloatingLabelSource,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                    ),
-                                    floatingLabelStyle: TextStyle(
-                                      fontSize: LaooTypography
-                                          .materialFloatingLabelSource,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                    ),
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<String>(
-                                      value: null,
-                                      child: Text(
-                                        'ทั้งหมด',
-                                        style: TextStyle(fontSize: 14),
-                                      ),
-                                    ),
-                                    ..._systemLevels.map(
-                                      (level) => DropdownMenuItem<String>(
-                                        value: _systemKey(level),
-                                        child: Text(
-                                          _systemLabel(level),
-                                          style: const TextStyle(fontSize: 14),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (value) => setState(() {
-                                    _selectedSystemLevel = value;
-                                    final groups = _menuGroups;
-                                    _selectedMenuGroup =
-                                        value != null &&
-                                            groups.length == 1 &&
-                                            groups
-                                                    .first
-                                                    .configuredMenuGroupCount ==
-                                                1
-                                        ? groups.first.groupKey
-                                        : null;
-                                    if (_selectedMenuGroup != null) {
-                                      _collapsedMenuGroups.remove(
-                                        _selectedMenuGroup,
-                                      );
-                                    }
-                                  }),
+                                child: _searchFilterField(
+                                  label:
+                                      '\u0e23\u0e30\u0e14\u0e31\u0e1a\u0e23\u0e30\u0e1a\u0e1a',
+                                  value: _selectedSystemLevel == null
+                                      ? '\u0e17\u0e31\u0e49\u0e07\u0e2b\u0e21\u0e14'
+                                      : _systemLevels
+                                                .where(
+                                                  (e) =>
+                                                      _systemKey(e) ==
+                                                      _selectedSystemLevel,
+                                                )
+                                                .map(_systemLabel)
+                                                .firstOrNull ??
+                                            '',
+                                  onTap: () async {
+                                    final selected = await _chooseSearchFilter(
+                                      '\u0e23\u0e30\u0e14\u0e31\u0e1a\u0e23\u0e30\u0e1a\u0e1a',
+                                      [
+                                        for (final row in _systemLevels)
+                                          (_systemKey(row), _systemLabel(row)),
+                                      ],
+                                    );
+                                    if (!mounted || selected == null) return;
+                                    setState(() {
+                                      _selectedSystemLevel =
+                                          selected == '__all__'
+                                          ? null
+                                          : selected;
+                                      final groups = _menuGroups;
+                                      _selectedMenuGroup =
+                                          _selectedSystemLevel != null &&
+                                              groups.length == 1 &&
+                                              groups
+                                                      .first
+                                                      .configuredMenuGroupCount ==
+                                                  1
+                                          ? groups.first.groupKey
+                                          : null;
+                                      if (_selectedMenuGroup != null) {
+                                        _collapsedMenuGroups.remove(
+                                          _selectedMenuGroup,
+                                        );
+                                      }
+                                    });
+                                  },
                                 ),
                               ),
                               if (!(_selectedSystemLevel != null &&
@@ -933,55 +1099,39 @@ class _MenuPermissionPageState extends State<MenuPermissionPage> {
                                       1))
                                 SizedBox(
                                   width: fieldWidth,
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: _selectedMenuGroup,
-                                    isExpanded: true,
-                                    style: TextStyle(
-                                      fontSize: LaooTypography.comboBox,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurface,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'กลุ่มเมนู',
-                                      labelStyle: TextStyle(
-                                        fontSize: LaooTypography
-                                            .materialFloatingLabelSource,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
-                                      ),
-                                      floatingLabelStyle: TextStyle(
-                                        fontSize: LaooTypography
-                                            .materialFloatingLabelSource,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
-                                      ),
-                                    ),
-                                    items: [
-                                      const DropdownMenuItem<String>(
-                                        value: null,
-                                        child: Text(
-                                          'ทั้งหมด',
-                                          style: TextStyle(fontSize: 14),
-                                        ),
-                                      ),
-                                      ..._menuGroups.map(
-                                        (g) => DropdownMenuItem<String>(
-                                          value: g.groupKey,
-                                          child: Text(
-                                            g.menuGroupName,
-                                            style: const TextStyle(
-                                              fontSize: LaooTypography.comboBox,
+                                  child: _searchFilterField(
+                                    label:
+                                        '\u0e01\u0e25\u0e38\u0e48\u0e21\u0e40\u0e21\u0e19\u0e39',
+                                    value: _selectedMenuGroup == null
+                                        ? '\u0e17\u0e31\u0e49\u0e07\u0e2b\u0e21\u0e14'
+                                        : _menuGroups
+                                                  .where(
+                                                    (e) =>
+                                                        e.groupKey ==
+                                                        _selectedMenuGroup,
+                                                  )
+                                                  .map((e) => e.menuGroupName)
+                                                  .firstOrNull ??
+                                              '',
+                                    onTap: () async {
+                                      final selected = await _chooseSearchFilter(
+                                        '\u0e01\u0e25\u0e38\u0e48\u0e21\u0e40\u0e21\u0e19\u0e39',
+                                        [
+                                          for (final group in _menuGroups)
+                                            (
+                                              group.groupKey,
+                                              group.menuGroupName,
                                             ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (value) => setState(
-                                      () => _selectedMenuGroup = value,
-                                    ),
+                                        ],
+                                      );
+                                      if (!mounted || selected == null) return;
+                                      setState(
+                                        () => _selectedMenuGroup =
+                                            selected == '__all__'
+                                            ? null
+                                            : selected,
+                                      );
+                                    },
                                   ),
                                 ),
                             ],

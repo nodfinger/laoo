@@ -29,6 +29,20 @@ class HttpService {
     return _decode(response);
   }
 
+  Stream<String> notificationStream() async* {
+    final request = http.Request('GET', _buildUri('/api/notifications/stream'));
+    request.headers.addAll(await _headers(authenticated: true));
+    request.headers['Accept'] = 'text/event-stream';
+    final response = await _client.send(request).timeout(ApiConfig.requestTimeout);
+    if (response.statusCode != 200) {
+      await response.stream.drain<void>();
+      throw ApiException(statusCode: response.statusCode, message: 'ไม่สามารถเชื่อมต่อการแจ้งเตือนได้');
+    }
+    await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+      if (line.startsWith('data: ')) yield line.substring(6);
+    }
+  }
+
   Future<List<int>> getBytes(
     String path, {
     Map<String, String>? query,
@@ -125,6 +139,7 @@ class HttpService {
     required List<int> bytes,
     Map<String, String>? fields,
     bool authenticated = true,
+    Duration? timeout,
   }) async {
     final request = http.MultipartRequest('POST', _buildUri(path));
     request.headers.addAll(await _headers(authenticated: authenticated));
@@ -132,7 +147,7 @@ class HttpService {
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: fileName),
     );
-    final response = await request.send().timeout(ApiConfig.requestTimeout);
+    final response = await request.send().timeout(timeout ?? ApiConfig.requestTimeout);
     return _decode(await http.Response.fromStream(response));
   }
 

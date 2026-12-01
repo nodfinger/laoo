@@ -27,6 +27,7 @@ Agent `service`, `stock`, `meeting`, `travel` มีนิยามใน Backen
 | `stock.serial_lookup` | `LAOO_STOCK` | `08006` | 3 | `VIEW` | [stock.serial_lookup](stock.md) |
 | `repair.serial_history` | `LAOO_SERVICE` | `19002` | 3 | `VIEW` | [repair.serial_history](service.md) |
 | `meeting.availability` | `LAOO_MEETING` | `21001` | 1 | `VIEW` | [meeting.availability](meeting.md) |
+| `meeting.book` / `meeting.reschedule` / `meeting.cancel` | `LAOO_MEETING` | `21001` | 1 | CREATE / EDIT / DELETE | [ห้องประชุม](meeting.md) |
 | `meeting.own_bookings` | `LAOO_MEETING` | `21001` | 1 | `VIEW` | [meeting.own_bookings](meeting.md) |
 | `meeting.invitations` | `LAOO_MEETING` | `21003` | 2 | `VIEW` | [meeting.invitations](meeting.md) |
 | `travel.claim_summary` | `LAOO_MY` | `66001` | 4 | `VIEW` | [travel.claim_summary](travel.md) |
@@ -40,3 +41,5 @@ Agent `service`, `stock`, `meeting`, `travel` มีนิยามใน Backen
 - `database/migrations/`: ทะเบียน AI และข้อมูลตั้งต้น; `test/assistant/`, `tools/assistant-safety-tests/`, `tools/agent-registry-tests/`: ชุดตรวจ
 
 ตัวอย่างคำถามที่บริษัทแก้ไขเก็บในฐานข้อมูล เช่น `TDADAiCapabilityCompany.ExamplesJson` การย้ายเอกสารไม่เปลี่ยนฐานข้อมูลหรือฝึกโมเดล
+
+ผลสำรวจระบบก่อนปรับปรุงอยู่ใน [Gap Analysis ของ Hybrid Intent](hybrid-intent-gap.md)

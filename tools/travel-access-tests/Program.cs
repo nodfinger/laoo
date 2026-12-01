@@ -23,8 +23,11 @@ if(args.Contains("--list-only")) {
     var listResult=await TestController(user,company).List(CancellationToken.None);
     if(listResult is not OkObjectResult ok) throw new Exception($"Test account cannot view travel claims: {listResult.GetType().Name}");
     var json=System.Text.Json.JsonSerializer.SerializeToElement(ok.Value);
+    var approvalEnabled=json.GetProperty("approvalEnabled").GetBoolean();
     var rule=await MenuDataAccessResolver.ReadRuleAsync(db,null,company,"66001","VIEW",CancellationToken.None);
     foreach(var row in json.GetProperty("items").EnumerateArray()) {
+        if(!row.TryGetProperty("lastSavedAt",out _) || !row.TryGetProperty("lastSavedBy",out _)) throw new Exception("Last save metadata is missing from the list.");
+        if(!row.TryGetProperty("status",out var status) || (approvalEnabled && status.ValueKind!=System.Text.Json.JsonValueKind.String) || (!approvalEnabled && status.ValueKind!=System.Text.Json.JsonValueKind.Null)) throw new Exception("Approval status visibility is inconsistent.");
         var owner=row.GetProperty("claimantId").GetInt64();
         var ctx=await MenuDataAccessResolver.ReadContextAsync(db,null,company,user,owner,CancellationToken.None);
         if(!MenuDataAccessPolicy.Allows(rule,ctx)) throw new Exception("Inaccessible claim included in response.");
@@ -33,6 +36,55 @@ if(args.Contains("--list-only")) {
     if(await TestController(user,long.MaxValue).List(CancellationToken.None) is not ForbidResult) throw new Exception("Cross-company access was allowed.");
     Console.WriteLine("Travel list and view access verified for account p; unknown and cross-company users denied.");
     return;
+}
+if(args.Contains("--thai-date-only")) {
+    System.Globalization.CultureInfo.CurrentCulture=System.Globalization.CultureInfo.GetCultureInfo("th-TH");
+    var principal=new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_type","COMPANY_USER"),new Claim("user_id",user.ToString()),new Claim("company_id",company.ToString()),new Claim("partner_id",partner.ToString())],"test"));
+    var controller=new TravelClaimController(config) {ControllerContext=new ControllerContext {HttpContext=new DefaultHttpContext {User=principal}}};
+    if(await controller.List(CancellationToken.None) is not OkObjectResult list) throw new Exception("Cannot read travel list.");
+    var rows=System.Text.Json.JsonSerializer.SerializeToElement(list.Value).GetProperty("items");
+    if(rows.GetArrayLength()==0) throw new Exception("No visible travel claim to test.");
+    var row=rows[0];var id=row.GetProperty("id").GetInt64();
+    foreach(var key in new[]{"date","travelStart","travelEnd"}) if(int.Parse(row.GetProperty(key).GetString()![..4],System.Globalization.CultureInfo.InvariantCulture)>2100) throw new Exception($"List {key} is not Gregorian ISO date.");
+    if(await controller.Detail(id,CancellationToken.None) is not OkObjectResult detail)throw new Exception("Cannot read travel detail.");
+    var item=System.Text.Json.JsonSerializer.SerializeToElement(detail.Value).GetProperty("item");
+    foreach(var key in new[]{"date","start","end"}) if(int.Parse(item.GetProperty(key).GetString()![..4],System.Globalization.CultureInfo.InvariantCulture)>2100)throw new Exception($"Detail {key} is not Gregorian ISO date.");
+    Console.WriteLine("Travel dates use Gregorian ISO under Thai culture.");return;
+}
+if(args.Contains("--approval-availability-only")) {
+    await using var tx=(SqlTransaction)await db.BeginTransactionAsync();
+    async Task Configure(bool companyEnabled,bool menuEnabled) {
+        await using var command=new SqlCommand("UPDATE CP SET IsEnabled=@companyEnabled FROM dbo.TDADCompanyProject CP JOIN dbo.TDADProject P ON P.ProjectID=CP.ProjectID AND P.ProjectCode='LAOO_APPROVAL' WHERE CP.CompanyID=@company; IF @@ROWCOUNT=0 THROW 54100,'Approval project not configured for test company',1; UPDATE dbo.TDSTMenuApprovalSwitch SET IsEnabled=@menuEnabled WHERE CompanyID=@company AND MenuCode='66001'; IF @@ROWCOUNT=0 INSERT dbo.TDSTMenuApprovalSwitch(CompanyID,MenuCode,IsEnabled,UpdateBy) VALUES(@company,'66001',@menuEnabled,@user);",db,tx);
+        command.Parameters.AddWithValue("@company",company);command.Parameters.AddWithValue("@user",user);command.Parameters.AddWithValue("@companyEnabled",companyEnabled);command.Parameters.AddWithValue("@menuEnabled",menuEnabled);await command.ExecuteNonQueryAsync();
+    }
+    foreach(var companyEnabled in new[]{true,false}) foreach(var menuEnabled in new[]{true,false}) {
+        await Configure(companyEnabled,menuEnabled);
+        var actual=await CompanyApprovalAvailability.IsEnabledAsync(db,tx,company,"66001",CancellationToken.None);
+        if(actual!=(companyEnabled && menuEnabled)) throw new Exception($"Approval availability mismatch: company={companyEnabled}, menu={menuEnabled}, result={actual}; test requires active approval subscription and feature.");
+    }
+    await tx.RollbackAsync();Console.WriteLine("Company/menu approval availability verified in rollback transaction.");return;
+}
+if(args.Contains("--approval-ending-only")) {
+    var principal=new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_type","COMPANY_USER"),new Claim("user_id",user.ToString()),new Claim("company_id",company.ToString()),new Claim("partner_id",partner.ToString())],"test"));
+    var controller=new CompanyApprovalEndingController(config) {ControllerContext=new ControllerContext {HttpContext=new DefaultHttpContext {User=principal}}};
+    if(await controller.Save("66001",new("ENDING","ENDING",[]),CancellationToken.None) is not BadRequestObjectResult) throw new Exception("Duplicate display lines were allowed.");
+    if(await controller.Save("66001",new("ENDING","POSITION",[new(1,"a"),new(1,"b")]),CancellationToken.None) is not BadRequestObjectResult) throw new Exception("Duplicate approval steps were allowed.");
+    if(await controller.Get("66001",CancellationToken.None) is not OkObjectResult data) throw new Exception("Cannot read approval ending configuration.");
+    var payload=System.Text.Json.JsonSerializer.SerializeToElement(data.Value);
+    if(!payload.TryGetProperty("firstLine",out _) || !payload.TryGetProperty("configuredSteps",out _) || !payload.TryGetProperty("steps",out _) || !payload.TryGetProperty("finalEnding",out _)) throw new Exception("Approval ending configuration is incomplete.");
+    await using var tx=(SqlTransaction)await db.BeginTransactionAsync();var menu="TEST-"+Guid.NewGuid().ToString("N")[..12];
+    await using var endingQuery=new SqlCommand("INSERT dbo.TDSTMenuApprovalEnding(CompanyID,MenuCode,FirstLine,SecondLine,FinalEnding,UpdateBy) VALUES(@company,@menu,'ENDING','POSITION',N'ผู้อนุมัติ',@user); INSERT dbo.TDSTMenuApprovalEndingStep(CompanyID,MenuCode,StepNo,Ending) VALUES(@company,@menu,1,N'ผู้รับทราบ'); SELECT Ending FROM dbo.TDSTMenuApprovalEndingStep WHERE CompanyID=@company AND MenuCode=@menu AND StepNo=1 AND EXISTS(SELECT 1 FROM dbo.TDSTMenuApprovalEnding WHERE CompanyID=@company AND MenuCode=@menu AND FinalEnding=N'ผู้อนุมัติ')",db,tx);
+    endingQuery.Parameters.AddWithValue("@company",company);endingQuery.Parameters.AddWithValue("@menu",menu);endingQuery.Parameters.AddWithValue("@user",user);
+    if((string?)await endingQuery.ExecuteScalarAsync()!="ผู้รับทราบ")throw new Exception("Ending was not stored.");await tx.RollbackAsync();
+    Console.WriteLine("Approval ending validation, read and rollback persistence verified.");return;
+}
+if(args.Contains("--approval-switch-only")) {
+    await using var tx=(SqlTransaction)await db.BeginTransactionAsync();
+    var menu="TEST-"+Guid.NewGuid().ToString("N")[..12];
+    await using var switchQuery=new SqlCommand("INSERT dbo.TDSTMenuApprovalSwitch(CompanyID,MenuCode,IsEnabled,UpdateBy) VALUES(@company,@menu,0,@user); SELECT IsEnabled FROM dbo.TDSTMenuApprovalSwitch WHERE CompanyID=@company AND MenuCode=@menu; UPDATE dbo.TDSTMenuApprovalSwitch SET IsEnabled=1 WHERE CompanyID=@company AND MenuCode=@menu; SELECT IsEnabled FROM dbo.TDSTMenuApprovalSwitch WHERE CompanyID=@company AND MenuCode=@menu;",db,tx);
+    switchQuery.Parameters.AddWithValue("@company",company);switchQuery.Parameters.AddWithValue("@menu",menu);switchQuery.Parameters.AddWithValue("@user",user);
+    await using(var switchResult=await switchQuery.ExecuteReaderAsync()) { if(!await switchResult.ReadAsync() || switchResult.GetBoolean(0)) throw new Exception("Switch off was not saved."); if(!await switchResult.NextResultAsync() || !await switchResult.ReadAsync() || !switchResult.GetBoolean(0)) throw new Exception("Switch on was not saved."); }
+    await tx.RollbackAsync();Console.WriteLine("Approval switch off/on persistence verified in rollback transaction.");return;
 }
 if(args.Contains("--global-access-only")) {
     var principal=new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_type","COMPANY_USER"),new Claim("user_id",user.ToString()),new Claim("company_id",company.ToString()),new Claim("partner_id",partner.ToString())],"test"));
@@ -89,6 +141,27 @@ if (args.Contains("--access-list-only")) {
     var json=System.Text.Json.JsonSerializer.SerializeToElement(ok.Value);
     if(json.GetProperty("rows").GetArrayLength()>0 && !json.GetProperty("rows")[0].TryGetProperty("updatedByName",out _)) throw new Exception("Audit information unavailable.");
     Console.WriteLine("Data access list and audit query passed."); return;
+}
+if(args.Contains("--supervisor-exclusion-only")) {
+    await using var tx=(SqlTransaction)await db.BeginTransactionAsync();
+    var users=new List<long>();
+    await using(var query=new SqlCommand("SELECT TOP(8) UserID FROM dbo.TDADUser WHERE CompanyID=@company AND IsActive=1 ORDER BY UserID",db,tx)) {
+        query.Parameters.AddWithValue("@company",company);
+        await using var records=await query.ExecuteReaderAsync(); while(await records.ReadAsync()) users.Add(Convert.ToInt64(records.GetValue(0)));
+    }
+    foreach(var scope in new[]{"DEPARTMENT","DIVISION"}) foreach(var excluded in new[]{false,true}) foreach(var staff in new[]{false,true}) {
+        await using(var configure=new SqlCommand("DELETE dbo.TDSTMenuDataAccessPolicy WHERE CompanyID=@company AND MenuCode='66001'; INSERT dbo.TDSTMenuDataAccessPolicy(CompanyID,MenuCode,ViewScope,EditScope,DeleteScope,ViewHead,ViewManager,EditHead,EditManager,DeleteHead,DeleteManager,ViewStaff,EditStaff,DeleteStaff,ViewExcludeSupervisorOwned,EditExcludeSupervisorOwned,DeleteExcludeSupervisorOwned,UpdateBy) VALUES(@company,'66001',@scope,@scope,@scope,1,1,1,1,1,1,@staff,@staff,@staff,@excluded,@excluded,@excluded,@user)",db,tx)) {
+            configure.Parameters.AddWithValue("@company",company);configure.Parameters.AddWithValue("@scope",scope);configure.Parameters.AddWithValue("@staff",staff);configure.Parameters.AddWithValue("@excluded",excluded);configure.Parameters.AddWithValue("@user",user);await configure.ExecuteNonQueryAsync();
+        }
+        foreach(var actor in users) foreach(var owner in users) foreach(var action in new[]{"VIEW","EDIT","DELETE"}) {
+            var rule=await MenuDataAccessResolver.ReadRuleAsync(db,tx,company,"66001",action,CancellationToken.None);
+            var context=await MenuDataAccessResolver.ReadContextAsync(db,tx,company,actor,owner,CancellationToken.None);
+            await using var check=new SqlCommand("SELECT dbo.LaooMenuDataAccessAllowed(@company,@actor,@owner,'66001',@action)",db,tx);
+            check.Parameters.AddWithValue("@company",company);check.Parameters.AddWithValue("@actor",actor);check.Parameters.AddWithValue("@owner",owner);check.Parameters.AddWithValue("@action",action);
+            if(Convert.ToBoolean(await check.ExecuteScalarAsync())!=MenuDataAccessPolicy.Allows(rule,context)) throw new Exception($"SQL/API mismatch: {scope}/{excluded}/{staff}/{action}");
+        }
+    }
+    await tx.RollbackAsync(); Console.WriteLine("Supervisor exclusion SQL/API parity verified in rollback transaction."); return;
 }
 if (args.Contains("--staff-only")) {
     await using var tx=(SqlTransaction)await db.BeginTransactionAsync();
@@ -197,7 +270,7 @@ await using(var adminQuery=new SqlCommand("SELECT TOP(1) UserID FROM dbo.TDADUse
         if(await accessSettings.List(CancellationToken.None) is not OkObjectResult) throw new Exception("Company administrator cannot read data access settings.");
         var catalog=new CompanyApprovalCatalogController(config) { ControllerContext=new ControllerContext { HttpContext=new DefaultHttpContext { User=principal } } };
         if(await catalog.List(CancellationToken.None) is not OkObjectResult) throw new Exception("Company administrator cannot read approval catalog.");
-        var duplicate=new CompanyApprovalCatalogController.ConfigInput("POSITION",null,[new("ANY",[new("TEST","ANY")]),new("ALL",[new("test","DIVISION")])]);
+        var duplicate=new CompanyApprovalCatalogController.ConfigInput("POSITION",null,[new("ANY",[new("TEST","ANY")]),new("ALL",[new("test","DIVISION")])],null);
         if(await catalog.SaveConfig("test",duplicate,CancellationToken.None) is not BadRequestObjectResult) throw new Exception("Catalog allowed duplicate positions.");
         var foreignPrincipal=new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_type","COMPANY_USER"),new Claim("user_id",admin.ToString()),new Claim("company_id",long.MaxValue.ToString()),new Claim("partner_id",partner.ToString()),new Claim("project_id",project.ToString())],"test"));
         var foreignCatalog=new CompanyApprovalCatalogController(config) { ControllerContext=new ControllerContext { HttpContext=new DefaultHttpContext { User=foreignPrincipal } } };
@@ -205,13 +278,13 @@ await using(var adminQuery=new SqlCommand("SELECT TOP(1) UserID FROM dbo.TDADUse
         var testCode="TEST-"+Guid.NewGuid().ToString("N")[..12];
         try {
             if(await catalog.Create(new(testCode,"Temporary approval test"),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot create approval pattern.");
-            if(await catalog.SaveConfig(testCode,new("LEVEL",2,[]),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save level configuration.");
+            if(await catalog.SaveConfig(testCode,new("LEVEL",2,[],null),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save level configuration.");
             if(await catalog.GetConfig(testCode,CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot read approval configuration.");
             await using(var positionQuery=new SqlCommand("SELECT TOP(1) MasterCode FROM dbo.TDSTMaster WHERE OwnerType=N'C' AND ISNULL(OwnerPartnerID,0)=0 AND OwnerCompanyID=@company AND MasterGroupCode=N'008' ORDER BY MasterCode",db)) {
                 positionQuery.Parameters.AddWithValue("@company",company);var position=await positionQuery.ExecuteScalarAsync();
-                if(position is not null && await catalog.SaveConfig(testCode,new("POSITION",null,[new("ANY",[new(position.ToString()!,"DEPARTMENT")])]),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save position configuration.");
+                if(position is not null && await catalog.SaveConfig(testCode,new("POSITION",null,[new("ANY",[new(position.ToString()!,"DEPARTMENT")])],null),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save position configuration.");
             }
-            if(await catalog.SaveConfig(testCode,new("MANUAL",null,[]),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save manual configuration.");
+            if(await catalog.SaveConfig(testCode,new("MANUAL",null,[],null),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot save manual configuration.");
             if(await catalog.Rename(testCode,new(testCode,"Temporary approval renamed"),CancellationToken.None) is not OkObjectResult) throw new Exception("Cannot update approval pattern.");
             if(await foreignCatalog.GetConfig(testCode,CancellationToken.None) is not ForbidResult) throw new Exception("Cross-company configuration was accessible.");
         } finally {

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ต้นแบบกำหนดความรับผิดชอบจัดซื้อ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7f8; color: #253334; font: 16px Tahoma, "Segoe UI", sans-serif; }
+    button, input, select { font: inherit; }
+    button, summary { cursor: pointer; }
+    header { background: white; border-bottom: 1px solid #dce8e9; padding: 15px 24px; color: #0997a7; font-weight: bold; }
+    main { max-width: 1600px; padding: 10px; margin: auto; }
+    .card { background: white; border-radius: 4px; padding: 20px; margin-bottom: 10px; }
+    h1 { font-size: 22px; margin: 0; }
+    h2 { font-size: 20px; margin: 0; font-weight: 600; }
+    .layout { display: grid; grid-template-columns: minmax(300px, 40%) 1fr; gap: 10px; align-items: start; }
+    .heading { padding-bottom: 14px; border-bottom: 1px solid #d4e0df; margin-bottom: 14px; }
+    .muted { color: #778783; font-size: 14px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field label { display: block; color: #168c9a; font-size: 14px; margin-bottom: 5px; }
+    select, input[type=search] { border: 1px solid #d1dfdf; border-radius: 4px; background: white; color: #253334; width: 100%; padding: 12px; }
+    .footer { border-top: 1px solid #d9e4e2; padding-top: 14px; margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+    .button { background: white; color: #0994a5; border: 1px solid #90aaa8; border-radius: 4px; padding: 10px 16px; }
+    .primary { color: white; background: #1497a5; border-color: #1497a5; }
+    .unit { border-bottom: 1px solid #edf2f2; }
+    .unit summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 15px 16px; }
+    .unit summary::-webkit-details-marker { display: none; }
+    .unit summary span:first-child { flex: 1; }
+    .count { color: #0394a5; background: #e4f3f4; padding: 6px 10px; border-radius: 16px; font-size: 14px; }
+    .unit button { display: block; width: 100%; text-align: left; padding: 13px 34px; border: 0; background: #f1f8f8; }
+    .selected { background: #e5f3f4 !important; }
+    .employee { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 12px; padding: 16px 12px; border-bottom: 1px solid #d9e4e2; }
+    input[type=checkbox] { width: 20px; height: 20px; accent-color: #1596a5; }
+    .message { color: #15816b; font-size: 14px; margin-top: 8px; min-height: 18px; }
+    .departments { border: 1px solid #d1dfdf; border-radius: 4px; padding: 4px 12px; min-height: 48px; }
+    .department-option { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #edf2f2; }
+    .department-option:last-child { border-bottom: 0; }
+    @media(max-width: 760px) { .layout, .fields { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>▣ &nbsp; Royal plus</header>
+  <main>
+    <section class="card"><h1>กำหนดความรับผิดชอบ</h1></section>
+    <div class="layout">
+      <section class="card">
+        <div class="heading"><h2>ฝ่ายและแผนก</h2></div>
+        <details class="unit"><summary><span>ฝ่ายพัฒนาธุรกิจ</span><span class="count">0 คน</span>⌄</summary><button data-unit="ฝ่ายขาย">ฝ่ายขาย</button></details>
+        <details class="unit"><summary><span>ฝ่ายวิศวกรรม</span><span class="count">0 คน</span>⌄</summary><button data-unit="วิศวกรรม">วิศวกรรม</button></details>
+        <details class="unit"><summary><span>ฝ่ายการเงิน</span><span class="count">0 คน</span>⌄</summary><button data-unit="การเงิน">การเงิน</button></details>
+        <details class="unit"><summary><span>ฝ่ายบริหารทรัพยากรมนุษย์</span><span class="count">0 คน</span>⌄</summary><button data-unit="บุคคล">บุคคล</button></details>
+        <details class="unit" open><summary><span>Information</span><span class="count">1 คน</span>⌄</summary><button data-unit="พัฒนาระบบ">พัฒนาระบบ</button><button class="selected" data-unit="IT">IT</button></details>
+        <details class="unit"><summary><span>ฝ่ายโลจิสติกส์และคลังสินค้า</span><span class="count">0 คน</span>⌄</summary><button data-unit="คลังสินค้า">คลังสินค้า</button></details>
+      </section>
+      <div>
+        <section class="card">
+          <div class="heading"><h2>ฝ่าย / แผนกที่รับผิดชอบหลัก</h2></div>
+          <div class="fields">
+            <div class="field"><label for="division">ฝ่ายที่รับผิดชอบหลัก</label><select id="division"><option value="">เลือกฝ่าย</option><option>ฝ่ายจัดซื้อ</option><option>ฝ่ายบริหาร</option><option>ฝ่ายการเงิน</option></select></div>
+            <div class="field"><label>แผนกที่รับผิดชอบหลัก</label><div class="departments" id="departments"><span class="muted">เลือกฝ่ายก่อน</span></div></div>
+          </div>
+          <div class="muted" style="margin-top:12px">กำหนดหน่วยงานที่รับผิดชอบหลักของงานขอสินค้า</div>
+          <div class="message" id="primary-message" role="status"></div>
+          <div class="footer"><button class="button primary" id="save-primary">▣ &nbsp; บันทึก</button></div>
+        </section>
+        <section class="card">
+          <div class="heading"><h2>พนักงานผู้รับผิดชอบ · <span id="selected-unit">IT</span></h2><span class="count" id="employee-count">1 คน</span></div>
+          <div class="field"><label for="employee-department">แผนกของพนักงาน</label><select id="employee-department"><option>จัดซื้อ</option><option>IT</option></select></div>
+          <input type="search" id="search" placeholder="ค้นหาพนักงาน" style="margin-top:14px">
+          <div id="employees">
+            <label class="employee" data-name="จอย"><span>จอย</span><span>จัดซื้อ</span><input type="checkbox"></label>
+            <label class="employee" data-name="ไอซ์"><span>ไอซ์</span><span>จัดซื้อ</span><input type="checkbox" checked></label>
+          </div>
+          <div class="message" id="employee-message" role="status"></div>
+          <div class="footer"><button class="button primary" id="save-employees">▣ &nbsp; บันทึก</button></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script>
+    const counts = document.getElementById('employee-count');
+    const departmentOptions = {
+      'ฝ่ายจัดซื้อ': ['จัดซื้อ', 'จัดหาวัสดุ', 'จัดซื้อบริการ'],
+      'ฝ่ายบริหาร': ['บริหาร', 'บุคคล'],
+      'ฝ่ายการเงิน': ['การเงิน', 'บัญชี']
+    };
+    document.getElementById('division').onchange = event => {
+      const departments = document.getElementById('departments');
+      const options = departmentOptions[event.target.value] || [];
+      departments.replaceChildren();
+      if (!options.length) {
+        const hint = document.createElement('span');
+        hint.className = 'muted';
+        hint.textContent = 'เลือกฝ่ายก่อน';
+        departments.append(hint);
+        return;
+      }
+      for (const name of options) {
+        const label = document.createElement('label');
+        label.className = 'department-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = name;
+        label.append(checkbox, document.createTextNode(name));
+        departments.append(label);
+      }
+    };
+    document.getElementById('save-primary').onclick = () => {
+      const division = document.getElementById('division').value;
+      const departments = Array.from(document.querySelectorAll('#departments input:checked'), input => input.value);
+      document.getElementById('primary-message').textContent = division
+        ? 'บันทึกตัวอย่างแล้ว · ' + division + (departments.length ? ' / ' + departments.join(', ') : '')
+        : 'กรุณาเลือกฝ่าย';
+    };
+    document.querySelectorAll('[data-unit]').forEach(button => button.onclick = () => {
+      document.querySelectorAll('[data-unit]').forEach(item => item.classList.toggle('selected', item === button));
+      document.getElementById('selected-unit').textContent = button.dataset.unit;
+    });
+    document.getElementById('search').oninput = event => {
+      const term = event.target.value.trim().toLowerCase();
+      document.querySelectorAll('.employee').forEach(row => row.hidden = !row.dataset.name.toLowerCase().includes(term));
+    };
+    document.getElementById('save-employees').onclick = () => {
+      const total = document.querySelectorAll('.employee input:checked').length;
+      counts.textContent = total + ' คน';
+      document.getElementById('employee-message').textContent = 'บันทึกตัวอย่างแล้ว';
+    };
+  </script>
+</body>
+</html>

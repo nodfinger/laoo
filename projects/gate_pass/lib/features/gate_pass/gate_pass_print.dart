@@ -46,8 +46,9 @@ Future<Uint8List> buildGatePassPdf(
   String date(Object? v, {bool time = false}) {
     final d = DateTime.tryParse(v?.toString() ?? '');
     if (d == null) return '—';
-    if (time)
+    if (time) {
       return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    }
     final year =
         {'B', 'BE', 'T', 'TH', 'THAI'}.contains(yearFormat.toUpperCase())
         ? d.year + 543
@@ -97,13 +98,14 @@ Future<Uint8List> buildGatePassPdf(
   }
 
   List<pw.Widget> fileWidgets(List<Map<String, dynamic>> list) {
-    if (list.isEmpty)
+    if (list.isEmpty) {
       return [
         pw.Text(
           'ไม่มีไฟล์แนบ',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
         ),
       ];
+    }
     return [
       for (final f in list)
         if (f['image'] != null)

@@ -34,6 +34,7 @@ class CompanySetupPage extends StatefulWidget {
 class _CompanySetupPageState extends State<CompanySetupPage> {
   final _formKey = GlobalKey<FormState>();
   final _basicSectionKey = GlobalKey<_CollapsibleSectionState>();
+  final _homePageSectionKey = GlobalKey<_CollapsibleSectionState>();
   final _accessSettingsKey = GlobalKey<TravelAccessSettingsCardState>();
   final _ownerCode = TextEditingController(text: 'C000001');
   final _ownerName = TextEditingController(text: 'Laoo Foods');
@@ -44,6 +45,9 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
   final _telephone = TextEditingController(text: '086-346-7319');
   final _taxId = TextEditingController(text: '0105566000001');
   final _email = TextEditingController(text: 'm086086@hotmail.com');
+  final _websiteUrl = TextEditingController();
+  final _facebookUrl = TextEditingController();
+  final _youtubeUrl = TextEditingController();
   final _rowStd = TextEditingController(text: '30');
   final _rowCardStd = TextEditingController(text: '30');
   final _timeAlert = TextEditingController(text: '30');
@@ -110,13 +114,16 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
   int _homePageDefaultMode = 1;
   bool _homePageSettingsLoaded = false;
   bool _homePageSettingsLoadFailed = false;
+  bool _homePageSettingsDirty = false;
+  List<Map<String, dynamic>> _homePageOptions = const [];
 
   @override
   void initState() {
     super.initState();
     _loadActions();
     _load();
-    if (!widget.additionalOnly && appAuthController.isLaooSupport) {
+    if (!widget.additionalOnly &&
+        (appAuthController.isLaooSupport || appAuthController.isCompanyUser)) {
       _loadHomePageSettings();
     }
     if (!widget.additionalOnly) {
@@ -245,6 +252,14 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
       setState(() {
         _homePageDefaultMode = parsedMode.clamp(1, 4).toInt();
         _homePageUrl.text = '${settings['externalUrl'] ?? ''}';
+        _homePageOptions =
+            (settings['options'] is List
+                    ? settings['options'] as List
+                    : const [])
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .where((item) => item['id'] == 1 || item['id'] == 4)
+                .toList();
         _homePageSettingsLoaded = true;
       });
     } on ApiException catch (error) {
@@ -297,6 +312,9 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
       _telephone.text = setup.telephone ?? '';
       _taxId.text = setup.taxId ?? '';
       _email.text = setup.customerEmail ?? '';
+      _websiteUrl.text = setup.websiteUrl ?? '';
+      _facebookUrl.text = setup.facebookUrl ?? '';
+      _youtubeUrl.text = setup.youtubeUrl ?? '';
       _rowStd.text = setup.rowStd.toString();
       _rowCardStd.text = setup.rowCardStd.toString();
       _timeAlert.text = setup.timeAlert.toString();
@@ -359,6 +377,9 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
       _ownerName,
       _titleHeader,
       _customerNameTh,
+      _websiteUrl,
+      _facebookUrl,
+      _youtubeUrl,
       _customerNameEn,
       _address,
       _telephone,
@@ -428,10 +449,11 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
     }
     if (!(_formKey.currentState?.validate() ?? false)) {
       _basicSectionKey.currentState?.expand();
+      _homePageSectionKey.currentState?.expand();
       return;
     }
     if (!widget.additionalOnly &&
-        appAuthController.isLaooSupport &&
+        _homePageSettingsDirty &&
         !_homePageSettingsLoaded) {
       setState(() {
         _messageIsError = true;
@@ -451,6 +473,9 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
             telephone: _telephone.text,
             taxId: _taxId.text,
             customerEmail: _email.text,
+            websiteUrl: _ownerType == 'C' ? _websiteUrl.text : null,
+            facebookUrl: _ownerType == 'C' ? _facebookUrl.text : null,
+            youtubeUrl: _ownerType == 'C' ? _youtubeUrl.text : null,
             name: _ownerName.text,
             titleHeader: _titleHeader.text,
             runItem: _runItem,
@@ -491,11 +516,12 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
             await _api.saveApprovalLevelOrder(_approvalLevelOrder);
             _approvalLevelOrderDirty = false;
           }
-          if (!widget.additionalOnly && appAuthController.isLaooSupport) {
+          if (!widget.additionalOnly && _homePageSettingsDirty) {
             await _api.saveHomePageSettings(
               defaultMode: _homePageDefaultMode,
               externalUrl: _homePageUrl.text.trim(),
             );
+            _homePageSettingsDirty = false;
           }
         } catch (_) {
           if (!mounted) return;
@@ -958,13 +984,39 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
                             ),
                           ),
                           const SizedBox(height: 8),
+                          if (_ownerType == 'C') ...[
+                            _CollapsibleSection(
+                              title: 'ลิงก์บริษัท',
+                              icon: Icons.link,
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Wrap(spacing: 12, runSpacing: 12, children: [
+                                  for (final entry in [
+                                    ('เว็บไซต์บริษัท', _websiteUrl),
+                                    ('Facebook', _facebookUrl),
+                                    ('YouTube', _youtubeUrl),
+                                  ])
+                                    SizedBox(width: 320, child: TextFormField(
+                                      controller: entry.$2,
+                                      enabled: _canEdit,
+                                      keyboardType: TextInputType.url,
+                                      decoration: InputDecoration(labelText: entry.$1),
+                                    )),
+                                ]),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          if (appAuthController.isLaooSupport ||
+                              appAuthController.isCompanyUser) ...[
+                            _homePageSettingsCard(),
+                            const SizedBox(height: 8),
+                          ],
                           _legacySetupCards(
                             showCompanyCards:
                                 !appAuthController.isLaooSupport &&
                                 !appAuthController.isPartnerUser,
                             configurationOnly: true,
-                            startupSettingsVisible:
-                                appAuthController.isLaooSupport,
                           ),
                           const SizedBox(height: 8),
                           if (_ownerType == 'C') ...[
@@ -1088,21 +1140,84 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
     );
   }
 
+  Widget _homePageSettingsCard() => _CollapsibleSection(
+    key: _homePageSectionKey,
+    title: 'รูปแบบการแสดงหน้าจอแรก',
+    icon: Icons.home_outlined,
+    child: !_homePageSettingsLoaded
+        ? Text(
+            _homePageSettingsLoadFailed
+                ? 'อ่านรูปแบบหน้าจอแรกไม่สำเร็จ กรุณาตรวจสิทธิ์เข้าถึง appsettings.json'
+                : 'กำลังอ่านรูปแบบหน้าจอแรกจาก appsettings.json…',
+          )
+        : _ResponsiveSetupFields(
+            maxColumns: 2,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue:
+                    _homePageOptions.any(
+                      (item) => item['id'] == _homePageDefaultMode,
+                    )
+                    ? _homePageDefaultMode
+                    : null,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'รูปแบบแสดงหน้าจอแรกของระบบ',
+                  helperText: 'ใช้ร่วมกันทุกบริษัท',
+                ),
+                hint: Text(
+                  _homePageOptions.isEmpty
+                      ? 'ไม่พบ Login หรือ Intranet ใน appsettings.json'
+                      : 'ค่าปัจจุบันไม่อยู่ในตัวเลือก กรุณาเลือกรูปแบบ',
+                ),
+                items: _homePageOptions
+                    .where((item) => item['id'] is int)
+                    .map(
+                      (item) => DropdownMenuItem<int>(
+                        value: item['id'] as int,
+                        child: Text(
+                          '${item['name']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _canEdit && _homePageOptions.isNotEmpty
+                    ? (value) {
+                        if (value != null) {
+                          setState(() {
+                            _homePageDefaultMode = value;
+                            _homePageSettingsDirty = true;
+                          });
+                        }
+                      }
+                    : null,
+              ),
+              TextFormField(
+                controller: _homePageUrl,
+                onChanged: (_) => _homePageSettingsDirty = true,
+                enabled: _canEdit,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'URL หน้าเริ่มต้น',
+                  helperText: 'ใช้เมื่อเลือกรูปแบบ URL ภายนอก',
+                ),
+                validator: (value) =>
+                    _homePageDefaultMode == 2 &&
+                        !_isValidHomePageUrl(value ?? '')
+                    ? 'กรุณาระบุ URL แบบ HTTP หรือ HTTPS'
+                    : null,
+              ),
+            ],
+          ),
+  );
+
   Widget _legacySetupCards({
     required bool showCompanyCards,
     required bool configurationOnly,
-    bool startupSettingsVisible = false,
   }) => _LegacySetupCards(
     showCompanyCards: showCompanyCards,
     configurationOnly: configurationOnly,
-    startupSettingsVisible: startupSettingsVisible,
-    startupSettingsLoaded: _homePageSettingsLoaded,
-    startupSettingsLoadFailed: _homePageSettingsLoadFailed,
-    startupSettingsEditable: _canEdit,
-    startupMode: _homePageDefaultMode,
-    startupUrlController: _homePageUrl,
-    onStartupModeChanged: (value) =>
-        setState(() => _homePageDefaultMode = value),
     controllers: {
       'rowStd': _rowStd,
       'rowCardStd': _rowCardStd,
@@ -1468,13 +1583,6 @@ class _LegacySetupCards extends StatelessWidget {
   const _LegacySetupCards({
     required this.showCompanyCards,
     required this.configurationOnly,
-    required this.startupSettingsVisible,
-    required this.startupSettingsLoaded,
-    required this.startupSettingsLoadFailed,
-    required this.startupSettingsEditable,
-    required this.startupMode,
-    required this.startupUrlController,
-    required this.onStartupModeChanged,
     required this.controllers,
     required this.yearFormat,
     required this.onYearFormatChanged,
@@ -1489,13 +1597,6 @@ class _LegacySetupCards extends StatelessWidget {
   final Map<String, TextEditingController> controllers;
   final bool showCompanyCards;
   final bool configurationOnly;
-  final bool startupSettingsVisible;
-  final bool startupSettingsLoaded;
-  final bool startupSettingsLoadFailed;
-  final bool startupSettingsEditable;
-  final int startupMode;
-  final TextEditingController startupUrlController;
-  final ValueChanged<int> onStartupModeChanged;
   final String yearFormat;
   final ValueChanged<String> onYearFormatChanged;
   final int orgStructureType;
@@ -1547,51 +1648,6 @@ class _LegacySetupCards extends StatelessWidget {
                     value: passwordPolicyCode,
                     onChanged: onPasswordPolicyCodeChanged,
                   ),
-                  if (startupSettingsVisible && !startupSettingsLoaded)
-                    Text(
-                      startupSettingsLoadFailed
-                          ? 'อ่านรูปแบบการเริ่มต้นหน้าจอไม่สำเร็จ กรุณาตรวจสิทธิ์เข้าถึง appsettings.json'
-                          : 'กำลังอ่านรูปแบบการเริ่มต้นหน้าจอจาก appsettings.json…',
-                    ),
-                  if (startupSettingsVisible && startupSettingsLoaded) ...[
-                    DropdownButtonFormField<int>(
-                      initialValue: startupMode,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'รูปแบบการเริ่มต้นหน้าจอ',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 1, child: Text('เข้าสู่ระบบ')),
-                        DropdownMenuItem(value: 2, child: Text('URL ภายนอก')),
-                        DropdownMenuItem(value: 3, child: Text('ค้นหาช่าง')),
-                        DropdownMenuItem(
-                          value: 4,
-                          child: Text('หน้า Intranet'),
-                        ),
-                      ],
-                      onChanged: startupSettingsEditable
-                          ? (value) {
-                              if (value != null) onStartupModeChanged(value);
-                            }
-                          : null,
-                    ),
-                    TextFormField(
-                      controller: startupUrlController,
-                      enabled: startupSettingsEditable,
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(
-                        labelText: 'URL หน้าเริ่มต้น',
-                        helperText: 'ใช้เมื่อเลือกรูปแบบ URL ภายนอก',
-                      ),
-                      validator: (value) {
-                        if (startupMode != 2) return null;
-                        if (!_isValidHomePageUrl(value ?? '')) {
-                          return 'กรุณาระบุ URL แบบ HTTP หรือ HTTPS';
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
                   _LegacyField(
                     label: 'จำนวนแถว List',
                     value: '30',
@@ -1843,15 +1899,15 @@ class _SetupCardState extends State<_SetupCard> {
         borderRadius: BorderRadius.circular(4),
         side: BorderSide.none,
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: widget.collapsible
-                  ? () => setState(() => _expanded = !_expanded)
-                  : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: widget.collapsible
+                ? () => setState(() => _expanded = !_expanded)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
               child: Row(
                 children: [
                   Icon(widget.icon, color: accent, size: 20),
@@ -1879,16 +1935,19 @@ class _SetupCardState extends State<_SetupCard> {
                 ],
               ),
             ),
-            Visibility(
-              visible: _expanded,
-              maintainState: true,
+          ),
+          Visibility(
+            visible: _expanded,
+            maintainState: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [const SizedBox(height: 16), ...widget.children],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -66,6 +66,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
   bool _canOpenPositionLookup = false;
   bool _canShowEmployeeImages = false;
   bool _canSetEmployeeSignature = false;
+  bool _canFilterBirthday = false;
   String? _signatureMessage;
   bool _signatureMessageError = false;
   int _signatureMessageId = 0;
@@ -201,6 +202,9 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
         _canSetEmployeeSignature =
             imagePermissions.contains('*') ||
             imagePermissions.contains('MANAGE_EMPLOYEE_SIGNATURE');
+        _canFilterBirthday =
+            imagePermissions.contains('*') ||
+            imagePermissions.contains('CHECK_EMPLOYEE_BIRTHDAY');
         _organizationCaption = (results[6] as String).trim();
         _canChangeMasterData =
             masterActions['view'] == true &&
@@ -862,6 +866,7 @@ class _EmployeeUxPageState extends State<EmployeeUxPage> {
                   confirmDelete: _confirmDelete,
                   pickImage: _pickImage,
                   canShowEmployeeImages: _canShowEmployeeImages,
+                  canFilterBirthday: _canFilterBirthday,
                   onSignature: widget.companyScoped && _canSetEmployeeSignature
                       ? _setSignature
                       : null,

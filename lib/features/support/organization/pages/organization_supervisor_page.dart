@@ -6,8 +6,10 @@ import '../../../../app/theme/workspace_theme_presets.dart';
 import '../../../../core/api/api_exception.dart';
 import '../../../../core/navigation/navigation_menu_repository.dart';
 import '../../../../core/widgets/auto_dismiss_message.dart';
+import '../../../company/ocr/business_card_ocr_ui.dart';
 import '../../employee/data/employee_repository.dart';
 import '../data/organization_supervisor_repository.dart';
+import 'senior_supervisor_dialog.dart';
 import '../../presentation/widgets/support_workspace_shell.dart';
 
 class OrganizationSupervisorPage extends StatefulWidget {
@@ -154,7 +156,7 @@ class _OrganizationSupervisorPageState
           return DropdownMenuItem<int>(
             value: id,
             child: Text(
-              '${employee['employeeCode']} | ${employee['fullName']}${nick.isEmpty ? '' : ' | $nick'}',
+              '${employee['fullName']}${nick.isEmpty ? '' : ' ($nick)'}',
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
               style: TextStyle(
@@ -233,14 +235,51 @@ class _OrganizationSupervisorPageState
               (department['parentOrgUnitId'] as num?)?.toInt() == divisionId,
         )
         .toList();
+    final supervisorName = (division['managerSupervisorName'] as String? ?? '').trim();
+    final supervisorNickname = (division['managerSupervisorNickname'] as String? ?? '').trim();
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: LaooColors.white,
         borderRadius: BorderRadius.circular(LaooRadius.xs),
       ),
-      padding: const EdgeInsets.all(LaooLayout.cardPadding),
-      child: Column(
+      child: ExpansionTile(
+        key: PageStorageKey('supervisor-$divisionId'),
+        initiallyExpanded: false,
+        title: Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('${division['unitCode']} | ${division['nameTh']}'),
+                  if (supervisorName.isNotEmpty)
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: preset.primary.withValues(alpha: .12), borderRadius: BorderRadius.circular(LaooRadius.xs)),
+                      child: Text(
+                        supervisorNickname.isEmpty ? supervisorName : '$supervisorName ($supervisorNickname)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: LaooTypography.bodySmall, color: preset.primary),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _selected(division) == null || _saving.contains(divisionId)
+                  ? null
+                  : () => _chooseSupervisor(division, preset),
+              icon: const Icon(Icons.person_search),
+              label: const Text('กำหนดผู้บังคับบัญชา'),
+            ),
+          ],
+        ),
+        childrenPadding: const EdgeInsets.all(LaooLayout.cardPadding),
         children: [
           _row(division, preset),
           ...children.expand(
@@ -252,6 +291,110 @@ class _OrganizationSupervisorPageState
         ],
       ),
     );
+  }
+
+  Future<void> _chooseSupervisor(
+    Map<String, dynamic> row,
+    WorkspaceThemePreset preset,
+  ) async {
+    try {
+      final manager = _selected(row);
+      if(manager == null) return;
+      final people = await _repository.seniorEmployees();
+      if(!mounted) return;
+      int? rank(Map e) {
+        final match = RegExp(r'^R([1-9][0-9]*)$',caseSensitive:false).firstMatch('${e['level']}'.trim());
+        return match == null ? null : int.tryParse(match.group(1)!);
+      }
+      final current = people.where((e)=>e['id']==manager).firstOrNull;
+      final managerRank = current == null ? null : rank(current);
+      final candidates = people.where((e)=>managerRank!=null && rank(e)!=null && rank(e)! == managerRank - 1).toList();
+      final levels = candidates.map((e)=>'${e['level']}').toSet().toList()
+        ..sort((a,b)=>int.parse(b.substring(1)).compareTo(int.parse(a.substring(1))));
+      String? level = levels.firstOrNull;
+      final selected = await showDialog<int>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            final filtered = candidates
+                .where((e) => level == null || e['level'] == level)
+                .toList();
+            return AlertDialog(
+              title: const Text('ผู้บังคับบัญชาของผู้จัดการฝ่าย'),
+              content: SizedBox(
+                width: 520,
+                height: 450,
+                child: Column(
+                  children: [
+                    const Divider(thickness: .6),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: level,
+                      isExpanded: true,
+                      style: businessCardOcrUi(context).inputStyle,
+                      decoration: ocrInput(context, 'ระดับตำแหน่งงาน'),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: null,
+                          child: Text('ทุกระดับ'),
+                        ),
+                        ...levels.map(
+                          (e) => DropdownMenuItem(value: e, child: Text(e)),
+                        ),
+                      ],
+                      onChanged: (v) => update(() => level = v),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty ? const Center(child: Text('ไม่พบพนักงานในระดับที่เลือก')) : ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: 1, thickness: .6),
+                        itemBuilder: (context, index) {
+                          final e = filtered[index];
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              '${e['name']}${(e['nickname'] ?? '').isEmpty ? '' : ' (${e['nickname']})'}',
+                              style: const TextStyle(
+                                fontSize: LaooTypography.inputText,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${e['level'] ?? '-'}',
+                            ),
+                            onTap: () => Navigator.pop(
+                              context,
+                              (e['id'] as num).toInt(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(thickness: .6),
+                  ],
+                ),
+              ),
+              actions: [
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('ยกเลิก'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if(selected != null && mounted) {
+        await _repository.saveManagerSupervisor((row['orgUnitId'] as num).toInt(),manager,selected);
+        if(mounted) await _load();
+      }
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _message = _error(error, 'โหลดรายชื่อผู้บังคับบัญชาไม่สำเร็จ');
+          _messageIsError = true;
+        });
+    }
   }
 
   List<Widget> _groupBlocks(WorkspaceThemePreset preset) {
@@ -295,9 +438,22 @@ class _OrganizationSupervisorPageState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   WorkspaceSectionCard(
-                    child: WorkspacePageTitle(
-                      title: _caption,
-                      favoriteKey: '10007',
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        WorkspacePageTitle(title: _caption, favoriteKey: '10007'),
+                        OutlinedButton.icon(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => const SeniorSupervisorDialog(),
+                          ),
+                          icon: const Icon(Icons.account_tree_outlined),
+                          label: const Text('ผู้บังคับบัญชาระดับสูง'),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 8),

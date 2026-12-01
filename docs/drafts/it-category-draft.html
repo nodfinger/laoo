@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตัวอย่างประเภทงาน IT</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7f6; color: #20312b; font: 16px Tahoma, sans-serif; }
+    main { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+    .card { background: white; border-radius: 4px; margin-bottom: 8px; padding: 20px; }
+    h1 { font-size: 22px; margin: 0 0 5px; }
+    .caption { color: #65766e; font-size: 13px; margin: 0; }
+    .filters { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+    label { display: grid; gap: 6px; color: #147955; font-size: 14px; }
+    select, input { height: 48px; border: 1px solid #cbd8d2; border-radius: 4px; background: #fff; color: #20312b; font: inherit; padding: 0 12px; }
+    select { width: 280px; max-width: 100%; }
+    button { min-height: 48px; border-radius: 4px; border: 1px solid #147955; background: #147955; color: white; padding: 0 18px; font: 600 14px Tahoma, sans-serif; cursor: pointer; }
+    button.secondary { background: white; color: #147955; }
+    .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e2eae6; padding-bottom: 14px; }
+    h2 { font-size: 18px; margin: 0; }
+    .badge { background: #e4f2eb; color: #147955; padding: 6px 12px; border-radius: 16px; font-size: 14px; }
+    .empty { padding: 52px 12px; text-align: center; color: #697a71; }
+    dialog { width: min(440px, calc(100% - 32px)); border: 0; border-radius: 4px; padding: 0; box-shadow: 0 12px 40px #0004; }
+    dialog::backdrop { background: #0008; }
+    .dialog-head, .dialog-body, .dialog-foot { padding: 18px 20px; }
+    .dialog-head { border-bottom: 1px solid #e2eae6; }
+    .dialog-body label { width: 100%; }
+    .dialog-foot { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #e2eae6; }
+    .error { color: #ba2525; font-size: 13px; min-height: 18px; margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card"><h1>ประเภทงาน IT</h1><p class="caption">ตัวอย่างหน้าจอสำหรับทดลองเลือกและเพิ่มประเภท</p></section>
+    <section class="card filters">
+      <label for="category">ประเภท<select id="category"></select></label>
+      <button id="add" type="button">＋ เพิ่มประเภท</button>
+    </section>
+    <section class="card" aria-live="polite">
+      <div class="heading"><h2>รายการตามประเภท</h2><span id="selected" class="badge"></span></div>
+      <div class="empty">ยังไม่มีรายการในประเภทนี้</div>
+    </section>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="form">
+      <div class="dialog-head"><h2 id="dialog-title">เพิ่มประเภท</h2></div>
+      <div class="dialog-body"><label for="name">ชื่อประเภท *<input id="name" maxlength="100" autocomplete="off" required></label><p id="error" class="error" role="alert"></p></div>
+      <div class="dialog-foot"><button type="button" class="secondary" id="cancel">ยกเลิก</button><button type="submit">เพิ่ม</button></div>
+    </form>
+  </dialog>
+  <script>
+    const category = document.querySelector('#category');
+    const selected = document.querySelector('#selected');
+    const dialog = document.querySelector('#dialog');
+    const form = document.querySelector('#form');
+    const nameInput = document.querySelector('#name');
+    const error = document.querySelector('#error');
+    const categories = ['Network', 'System', 'Security'];
+    function render(value) {
+      category.replaceChildren(...categories.map(name => new Option(name, name)));
+      category.value = value;
+      selected.textContent = category.value;
+    }
+    category.addEventListener('change', () => { selected.textContent = category.value; });
+    document.querySelector('#add').addEventListener('click', () => { form.reset(); error.textContent = ''; dialog.showModal(); nameInput.focus(); });
+    document.querySelector('#cancel').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) { error.textContent = 'กรุณาระบุชื่อประเภท'; return; }
+      if (categories.some(item => item.toLocaleLowerCase() === name.toLocaleLowerCase())) { error.textContent = 'มีประเภทนี้อยู่แล้ว'; return; }
+      categories.push(name); render(name); dialog.close();
+    });
+    render(categories[0]);
+  </script>
+</body>
+</html>

@@ -6,6 +6,8 @@ class ApiClient implements JsonApiClient {
 
   final HttpService _http;
 
+  Stream<String> notificationStream() => _http.notificationStream();
+
   @override
   Future<dynamic> get(
     String path, {
@@ -61,6 +63,7 @@ class ApiClient implements JsonApiClient {
     required List<int> bytes,
     Map<String, String>? fields,
     bool authenticated = true,
+    Duration? timeout,
   }) {
     final resolvedFileName = fileName ?? filename;
     if (resolvedFileName == null || resolvedFileName.isEmpty) {
@@ -72,6 +75,7 @@ class ApiClient implements JsonApiClient {
       bytes: bytes,
       fields: fields,
       authenticated: authenticated,
+      timeout: timeout,
     );
   }
 

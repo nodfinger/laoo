@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบ Timeline ดำเนินงานหลังอนุมัติ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef2f1; color: #20332d; font: 16px Tahoma, "Segoe UI", sans-serif; }
+    button, select, textarea, input { font: inherit; }
+    button { cursor: pointer; }
+    .background { max-width: 1100px; margin: 42px auto; color: #879992; padding: 20px; }
+    .overlay { position: fixed; inset: 0; background: #18282099; display: grid; place-items: center; padding: 16px; }
+    .dialog { width: min(940px, 100%); max-height: calc(100vh - 32px); background: white; border-radius: 4px; box-shadow: 0 12px 46px #10281b30; display: flex; flex-direction: column; }
+    .header, .footer { display: flex; align-items: center; gap: 12px; padding: 18px 22px; }
+    .header { border-bottom: 1px solid #d6e2de; }
+    h1 { font-size: 21px; margin: 0; flex: 1; }
+    h2 { font-size: 17px; margin: 0; }
+    .icon { color: #18765e; font-size: 22px; }
+    .close { border: 0; background: none; font-size: 24px; color: #5b7169; }
+    .content { padding: 20px 22px; overflow-y: auto; }
+    .document { background: #eff7f4; padding: 14px 16px; border-radius: 4px; display: flex; flex-wrap: wrap; gap: 18px 34px; }
+    .label { font-size: 13px; color: #71847d; margin-bottom: 5px; }
+    .document strong { font-size: 16px; }
+    .chip { color: #166c55; background: #d9f2e5; border-radius: 4px; padding: 5px 10px; }
+    .progress-head { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 10px; gap: 10px; }
+    .progress-bar { background: #e6efeb; height: 10px; border-radius: 6px; overflow: hidden; }
+    .progress-bar span { display: block; width: 50%; background: #178a68; height: 100%; }
+    .muted { color: #71847d; font-size: 14px; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+    .columns > .section:first-child { order: 2; }
+    .columns > .section:last-child { order: 1; }
+    .section { border: 1px solid #d8e4e0; border-radius: 4px; padding: 16px; }
+    .section-title { padding-bottom: 12px; border-bottom: 1px solid #d8e4e0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .timeline { margin: 18px 0 0 10px; border-left: 2px solid #a8cbbc; padding-left: 25px; }
+    .event { position: relative; padding: 0 0 22px; }
+    .event:last-child { padding-bottom: 0; }
+    .event:before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: #18765e; border: 2px solid white; box-shadow: 0 0 0 1px #18765e; position: absolute; left: -33px; top: 3px; }
+    .event p { margin: 6px 0; line-height: 1.5; }
+    .files { display: flex; gap: 8px; flex-wrap: wrap; }
+    .file { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #d4e2dc; border-radius: 4px; padding: 7px 9px; color: #16785f; text-decoration: none; font-size: 13px; }
+    .step { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #edf2f0; }
+    .step:last-child { border: 0; }
+    .dot { flex: 0 0 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #e2f2eb; color: #18765e; font-size: 13px; font-weight: bold; }
+    .pending .dot { background: #eff2f0; color: #84938c; }
+    .current .dot { background: #18765e; color: white; }
+    .step strong { display: block; margin-bottom: 3px; }
+    .actions { margin-top: 22px; padding: 16px; border: 1px solid #d8e4e0; border-radius: 4px; }
+    textarea { margin: 12px 0; width: 100%; min-height: 76px; padding: 10px; border: 1px solid #bacdc5; border-radius: 4px; resize: vertical; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button { padding: 10px 16px; background: white; color: #18765e; border: 1px solid #9cafa7; border-radius: 4px; }
+    .primary { background: #18765e; border-color: #18765e; color: white; }
+    .footer { border-top: 1px solid #d6e2de; justify-content: flex-end; }
+    select { border: 1px solid #bccdc6; background: white; border-radius: 4px; padding: 9px; color: #20332d; }
+    .result { margin-top: 10px; color: #18765e; font-size: 14px; }
+    @media (max-width: 680px) { .columns { grid-template-columns: 1fr; } .header, .footer { padding: 14px; } .content { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <div class="background"><h2>ติดตามงานของฉัน</h2><p>ใบแจ้งความต้องการสินค้า · PR26110001</p><button class="button" id="open">ดูรายละเอียดการดำเนินงาน</button></div>
+  <div class="overlay" id="overlay">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <div class="header"><span class="icon">▤</span><h1 id="dialog-title">ดำเนินงานหลังอนุมัติ</h1><button class="close" id="close" aria-label="ปิด">×</button></div>
+      <div class="content">
+        <div class="document">
+          <div><div class="label">เลขที่เอกสาร</div><strong>PR26110001</strong></div>
+          <div><div class="label">รายการสินค้า</div><select id="item"><option>Computer · 2 เครื่อง</option><option>จอภาพ 24 นิ้ว · 2 เครื่อง</option></select></div>
+          <div><div class="label">ผู้รับผิดชอบ</div><strong>ไอซ์ · จัดซื้อ</strong></div>
+          <div><div class="label">สถานะงาน</div><span class="chip">กำลังดำเนินการ</span></div>
+        </div>
+        <div class="progress-head"><h2>ความคืบหน้าของงาน</h2><span><strong>3 จาก 6 ขั้นตอน</strong> <span class="muted">· 50%</span></span></div>
+        <div class="progress-bar" role="progressbar" aria-label="ความคืบหน้า" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+        <div class="muted" style="margin-top:8px">ตัวอย่างนับเฉพาะขั้นตอนหลักที่กำหนดไว้สำหรับเอกสารนี้</div>
+        <div class="columns">
+          <section class="section">
+            <div class="section-title"><h2>ประวัติการดำเนินงาน</h2><span class="muted">ล่าสุดก่อน</span></div>
+            <div class="timeline" id="timeline">
+              <div class="event"><strong>บันทึกความคืบหน้า</strong><div class="muted">ไอซ์ · 30/11/2569 10:30</div><p>ติดต่อผู้ขายแล้ว รอข้อมูลสินค้าเพิ่มเติม</p><div class="files"><a class="file" href="#" onclick="return false">▧ รูปสินค้า.jpg</a><a class="file" href="#" onclick="return false">▤ รายละเอียดสินค้า.pdf</a></div></div>
+              <div class="event"><strong>เริ่มงาน</strong><div class="muted">ไอซ์ · 30/11/2569 09:40</div><p>เริ่มตรวจสอบรายการที่ต้องการ</p></div>
+              <div class="event"><strong>กำหนดผู้รับผิดชอบ</strong><div class="muted">จอย · 30/11/2569 09:20</div><p>มอบหมายให้ ไอซ์</p></div>
+              <div class="event"><strong>รับงาน</strong><div class="muted">จอย · 30/11/2569 09:10</div></div>
+              <div class="event"><strong>เอกสารอนุมัติแล้ว</strong><div class="muted">ระบบ · 30/11/2569 09:00</div></div>
+            </div>
+          </section>
+          <section class="section">
+            <div class="section-title"><h2>ขั้นตอนที่กำหนด</h2><span class="muted">ตามลำดับงาน</span></div>
+            <div class="step"><span class="dot">✓</span><div><strong>รับงาน</strong><span class="muted">ดำเนินการแล้ว</span></div></div>
+            <div class="step"><span class="dot">✓</span><div><strong>กำหนดผู้รับผิดชอบ</strong><span class="muted">ดำเนินการแล้ว</span></div></div>
+            <div class="step"><span class="dot">✓</span><div><strong>เริ่มงาน</strong><span class="muted">ดำเนินการแล้ว</span></div></div>
+            <div class="step current"><span class="dot">4</span><div><strong>ส่งประเมิน</strong><span class="muted">ขั้นตอนถัดไป</span></div></div>
+            <div class="step pending"><span class="dot">5</span><div><strong>ผู้ขอประเมิน</strong><span class="muted">รอดำเนินการ</span></div></div>
+            <div class="step pending"><span class="dot">6</span><div><strong>ปิดงาน</strong><span class="muted">รอดำเนินการ</span></div></div>
+            <p class="muted">ตีกลับและหยุดชั่วคราวใช้ได้ระหว่างดำเนินงาน เมื่อเปิดใช้ในกำหนดการอนุมัติ</p>
+          </section>
+        </div>
+        <section class="actions">
+          <h2>ดำเนินการ</h2>
+          <textarea id="note" placeholder="บันทึกความคืบหน้า หรือระบุเหตุผล"></textarea>
+          <div class="buttons">
+            <label class="button" for="files">▧ แนบรูป / เอกสาร</label><input id="files" type="file" multiple hidden>
+            <button class="button" data-action="หยุดชั่วคราว">หยุดชั่วคราว</button>
+            <button class="button" data-action="ตีกลับ">ตีกลับ</button>
+            <button class="button primary" data-action="บันทึกความคืบหน้า">บันทึกความคืบหน้า</button>
+            <button class="button primary" data-action="ส่งประเมิน">ส่งประเมิน</button>
+          </div>
+          <div id="file-names" class="muted" style="margin-top:8px"></div><div id="result" class="result" role="status"></div>
+        </section>
+      </div>
+      <div class="footer"><button class="button" id="reload">โหลดใหม่</button><button class="button" id="close-footer">ปิด</button></div>
+    </div>
+  </div>
+  <script>
+    const overlay = document.getElementById('overlay');
+    document.getElementById('open').onclick = () => overlay.style.display = 'grid';
+    document.getElementById('close').onclick = document.getElementById('close-footer').onclick = () => overlay.style.display = 'none';
+    document.getElementById('files').onchange = event => {
+      document.getElementById('file-names').textContent = Array.from(event.target.files, file => file.name).join(' · ');
+    };
+    document.querySelectorAll('[data-action]').forEach(button => button.onclick = () => {
+      const note = document.getElementById('note').value.trim();
+      if (['บันทึกความคืบหน้า', 'หยุดชั่วคราว', 'ตีกลับ'].includes(button.dataset.action) && !note) {
+        document.getElementById('result').textContent = 'กรุณาระบุความคืบหน้าหรือเหตุผล';
+        return;
+      }
+      const entry = document.createElement('div');
+      entry.className = 'event';
+      const title = document.createElement('strong');
+      title.textContent = button.dataset.action;
+      const time = document.createElement('div');
+      time.className = 'muted';
+      time.textContent = 'ตัวอย่าง · เมื่อสักครู่';
+      const text = document.createElement('p');
+      text.textContent = note;
+      entry.append(title, time, text);
+      const files = document.getElementById('files').files;
+      if (files.length) {
+        const list = document.createElement('div');
+        list.className = 'files';
+        for (const file of files) {
+          const link = document.createElement('a');
+          link.className = 'file';
+          link.href = URL.createObjectURL(file);
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = '▤ ' + file.name;
+          list.append(link);
+        }
+        entry.append(list);
+      }
+      document.getElementById('timeline').prepend(entry);
+      document.getElementById('note').value = '';
+      document.getElementById('files').value = '';
+      document.getElementById('file-names').textContent = '';
+      document.getElementById('result').textContent = 'เพิ่มประวัติตัวอย่างแล้ว';
+    });
+    document.getElementById('reload').onclick = () => location.reload();
+  </script>
+</body>
+</html>

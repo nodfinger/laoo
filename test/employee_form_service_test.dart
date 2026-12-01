@@ -4,6 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laoo_shared_admin/laoo_shared_admin.dart';
 
 void main() {
+  test('employee birthday survives loading and saving', () {
+    final employee = EmployeeRecord.fromJson({
+      'employeeId': 1,
+      'partnerId': 1,
+      'birthDate': '1990-06-07',
+    });
+    final input = EmployeeFormInput(
+      employeeCode: 'E1',
+      fullName: 'Name',
+      notifyByEmail: false,
+      notifyInSystem: true,
+      birthDate: employee.birthDate,
+    );
+    expect(input.toRequest().toJson()['birthDate'], '1990-06-07');
+  });
   group('EmployeeFormInput validation', () {
     test('requires at least one notification channel', () {
       final input = _validInput(notifyByEmail: false, notifyInSystem: false);

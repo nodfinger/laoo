@@ -235,6 +235,9 @@ SET
     TaxID = @CustomerTaxID,
     Name = @Name,
     TitleHeader = @TitleHeader,
+    WebsiteUrl = CASE WHEN @WebsiteUrl IS NULL THEN WebsiteUrl ELSE NULLIF(@WebsiteUrl,N'') END,
+    FacebookUrl = CASE WHEN @FacebookUrl IS NULL THEN FacebookUrl ELSE NULLIF(@FacebookUrl,N'') END,
+    YoutubeUrl = CASE WHEN @YoutubeUrl IS NULL THEN YoutubeUrl ELSE NULLIF(@YoutubeUrl,N'') END,
     RowSTD = @RowSTD,
     RowCardSTD = @RowCardSTD,
     TimeAlert = @TimeAlert,
@@ -278,6 +281,9 @@ WHERE OwnerType = @OwnerType
         Add(command, "@CustomerTaxID", SqlDbType.NVarChar, NullIfBlank(request.TaxID), 20);
         Add(command, "@Name", SqlDbType.NVarChar, request.Name.Trim(), 200);
         Add(command, "@TitleHeader", SqlDbType.NVarChar, request.TitleHeader.Trim(), 300);
+        Add(command, "@WebsiteUrl", SqlDbType.NVarChar, request.WebsiteUrl?.Trim(), 500);
+        Add(command, "@FacebookUrl", SqlDbType.NVarChar, request.FacebookUrl?.Trim(), 500);
+        Add(command, "@YoutubeUrl", SqlDbType.NVarChar, request.YoutubeUrl?.Trim(), 500);
         Add(command, "@RowSTD", SqlDbType.Int, request.RowSTD);
         Add(command, "@RowCardSTD", SqlDbType.Int, request.RowCardSTD);
         Add(command, "@TimeAlert", SqlDbType.Int, request.TimeAlert);
@@ -640,6 +646,9 @@ SELECT
     {{memberCoverProjection}},
     S.Name,
     S.TitleHeader,
+    S.WebsiteUrl,
+    S.FacebookUrl,
+    S.YoutubeUrl,
     (SELECT TOP 1 RunItem
        FROM dbo.TDSTCompanySetupSystem AS SS
       WHERE SS.ProjectID = @ProjectID
@@ -822,7 +831,8 @@ WHERE S.OwnerType = @OwnerType
             reader.GetBoolean(reader.GetOrdinal("HasEmailPasswordCenter")),
             reader.GetBoolean(reader.GetOrdinal("HasPasswordEmpDefault")),
             reader.GetBoolean(reader.GetOrdinal("HasPasswordDirect")),
-            reader.GetString(reader.GetOrdinal("EmployeeNameDisplay")));
+            reader.GetString(reader.GetOrdinal("EmployeeNameDisplay")),
+            NString("WebsiteUrl"), NString("FacebookUrl"), NString("YoutubeUrl"));
     }
 
     private static async Task<bool> HasBusinessTypeColumnAsync(
@@ -945,6 +955,13 @@ SELECT CASE WHEN COL_LENGTH(N'dbo.TDSTCompanySetUp',N'MemberCoverImagePath') IS 
 
     private static string? ValidateRequest(CompanySetupUpdateRequest request)
     {
+        foreach (var link in new[] { request.WebsiteUrl, request.FacebookUrl, request.YoutubeUrl }) {
+            if (string.IsNullOrWhiteSpace(link)) continue;
+            var value = link.Trim();
+            if (value.Length > 500 || !Uri.TryCreate(value.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + value : value, UriKind.Absolute, out var url) ||
+                url.Scheme is not ("http" or "https") || string.IsNullOrEmpty(url.Host))
+                return "ลิงก์เว็บไซต์ต้องเป็น URL ที่ถูกต้อง";
+        }
         if (string.IsNullOrWhiteSpace(request.Name))
             return "กรุณาระบุชื่อระบบ";
         if (string.IsNullOrWhiteSpace(request.TitleHeader))

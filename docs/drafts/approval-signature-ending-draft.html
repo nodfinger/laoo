@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draft — คำลงท้ายการอนุมัติ</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#263238;font:16px/1.5 Tahoma,Arial,sans-serif}header{background:#fff;border-bottom:1px solid #dce5e5;padding:20px 28px}main{max-width:1200px;margin:auto;padding:24px}h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:20px}.muted{color:#60747a}.draft{display:inline-block;background:#e7f4f5;color:#087e8d;border-radius:4px;padding:3px 10px;font-size:13px;margin-left:10px}.panel{background:white;border:1px solid #dce5e5;border-radius:4px;margin-top:18px;padding:20px}.notice{border-left:4px solid #1198a5;background:#eff8f8;padding:12px 16px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:700px}th{text-align:left;background:#e6f3f4;color:#008b9c}th,td{padding:14px 12px;border-bottom:1px solid #dce5e5}button,select,input{font:inherit}button{cursor:pointer;border:1px solid #aebcbe;border-radius:4px;background:white;color:#008b9c;padding:10px 16px}button.primary{background:#1197a5;color:white;border-color:#1197a5}button:hover{filter:brightness(.97)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #91d7dd;outline-offset:2px}.icon{font-weight:bold;margin-right:5px}.overlay{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:16px}.overlay.open{display:flex}.dialog{background:#fff;border-radius:4px;width:min(960px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 12px 40px #0003}.dialog-header,.dialog-footer{padding:18px 24px;display:flex;align-items:center;gap:12px}.dialog-header{border-bottom:1px solid #dce5e5}.dialog-header h2{flex:1}.dialog-body{padding:20px 24px;overflow:auto}.dialog-footer{border-top:1px solid #dce5e5;justify-content:flex-end}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:14px;color:#087e8d}.field select,.field input{width:100%;min-height:46px;padding:10px;border:1px solid #bac9ca;border-radius:4px;background:white;color:#263238}.full{grid-column:1/-1}.section{margin-top:22px}.section-title{font-weight:bold;margin-bottom:10px}.steps{display:grid;gap:10px}.step{border:1px solid #dce5e5;border-radius:4px;padding:14px;display:grid;grid-template-columns:42px minmax(180px,1fr) minmax(180px,1fr);gap:14px;align-items:center}.number{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#e5f4f5;color:#087e8d;font-weight:bold}.preview{margin-top:18px;padding:16px;background:#f6f9f9;border:1px solid #dce5e5;border-radius:4px}.preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.signature{text-align:center;background:white;border:1px solid #dce5e5;border-radius:4px;padding:12px;overflow-wrap:anywhere}.signature strong{display:block}.feedback{min-height:24px;color:#087e8d;font-size:14px}.empty{color:#60747a;padding:12px;border:1px dashed #bcc}.close{border:0;font-size:24px;line-height:1;padding:4px 8px}@media(max-width:650px){main{padding:12px}.grid{grid-template-columns:1fr}.full{grid-column:auto}.step{grid-template-columns:36px 1fr}.step .field{grid-column:2}.dialog-header,.dialog-footer{padding:14px}.dialog-body{padding:16px}}
+  </style>
+</head>
+<body>
+  <header><h1>กำหนดการอนุมัติ <span class="draft">DRAFT HTML</span></h1></header>
+  <main>
+    <div class="notice">แบบร่างสำหรับทดลองหน้าจอ ใช้ข้อมูลตัวอย่างและไม่เชื่อมข้อมูลจริง</div>
+    <section class="panel">
+      <h2>ประเภทเอกสาร</h2><p class="muted">กำหนดคำลงท้ายร่วมกันตามประเภทเอกสาร ใช้รูปแบบเดียวกันสำหรับพนักงานทุกคน</p>
+      <div class="table-wrap"><table><thead><tr><th>ระบบ</th><th>ประเภทเอกสาร / เมนู</th><th>รูปแบบการอนุมัติ</th><th>ลงท้าย</th></tr></thead><tbody>
+        <tr><td>ระบบของฉัน</td><td>เบิกค่าเดินทาง</td><td>ตามระดับตำแหน่งงาน</td><td><button type="button" data-document="travel"><span class="icon">✎</span>กำหนดลงท้าย</button></td></tr>
+        <tr><td>ระบบของฉัน</td><td>ขอเอกสารสำคัญ</td><td>ตามตำแหน่งงาน</td><td><button type="button" data-document="document"><span class="icon">✎</span>กำหนดลงท้าย</button></td></tr>
+      </tbody></table></div>
+    </section>
+  </main>
+  <div class="overlay" id="overlay">
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <div class="dialog-header"><h2 id="dialog-title">กำหนดคำลงท้าย</h2><button class="close" type="button" id="close" aria-label="ปิด">×</button></div>
+      <div class="dialog-body">
+        <p class="muted" id="document-label"></p>
+        <div class="grid section">
+          <div class="field"><label for="first">แสดงข้อมูลใต้ชื่อ — ลำดับที่ 1</label><select id="first"><option value="ending">คำลงท้าย</option><option value="position">ตำแหน่งงาน</option></select></div>
+          <div class="field"><label for="second">แสดงข้อมูลใต้ชื่อ — ลำดับที่ 2</label><select id="second"><option value="position">ตำแหน่งงาน</option><option value="ending">คำลงท้าย</option></select></div>
+        </div>
+        <div class="section"><div class="section-title">ลำดับการอนุมัติ</div><p class="muted">ตั้งคำลงท้ายตามลำดับ ใช้ร่วมกันทั้งประเภทเอกสาร โดยผู้อนุมัติจริงขึ้นอยู่กับเจ้าของเอกสาร</p><div id="steps" class="steps"></div></div>
+        <div class="preview"><div class="section-title">ตัวอย่างข้อมูลใต้ชื่อ</div><div id="preview" class="preview-grid"></div></div>
+        <div id="feedback" class="feedback" aria-live="polite"></div>
+      </div>
+      <div class="dialog-footer"><button type="button" id="cancel">ยกเลิก</button><button type="button" class="primary" id="save">บันทึกตัวอย่าง</button></div>
+    </section>
+  </div>
+  <script>
+    'use strict';
+    const documents={travel:'เบิกค่าเดินทาง',document:'ขอเอกสารสำคัญ'};
+    const examples={travel:[{name:'ตัวอย่างผู้อนุมัติ 1',position:'ตัวอย่างตำแหน่งงาน 1'},{name:'ตัวอย่างผู้อนุมัติ 2',position:'ตัวอย่างตำแหน่งงาน 2'}],document:[{name:'ตัวอย่างผู้อนุมัติ 1',position:'ตัวอย่างตำแหน่งงาน 1'},{name:'ตัวอย่างผู้อนุมัติ 2',position:'ตัวอย่างตำแหน่งงาน 2'}]};
+    const overlay=document.querySelector('#overlay'),first=document.querySelector('#first'),second=document.querySelector('#second'),steps=document.querySelector('#steps'),preview=document.querySelector('#preview'),feedback=document.querySelector('#feedback');
+    const saved=new Map();let selectedDocument='',draft={};let trigger=null;
+    const key=()=>selectedDocument;
+    function capture(){draft[key()]={first:first.value,second:second.value,endings:[...steps.querySelectorAll('input')].map(input=>input.value)};}
+    function draw(){steps.replaceChildren();preview.replaceChildren();feedback.textContent='';const people=examples[selectedDocument];const state=draft[key()]||saved.get(key())||{first:'ending',second:'position',endings:[]};first.value=state.first;second.value=state.second;people.forEach((person,i)=>{const row=document.createElement('div');row.className='step';const badge=document.createElement('div');badge.className='number';badge.textContent=i+1;const personInfo=document.createElement('div');const name=document.createElement('strong');name.textContent=`ผู้อนุมัติลำดับที่ ${i+1}`;const position=document.createElement('div');position.className='muted';position.textContent='ชื่อและตำแหน่งตามเจ้าของเอกสาร';personInfo.append(name,position);const field=document.createElement('div');field.className='field';const label=document.createElement('label');label.htmlFor=`ending-${i}`;label.textContent='คำลงท้าย';const input=document.createElement('input');input.id=`ending-${i}`;input.placeholder='เช่น ผู้รับทราบ';input.value=state.endings[i]||'';input.addEventListener('input',()=>{capture();renderPreview();});field.append(label,input);row.append(badge,personInfo,field);steps.append(row);});renderPreview();}
+    function renderPreview(){preview.replaceChildren();const people=examples[selectedDocument],inputs=[...steps.querySelectorAll('input')];people.forEach((person,i)=>{const card=document.createElement('div');card.className='signature';const name=document.createElement('strong');name.textContent=person.name;card.append(name);for(const field of [first.value,second.value]){const line=document.createElement('div');line.textContent=field==='position'?person.position:(inputs[i].value.trim()||'—');card.append(line);}preview.append(card);});}
+    document.querySelectorAll('[data-document]').forEach(button=>button.addEventListener('click',()=>{trigger=button;selectedDocument=button.dataset.document;draft={};first.value='ending';second.value='position';document.querySelector('#document-label').textContent=`ประเภทเอกสาร: ${documents[selectedDocument]} — ใช้ร่วมกันทุกคน`;overlay.classList.add('open');draw();first.focus();}));
+    for(const [changed,other] of [[first,second],[second,first]])changed.addEventListener('change',()=>{if(changed.value===other.value)other.value=changed.value==='ending'?'position':'ending';capture();renderPreview();});
+    function closeDialog(){overlay.classList.remove('open');draft={};if(trigger)trigger.focus();}document.querySelector('#close').addEventListener('click',closeDialog);document.querySelector('#cancel').addEventListener('click',closeDialog);document.addEventListener('keydown',event=>{if(event.key==='Escape'&&overlay.classList.contains('open'))closeDialog();});
+    document.querySelector('#save').addEventListener('click',()=>{capture();for(const [k,v] of Object.entries(draft))saved.set(k,structuredClone(v));feedback.textContent='บันทึกตัวอย่างสำหรับประเภทเอกสารนี้แล้ว (เก็บไว้เฉพาะระหว่างเปิดหน้านี้)';});
+  </script>
+</body>
+</html>

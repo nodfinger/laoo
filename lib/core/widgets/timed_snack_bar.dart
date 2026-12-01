@@ -9,12 +9,13 @@ void showTimedSnackBar(
   BuildContext context, {
   required String message,
   bool error = false,
+  Duration? duration,
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
   final previousEntry = _topRightAlerts.remove(overlay);
-  if (previousEntry?.mounted == true) {
-    previousEntry!.remove();
-  }
+  // An inserted entry can still be unmounted before the next frame.
+  // Remove it even then, otherwise its timer cannot dismiss the orphan.
+  previousEntry?.remove();
 
   late final OverlayEntry entry;
   entry = OverlayEntry(
@@ -25,6 +26,7 @@ void showTimedSnackBar(
         child: AutoDismissMessage(
           message: message,
           error: error,
+          duration: duration,
           onClose: () {
             // A newer alert may already have replaced and removed this entry.
             // In that case the old timer must not remove the stale entry again.

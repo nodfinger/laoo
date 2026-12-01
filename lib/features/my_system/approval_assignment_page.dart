@@ -11,6 +11,8 @@ import '../../core/widgets/timed_snack_bar.dart';
 import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
 import 'personal_approval_dialog.dart';
+import 'approval_ending_dialog.dart';
+import 'post_approval_events_dialog.dart';
 
 class ApprovalAssignmentPage extends StatefulWidget {
   const ApprovalAssignmentPage({super.key});
@@ -24,6 +26,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
   List<Map<String, dynamic>> rows = [], patterns = [];
   String query = '', project = '', title = 'กำหนดการอนุมัติ';
   bool loading = true, canManage = false, cards = false;
+  final Set<String> savingSwitches = {};
   String? error;
   int page = 0;
   static const pageSize = 10;
@@ -39,6 +42,427 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
     final menu = await NavigationMenuRepository().findMenu(menuCode: '68002');
     if (mounted && menu != null) setState(() => title = menu.name);
   }
+
+  Future<void> setApprovalEnabled(
+    Map<String, dynamic> row,
+    bool enabled,
+  ) async {
+    final code = row['code'] as String;
+    setState(() => savingSwitches.add(code));
+    try {
+      await api.put(
+        '/api/company/approval-assignment/${Uri.encodeComponent(code)}/enabled',
+        body: {'enabled': enabled},
+      );
+      if (!mounted) return;
+      setState(() => row['approvalEnabled'] = enabled);
+      showTimedSnackBar(context, message: 'บันทึกการเปิด–ปิดการอนุมัติแล้ว');
+      await load();
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกการเปิด–ปิดไม่สำเร็จ กรุณาลองใหม่',
+          error: true,
+        );
+    } finally {
+      if (mounted) setState(() => savingSwitches.remove(code));
+    }
+  }
+
+  Widget approvalSwitch(Map<String, dynamic> row) => Switch(
+    value: row['approvalEnabled'] != false,
+    activeThumbColor: businessCardOcrUi(context).primaryColor,
+    onChanged: canManage && !savingSwitches.contains(row['code'])
+        ? (value) => setApprovalEnabled(row, value)
+        : null,
+  );
+
+  Future<void> editPostApprovalEvents(Map<String, dynamic> row) async {
+    final path =
+        '/api/company/approval-assignment/${Uri.encodeComponent(row['code'])}/post-approval';
+    try {
+      final data = await api.get(path);
+      if (!mounted) return;
+      final selected = await showDialog<Set<String>>(
+        context: context,
+        builder: (_) => PostApprovalEventsDialog(
+          purchase: row['code'].toString() == '69002',
+          initial: (data['events'] as List).map((e) => '$e').toSet(),
+          canEdit: canEditOptions(row),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await api.put(path, body: {'events': selected.toList()});
+      if (mounted)
+        showTimedSnackBar(context, message: 'บันทึกเหตุการณ์หลังอนุมัติแล้ว');
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'ไม่สามารถกำหนดเหตุการณ์หลังอนุมัติได้',
+          error: true,
+        );
+    }
+  }
+
+  Widget postApprovalButton(Map<String, dynamic> row) => IconButton(
+    tooltip: 'กำหนดหลังอนุมัติ',
+    icon: const Icon(Icons.checklist),
+    onPressed: canEditOptions(row) ? () => editPostApprovalEvents(row) : null,
+  );
+
+  bool isSaveAndApprove(Map<String, dynamic> row) {
+    final type = '${row['patternType'] ?? ''}'.trim().toUpperCase();
+    final name = '${row['patternName'] ?? ''}';
+    return type == 'IMMEDIATE' ||
+        type == 'SAVE_AND_APPROVE' ||
+        name.contains('บันทึกและอนุมัติ');
+  }
+
+  bool canEditOptions(Map<String, dynamic> row) =>
+      canManage &&
+      row['approvalEnabled'] != false &&
+      !savingSwitches.contains(row['code']);
+
+  Widget immediateApprovalControl(Map<String, dynamic> row) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        tooltip: 'กำหนดพนักงานอนุมัติทันที',
+        icon: const Icon(Icons.person_outline),
+        onPressed:
+            canManage &&
+                row['approvalEnabled'] != false &&
+                const ['66001', '69002'].contains(row['code'])
+            ? () => editImmediateEmployees(row)
+            : null,
+      ),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: businessCardOcrUi(context).primaryColor.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          '${row['immediateCount'] ?? 0} คน',
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
+    ],
+  );
+
+  Future<void> editImmediateEmployees(Map<String, dynamic> row) async {
+    try {
+      final path =
+          '/api/company/approval-assignment/${Uri.encodeComponent(row['code'])}/immediate-employees';
+      final data = await api.get(path);
+      final employees = List<Map<String, dynamic>>.from(
+        data['employees'] as List,
+      );
+      final selected = employees
+          .where((e) => e['selected'] == true)
+          .map((e) => e['id'])
+          .toSet();
+      if (!mounted) return;
+      var term = '';
+      final departments =
+          employees
+              .map((e) => '${e['department'] ?? ''}'.trim())
+              .where((name) => name.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+      String? department = departments.isEmpty ? null : departments.first;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dc) => StatefulBuilder(
+          builder: (dc, update) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            title: Text('อนุมัติทันที · ${row['name']}'),
+            content: SizedBox(
+              width: 600,
+              height: 420,
+              child: Column(
+                children: [
+                  const Divider(),
+                  const Text(
+                    'พนักงานที่เลือกบันทึกเอกสารของตนเองแล้วอนุมัติทันที เฉพาะเมนูนี้',
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: department,
+                    isExpanded: true,
+                    decoration: ocrInput(dc, 'แผนก'),
+                    items: departments
+                        .map(
+                          (name) =>
+                              DropdownMenuItem(value: name, child: Text(name)),
+                        )
+                        .toList(),
+                    onChanged: (value) => update(() => department = value),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'ค้นหาพนักงาน / แผนก',
+                    ),
+                    onChanged: (v) =>
+                        update(() => term = v.trim().toLowerCase()),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final employee in employees.where(
+                          (e) =>
+                              (department == null ||
+                                  '${e['department'] ?? ''}'.trim() ==
+                                      department) &&
+                              '${e['name']} ${e['department']}'
+                                  .toLowerCase()
+                                  .contains(term),
+                        )) ...[
+                          CheckboxListTile(
+                            value: selected.contains(employee['id']),
+                            title: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text('${employee['name']}'),
+                                if ('${employee['department'] ?? ''}'
+                                    .trim()
+                                    .isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: businessCardOcrUi(
+                                        dc,
+                                      ).primaryColor.withValues(alpha: .12),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '${employee['department']}',
+                                      style: TextStyle(
+                                        color: businessCardOcrUi(
+                                          dc,
+                                        ).primaryColor,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            onChanged: (v) => update(() {
+                              if (v == true) {
+                                selected.add(employee['id']);
+                              } else {
+                                selected.remove(employee['id']);
+                              }
+                            }),
+                          ),
+                          const Divider(height: 1),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                onPressed: () => Navigator.pop(dc, false),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                onPressed: () => Navigator.pop(dc, true),
+                child: const Text('บันทึก'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (accepted != true) return;
+      await api.put(path, body: {'employeeIds': selected.toList()});
+      await load();
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกพนักงานอนุมัติทันทีไม่สำเร็จ',
+          error: true,
+        );
+    }
+  }
+
+  Future<void> configureDocumentActions(Map<String, dynamic> row) async {
+    var allowReturn = row['allowReturn'] == true;
+    var allowCancel = row['allowCancel'] == true;
+    var allowHold = row['allowHold'] == true;
+    var returnMode = row['returnRestartMode'] as String? ?? 'RESTART';
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('รูปแบบเอกสาร'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Divider(thickness: .6),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'ตีกลับ',
+                    style: TextStyle(fontSize: LaooTypography.inputText),
+                  ),
+                  value: allowReturn,
+                  onChanged: (v) => update(() => allowReturn = v == true),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: returnMode,
+                  decoration: ocrInput(context, 'ตีกลับและขออนุมัติใหม่'),
+                  style: TextStyle(
+                    fontSize: LaooTypography.comboBox,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'RESTART',
+                      child: Text('ย้อนลำดับที่ 1'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'CONTINUE',
+                      child: Text('ไม่ต้องย้อน'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'CHOOSE',
+                      child: Text('กำหนดเองทุกครั้ง'),
+                    ),
+                  ],
+                  onChanged: allowReturn
+                      ? (value) =>
+                            update(() => returnMode = value ?? returnMode)
+                      : null,
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'ยกเลิก',
+                    style: TextStyle(fontSize: LaooTypography.inputText),
+                  ),
+                  value: allowCancel,
+                  onChanged: (v) => update(() => allowCancel = v == true),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Hold',
+                    style: TextStyle(fontSize: LaooTypography.inputText),
+                  ),
+                  value: allowHold,
+                  onChanged: (v) => update(() => allowHold = v == true),
+                ),
+                const Divider(thickness: .6),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('ปิด'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, {
+                'allowReturn': allowReturn,
+                'allowCancel': allowCancel,
+                'allowHold': allowHold,
+                'returnRestartMode': returnMode,
+              }),
+              child: const Text('บันทึก'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    try {
+      await api.put(
+        '/api/company/approval-assignment/${Uri.encodeComponent(row['code'] as String)}/document-actions',
+        body: selected,
+      );
+      if (!mounted) return;
+      setState(() => row.addAll(selected));
+      showTimedSnackBar(context, message: 'บันทึกรูปแบบเอกสารแล้ว');
+    } catch (_) {
+      if (mounted)
+        showTimedSnackBar(
+          context,
+          message: 'บันทึกรูปแบบเอกสารไม่สำเร็จ',
+          error: true,
+        );
+    }
+  }
+
+  Widget documentActionsButton(Map<String, dynamic> row) => IconButton(
+    tooltip: 'กำหนดรูปแบบเอกสาร',
+    onPressed: canEditOptions(row) ? () => configureDocumentActions(row) : null,
+    icon: const Icon(Icons.tune_outlined),
+  );
+
+  Widget delegationScope(Map<String, dynamic> row) => DropdownButton<String>(
+    value: row['delegateScope'] as String? ?? 'NONE',
+    isExpanded: true,
+    items: const [
+      DropdownMenuItem(value: 'NONE', child: Text('ไม่ได้')),
+      DropdownMenuItem(value: 'DEPARTMENT', child: Text('แผนกเดียวกัน')),
+      DropdownMenuItem(value: 'DIVISION', child: Text('ฝ่ายเดียวกัน')),
+    ],
+    onChanged: !canEditOptions(row) || savingSwitches.contains(row['code'])
+        ? null
+        : (value) async {
+            if (value == null) return;
+            final code = row['code'] as String;
+            setState(() => savingSwitches.add(code));
+            try {
+              await api.put(
+                '/api/company/approval-assignment/${Uri.encodeComponent(code)}/delegate-scope',
+                body: {'scope': value},
+              );
+              if (mounted) {
+                setState(() => row['delegateScope'] = value);
+                showTimedSnackBar(context, message: 'ทำรายการสำเร็จ');
+              }
+            } catch (_) {
+              if (mounted)
+                showTimedSnackBar(
+                  context,
+                  message: 'บันทึกการส่งแทนไม่สำเร็จ',
+                  error: true,
+                );
+            } finally {
+              if (mounted) setState(() => savingSwitches.remove(code));
+            }
+          },
+  );
 
   @override
   void dispose() {
@@ -193,6 +617,20 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
     }
   }
 
+  Future<void> configureEnding(Map<String, dynamic> row) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => ApprovalEndingDialog(
+        api: api,
+        menuCode: row['code'] as String,
+        menuName: '${row['name']}',
+        canManage: canManage,
+      ),
+    );
+    if (saved == true && mounted)
+      showTimedSnackBar(context, message: 'บันทึกคำลงท้ายเรียบร้อยแล้ว');
+  }
+
   Future<void> configurePersonal(Map<String, dynamic> row) async {
     final result = await showDialog<bool>(
       context: context,
@@ -202,26 +640,40 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         menuName: row['name'] as String,
       ),
     );
+    if (mounted) await load();
     if (mounted && result == true) {
       showTimedSnackBar(
         context,
         message: 'บันทึกการอนุมัติเฉพาะบุคคลเรียบร้อยแล้ว',
       );
-      await load();
     }
   }
 
   Widget personalAction(Map<String, dynamic> row, {bool card = false}) {
     final primary = businessCardOcrUi(context).primaryColor;
     final count = (row['personalCount'] as num?)?.toInt() ?? 0;
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
+    final lockedBySaveAndApprove = isSaveAndApprove(row);
+    final canConfigure = canEditOptions(row);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        TextButton(
-          onPressed: canManage ? () => configurePersonal(row) : null,
-          child: Text(card ? 'เฉพาะบุคคล' : 'กำหนด'),
-        ),
+        if (card)
+          TextButton(
+            onPressed: canConfigure ? () => configurePersonal(row) : null,
+            child: const Text('เฉพาะบุคคล'),
+          )
+        else
+          IconButton(
+            tooltip: lockedBySaveAndApprove
+                ? 'บันทึกและอนุมัติทันทีไม่รองรับการกำหนดเฉพาะบุคคล'
+                : 'กำหนดการอนุมัติเฉพาะบุคคล',
+            onPressed: canConfigure ? () => configurePersonal(row) : null,
+            icon: Icon(
+              Icons.person_outline,
+              color: canConfigure ? primary : null,
+            ),
+          ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(
@@ -275,19 +727,26 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         menuScope: WorkspaceMenuScope.company,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // Minimum widths include the column padding and both action controls.
-            const columnWidths = <double>[90, 160, 100, 130, 130, 145, 180];
+            const columnWidths = <double>[
+              72,
+              55,
+              110,
+              90,
+              130,
+              90,
+              65,
+              95,
+              120,
+              100,
+              150,
+              120,
+              135,
+            ];
             final tableWidth =
                 constraints.maxWidth -
                 2 * LaooLayout.cardMargin -
                 2 * LaooLayout.cardPadding;
-            final textScale = MediaQuery.textScalerOf(
-              context,
-            ).scale(1).clamp(1.0, double.infinity);
-            final minimumTableWidth =
-                columnWidths.reduce((a, b) => a + b) * textScale;
-            final forceCards =
-                tableWidth < 600 || tableWidth < minimumTableWidth;
+            final forceCards = tableWidth < 1150;
             final showCards = forceCards || cards;
             final tokens = businessCardOcrUi(context);
             return Padding(
@@ -322,6 +781,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           SizedBox(
+                            height: 48,
                             width:
                                 (constraints.maxWidth -
                                         2 * LaooLayout.cardMargin -
@@ -341,25 +801,31 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                               }),
                             ),
                           ),
-                          FilledButton.icon(
-                            style: filterActionHeightStyle(height),
-                            onPressed: () => setState(() {
-                              query = search.text.trim();
-                              page = 0;
-                            }),
-                            icon: const Icon(Icons.search),
-                            label: const Text('ค้นหา'),
+                          SizedBox(
+                            height: 50,
+                            child: FilledButton.icon(
+                              style: filterActionHeightStyle(50),
+                              onPressed: () => setState(() {
+                                query = search.text.trim();
+                                page = 0;
+                              }),
+                              icon: const Icon(Icons.search),
+                              label: const Text('ค้นหา'),
+                            ),
                           ),
-                          OutlinedButton.icon(
-                            style: filterActionHeightStyle(height),
-                            onPressed: () => setState(() {
-                              search.clear();
-                              query = '';
-                              project = '';
-                              page = 0;
-                            }),
-                            icon: const Icon(Icons.filter_alt_off_outlined),
-                            label: const Text('ล้าง Filter'),
+                          SizedBox(
+                            height: 50,
+                            child: OutlinedButton.icon(
+                              style: filterActionHeightStyle(50),
+                              onPressed: () => setState(() {
+                                search.clear();
+                                query = '';
+                                project = '';
+                                page = 0;
+                              }),
+                              icon: const Icon(Icons.filter_alt_off_outlined),
+                              label: const Text('ล้าง Filter'),
+                            ),
                           ),
                           SizedBox(
                             width:
@@ -401,6 +867,12 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                     ),
                   ),
                   const SizedBox(height: LaooLayout.cardSpacing),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'ค่าการเปิด–ปิดจะนำไปใช้เมื่อเชื่อมขั้นตอนอนุมัติของแต่ละเมนูแล้ว',
+                    ),
+                  ),
                   Expanded(
                     child: Card(
                       margin: EdgeInsets.zero,
@@ -443,7 +915,8 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                       ),
                                                     ),
                                                     TextButton(
-                                                      onPressed: canManage
+                                                      onPressed:
+                                                          canEditOptions(row)
                                                           ? () => configure(row)
                                                           : null,
                                                       child: const Text(
@@ -453,8 +926,54 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                                   ],
                                                 ),
                                                 personalAction(row, card: true),
+                                                Row(
+                                                  children: [
+                                                    const Text('หลังอนุมัติ'),
+                                                    postApprovalButton(row),
+                                                  ],
+                                                ),
+                                                TextButton.icon(
+                                                  onPressed: () =>
+                                                      configureEnding(row),
+                                                  icon: const Icon(
+                                                    Icons.edit_note_outlined,
+                                                  ),
+                                                  label: const Text('ลงท้าย'),
+                                                ),
                                                 const SizedBox(height: 6),
                                                 Text('ระบบ: ${row['project']}'),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Text(
+                                                      'เปิดใช้งานอนุมัติ',
+                                                    ),
+                                                    approvalSwitch(row),
+                                                  ],
+                                                ),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Text('อนุมัติทันที'),
+                                                    immediateApprovalControl(
+                                                      row,
+                                                    ),
+                                                  ],
+                                                ),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Text('รูปแบบ'),
+                                                    documentActionsButton(row),
+                                                  ],
+                                                ),
+                                                SizedBox(
+                                                  width: 200,
+                                                  child: delegationScope(row),
+                                                ),
                                                 const SizedBox(height: 6),
                                                 Text(
                                                   'เงื่อนไข: ${row['patternName'] ?? 'ยังไม่กำหนด'}',
@@ -474,90 +993,159 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                                       },
                                     )
                                   : SingleChildScrollView(
-                                      child: DataTable(
-                                        horizontalMargin: 8,
-                                        columnSpacing: 20,
-                                        headingRowColor: WidgetStatePropertyAll(
-                                          tokens.primaryColor.withValues(
-                                            alpha: .12,
+                                      scrollDirection: Axis.horizontal,
+                                      child: SizedBox(
+                                        width: tableWidth,
+                                        child: SingleChildScrollView(
+                                          child: DataTable(
+                                            horizontalMargin: 4,
+                                            columnSpacing: 6,
+                                            headingRowColor:
+                                                WidgetStatePropertyAll(
+                                                  tokens.primaryColor
+                                                      .withValues(alpha: .12),
+                                                ),
+                                            headingTextStyle: TextStyle(
+                                              color: tokens.primaryColor,
+                                              fontSize:
+                                                  LaooTypography.tableHeader,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                            dividerThickness: .6,
+                                            columns: [
+                                              for (final (index, label)
+                                                  in <String>[
+                                                    'เปิดใช้งาน',
+                                                    'กำหนดค่า',
+                                                    'เฉพาะบุคคล',
+                                                    'ระบบ',
+                                                    'อนุมัติทันที',
+                                                    'หลังอนุมัติ',
+                                                    'รูปแบบ',
+                                                    'ส่งแทน',
+                                                    'เมนู',
+                                                    'ลงท้าย',
+                                                    'เงื่อนไข',
+                                                    'ผู้กำหนดค่าล่าสุด',
+                                                    'วันที่-เวลากำหนดล่าสุด',
+                                                  ].indexed)
+                                                DataColumn(
+                                                  columnWidth: FlexColumnWidth(
+                                                    columnWidths[index],
+                                                  ),
+                                                  label: Expanded(
+                                                    child: Tooltip(
+                                                      message: label,
+                                                      child: Text(
+                                                        label,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                            rows: visible
+                                                .map(
+                                                  (row) => DataRow(
+                                                    cells: [
+                                                      DataCell(
+                                                        approvalSwitch(row),
+                                                      ),
+                                                      DataCell(
+                                                        IconButton(
+                                                          tooltip:
+                                                              'กำหนดการอนุมัติ',
+                                                          onPressed:
+                                                              canEditOptions(
+                                                                row,
+                                                              )
+                                                              ? () => configure(
+                                                                  row,
+                                                                )
+                                                              : null,
+                                                          icon: Icon(
+                                                            Icons
+                                                                .settings_outlined,
+                                                            color:
+                                                                canEditOptions(
+                                                                  row,
+                                                                )
+                                                                ? tokens
+                                                                      .primaryColor
+                                                                : null,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        personalAction(row),
+                                                      ),
+                                                      DataCell(
+                                                        _tableText(
+                                                          '${row['project']}',
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        immediateApprovalControl(
+                                                          row,
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        postApprovalButton(row),
+                                                      ),
+                                                      DataCell(
+                                                        documentActionsButton(
+                                                          row,
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        delegationScope(row),
+                                                      ),
+                                                      DataCell(
+                                                        _tableText(
+                                                          '${row['name']}',
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        IconButton(
+                                                          tooltip:
+                                                              'กำหนดคำลงท้าย',
+                                                          onPressed: () =>
+                                                              configureEnding(
+                                                                row,
+                                                              ),
+                                                          icon: Icon(
+                                                            Icons
+                                                                .edit_note_outlined,
+                                                            color: tokens
+                                                                .primaryColor,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        _tableText(
+                                                          '${row['patternName'] ?? 'ยังไม่กำหนด'}',
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        _tableText(
+                                                          '${row['updatedByName'] ?? '-'}',
+                                                        ),
+                                                      ),
+                                                      DataCell(
+                                                        _tableText(
+                                                          _formatUpdatedAt(
+                                                            row['updatedAt'],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                )
+                                                .toList(),
                                           ),
                                         ),
-                                        headingTextStyle: TextStyle(
-                                          color: tokens.primaryColor,
-                                          fontSize: LaooTypography.tableHeader,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                        dividerThickness: .6,
-                                        columns: [
-                                          for (final (index, label) in <String>[
-                                            'กำหนดค่า',
-                                            'เฉพาะบุคคล',
-                                            'ระบบ',
-                                            'เมนู',
-                                            'เงื่อนไข',
-                                            'ผู้กำหนดค่าล่าสุด',
-                                            'วันที่-เวลากำหนดล่าสุด',
-                                          ].indexed)
-                                            DataColumn(
-                                              columnWidth: FlexColumnWidth(
-                                                columnWidths[index],
-                                              ),
-                                              label: Expanded(
-                                                child: Text(
-                                                  label,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                        rows: visible
-                                            .map(
-                                              (row) => DataRow(
-                                                cells: [
-                                                  DataCell(
-                                                    TextButton(
-                                                      onPressed: canManage
-                                                          ? () => configure(row)
-                                                          : null,
-                                                      child: const Text(
-                                                        'กำหนด',
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  DataCell(personalAction(row)),
-                                                  DataCell(
-                                                    _tableText(
-                                                      '${row['project']}',
-                                                    ),
-                                                  ),
-                                                  DataCell(
-                                                    _tableText(
-                                                      '${row['name']}',
-                                                    ),
-                                                  ),
-                                                  DataCell(
-                                                    _tableText(
-                                                      '${row['patternName'] ?? 'ยังไม่กำหนด'}',
-                                                    ),
-                                                  ),
-                                                  DataCell(
-                                                    _tableText(
-                                                      '${row['updatedByName'] ?? '-'}',
-                                                    ),
-                                                  ),
-                                                  DataCell(
-                                                    _tableText(
-                                                      _formatUpdatedAt(
-                                                        row['updatedAt'],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            )
-                                            .toList(),
                                       ),
                                     ),
                             ),
