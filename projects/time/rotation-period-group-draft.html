@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ต้นแบบกำหนดกะตามรอบ</title>
+<style>
+:root{--primary:#603bb4;--pale:#eee9f7;--border:#ddd7e8;--text:#25302d;--muted:#606b66}
+*{box-sizing:border-box}body{margin:0;background:#f8f9fb;color:var(--text);font:16px/1.5 "Noto Sans Thai",Tahoma,Arial,sans-serif}
+main{max-width:1400px;margin:auto;padding:24px}section{background:#fff;border-radius:4px;padding:16px;margin-bottom:8px}
+header,.bar,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}h1,h2,h3,p{margin:0}h1{font-size:20px}h2{font-size:20px}h3{font-size:16px}
+button,input,select{font:inherit;border:1px solid var(--border);border-radius:4px;background:#fff;color:var(--text);padding:10px;min-height:46px}
+button{cursor:pointer;color:var(--primary);font-size:14px;font-weight:600}button.primary{background:var(--primary);color:white}button:hover{background:var(--pale)}button.primary:hover{background:#4c2a9b}
+label{display:grid;gap:4px;color:var(--primary);font-size:14px}small,.muted{color:var(--muted)}.hint{font-size:13px;color:var(--muted)}
+.scroll{max-width:100%;overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:12px;text-align:left;border-bottom:.6px solid var(--border)}th{background:var(--pale);color:var(--primary);white-space:nowrap}td select{min-width:150px}
+dialog{border:0;border-radius:4px;padding:0;width:min(1200px,96vw);max-height:92dvh;color:var(--text)}dialog::backdrop{background:#0007}dialog[open]{display:flex;flex-direction:column}
+dialog header,dialog footer{padding:14px 20px;border-bottom:1px solid var(--border)}dialog footer{border:0;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end}.body{padding:16px 20px;overflow:auto}
+.card{border:1px solid var(--border);border-radius:4px;padding:14px;margin:14px 0}.card h3{margin-bottom:10px}.group-options{display:flex;gap:18px;flex-wrap:wrap}.group-options label{display:flex;align-items:center;color:var(--text)}.group-options input{min-height:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.grid label select{width:100%}.error{color:#ba1b24}.status{color:#176c52}
+@media(max-width:600px){main{padding:8px}section{padding:12px}.listing thead{display:none}.listing tr,.listing td{display:block}.listing td{border:0;padding:4px}.listing tr{padding:10px 0;border-bottom:.6px solid var(--border)}dialog header,dialog footer,.body{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<p class="hint">ต้นแบบหน้าจอ · ใช้ข้อมูลสมมติ · ข้อมูลเริ่มใหม่เมื่อโหลดหน้า</p>
+<section><header><h1>▦ รอบการลงเวลา ☆</h1><button class="primary" type="button">＋ เพิ่ม</button></header></section>
+<section class="bar"><input id="search" placeholder="ค้นหาชื่อรอบ" aria-label="ค้นหาชื่อรอบ"><button id="searchButton">ค้นหา</button><button id="resetSearch">ล้าง Filter</button><label>ปี<select id="yearFilter"><option>2026</option><option>2027</option></select></label></section>
+<section><div class="scroll"><table class="listing"><thead><tr><th>ชื่อรูปแบบ</th><th>ปี</th><th>รูปแบบ</th><th>จัดการ</th></tr></thead><tbody id="list"></tbody></table></div></section>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle">
+<header><h2 id="editorTitle">กำหนดกะกลุ่มตามรอบ</h2><button id="closeEditor" aria-label="ปิด">✕</button></header>
+<div class="body">
+<p id="summary"></p>
+<h3>ช่วงวันที่สลับกะ</h3><p class="hint">กดกำหนดในช่วงวันที่ เพื่อเลือกกะของแต่ละกลุ่ม</p>
+<div class="scroll" id="matrix"></div><p id="status" class="status" role="status"></p>
+</div><footer><button id="cancel">ปิด</button></footer>
+</dialog>
+<dialog id="period" aria-labelledby="periodTitle"><header><h2 id="periodTitle">กำหนดกะแต่ละกลุ่ม</h2><button id="closePeriod" aria-label="ปิด">✕</button></header>
+<div class="body"><p id="periodInfo"></p><label>ค้นหากลุ่ม<input id="groupSearch" placeholder="ค้นหาชื่อกลุ่ม"></label><div class="scroll" id="groupTable"></div><p id="periodError" class="error" role="alert"></p></div>
+<footer><button id="cancelPeriod">ยกเลิก</button><button class="primary" id="reviewPeriod">ตรวจสอบก่อนบันทึก</button></footer></dialog>
+<dialog id="confirmation" aria-labelledby="confirmTitle"><header><h2 id="confirmTitle">ยืนยันบันทึกกะกลุ่ม</h2></header><div class="body"><p id="confirmText"></p><div class="scroll" id="confirmTable"></div><p class="hint">ตัวอย่างนี้จำลองการบันทึกในหน้าจอ</p></div><footer><button id="back">ย้อนกลับ</button><button class="primary" id="confirmSave">ยืนยันบันทึก</button></footer></dialog>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const groups=['ผลิตกลุ่ม 1','ผลิตกลุ่ม 2','ทีมพยาบาล A','ทีมพยาบาล B'];
+const shifts=['กะเช้า','กะบ่าย','กะดึก'];
+const patterns=[
+  {id:'interval',name:'สลับทุก 15 วัน',rule:'สลับทุก N วัน'},
+  {id:'monthly',name:'สลับทุกวันที่ 5, 20',rule:'ช่วงวันที่ประจำเดือน'}
+];
+const days=86400000;
+const number=iso=>Date.parse(iso+'T00:00:00Z')/days;
+const iso=d=>new Date(d*days).toISOString().slice(0,10);
+const format=d=>iso(d).split('-').reverse().join('/');
+const values=new Map(),selected=new Set([0,1]);
+let current=null, year=2026, draft=new Map(), order=[0,1,2], starts={0:0,1:1,2:0,3:1};
+function spans(pattern,y){
+  const first=number(y+'-01-01'),last=number(y+'-12-31'), anchor=number('2026-12-01');
+  let start=pattern.id==='interval'?anchor:number('2026-12-05');
+  function next(d){if(pattern.id==='interval')return d+15;const v=new Date(d*days);return number(v.getUTCFullYear()+'-'+String(v.getUTCMonth()+1).padStart(2,'0')+'-'+String(v.getUTCDate()<20?20:5).padStart(2,'0'))+(v.getUTCDate()<20?0:(number(new Date(Date.UTC(v.getUTCFullYear(),v.getUTCMonth()+1,5)).toISOString().slice(0,10))-number(v.getUTCFullYear()+'-'+String(v.getUTCMonth()+1).padStart(2,'0')+'-05')))}
+  while(start<first) start=next(start);
+  const result=[];while(start<=last){const n=next(start);result.push({start,end:n-1});start=n}return result;
+}
+function key(s,g){return current.id+'|'+s.start+'|'+g}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function list(){const q=el('search').value.trim();el('list').innerHTML=patterns.filter(p=>p.name.includes(q)).map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+el('yearFilter').value+'</td><td>'+p.rule+'</td><td><button data-open="'+p.id+'">กำหนดกะกลุ่ม</button></td></tr>').join('')}
+function selectOptions(value){return '<option value="">เลือกกะ</option>'+shifts.map((s,i)=>'<option value="'+i+'" '+(value===i?'selected':'')+'>'+s+'</option>').join('')}
+let period=null;
+function drawTable(){const rows=spans(current,year);el('matrix').innerHTML='<table><thead><tr><th>ID</th><th>วันที่เริ่ม</th><th>วันที่สิ้นสุด</th><th>กำหนดแล้ว</th><th>จัดการ</th></tr></thead><tbody>'+rows.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+format(s.start)+'</td><td>'+format(s.end)+'</td><td>'+groups.filter((g,j)=>values.has(key(s,j))).length+' กลุ่ม</td><td><button data-period="'+s.start+'">กำหนด</button></td></tr>').join('')+'</tbody></table>'}
+function drawGroupTable(){const q=el('groupSearch').value.trim();el('groupTable').innerHTML='<table><thead><tr><th>กลุ่มตารางทำงาน</th><th>กะที่กำหนด</th></tr></thead><tbody>'+groups.map((g,i)=>({g,i})).filter(x=>x.g.includes(q)).map(x=>'<tr><td>'+x.g+'</td><td><select data-group="'+x.i+'" aria-label="กะของ '+x.g+'">'+selectOptions(draft.get(key(period,x.i)))+'</select></td></tr>').join('')+'</tbody></table>'}
+function openEditor(id){current=patterns.find(p=>p.id===id);year=Number(el('yearFilter').value);el('summary').textContent=current.name+' · ปี '+year;el('status').textContent='';drawTable();el('editor').showModal()}
+function openPeriod(day){period=spans(current,year).find(s=>s.start===Number(day));draft=new Map(values);el('groupSearch').value='';el('periodError').textContent='';el('periodInfo').textContent=current.name+' · '+format(period.start)+' – '+format(period.end);drawGroupTable();el('period').showModal()}
+el('list').onclick=e=>{if(e.target.dataset.open)openEditor(e.target.dataset.open)};
+el('searchButton').onclick=list;el('search').onkeydown=e=>{if(e.key==='Enter')list()};el('resetSearch').onclick=()=>{el('search').value='';el('yearFilter').value='2026';list()};el('yearFilter').onchange=list;
+el('matrix').onclick=e=>{if(e.target.dataset.period)openPeriod(e.target.dataset.period)};
+el('groupSearch').oninput=drawGroupTable;
+el('groupTable').onchange=e=>{if(e.target.dataset.group===undefined)return;const k=key(period,Number(e.target.dataset.group));if(e.target.value==='')draft.delete(k);else draft.set(k,Number(e.target.value))};
+el('reviewPeriod').onclick=()=>{const chosen=groups.map((g,i)=>i).filter(i=>draft.has(key(period,i)));if(!chosen.length){el('periodError').textContent='กรุณากำหนดกะอย่างน้อยหนึ่งกลุ่ม';return}el('periodError').textContent='';el('confirmText').textContent=current.name+' · '+format(period.start)+' – '+format(period.end);el('confirmTable').innerHTML='<table><thead><tr><th>กลุ่มตารางทำงาน</th><th>กะ</th></tr></thead><tbody>'+chosen.map(g=>'<tr><td>'+groups[g]+'</td><td>'+shifts[draft.get(key(period,g))]+'</td></tr>').join('')+'</tbody></table>';el('confirmation').showModal()};
+el('confirmSave').onclick=()=>{for(let i=0;i<groups.length;i++){const k=key(period,i);if(draft.has(k))values.set(k,draft.get(k));else values.delete(k)}el('confirmation').close();el('period').close();drawTable();el('status').textContent='บันทึกตัวอย่างแล้ว'};
+el('back').onclick=()=>el('confirmation').close();el('closePeriod').onclick=el('cancelPeriod').onclick=()=>el('period').close();el('closeEditor').onclick=el('cancel').onclick=()=>el('editor').close();
+list();
+</script>
+</body>
+</html>

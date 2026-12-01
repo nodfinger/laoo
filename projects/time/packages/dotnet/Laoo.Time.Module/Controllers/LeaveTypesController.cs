@@ -9,7 +9,7 @@ using Microsoft.Extensions.Configuration;
 namespace LaooTimeModule.Controllers;
 
 public sealed record LeaveTypeSaveRequest(
-    string LeaveTypeCode, string LeaveTypeName, string UnitCode, bool IsPaid,
+    string? LeaveTypeCode, string LeaveTypeName, string UnitCode, bool IsPaid,
     bool RequireRemark, bool RequireEvidence, bool IsActive, string? RowVersion);
 
 [ApiController]
@@ -90,7 +90,9 @@ WHERE L.CompanyID=@C AND L.LeaveTypeID=@ID AND L.RowVersion=CONVERT(binary(8),@V
     private async Task<IActionResult> Save(long? id, LeaveTypeSaveRequest request, CancellationToken token)
     {
         if (!Scope(out var companyId, out var userId)) return Forbid();
-        var code = Clean(request.LeaveTypeCode)?.ToUpperInvariant(); var name = Clean(request.LeaveTypeName); var unit = Clean(request.UnitCode)?.ToUpperInvariant();
+        var code = Clean(request.LeaveTypeCode)?.ToUpperInvariant();
+        if (!id.HasValue && code is null) code = $"LT_{Guid.NewGuid():N}".ToUpperInvariant();
+        var name = Clean(request.LeaveTypeName); var unit = Clean(request.UnitCode)?.ToUpperInvariant();
         if (code is null || code.Length > 50 || name is null || name.Length > 200 || unit is not ("DAY" or "MINUTE")) return BadRequest(new { message = "กรุณาระบุรหัส ชื่อ และหน่วยสิทธิ์ลาให้ถูกต้อง" });
         if (id.HasValue && !RowVersion(request.RowVersion)) return BadRequest(new { message = "ไม่พบ Version ของข้อมูล กรุณาโหลดใหม่" });
         await using var c = await Open(token); if (!await CrudScreen(c, token) || !await Can(c, id.HasValue ? "EDIT" : "CREATE", token)) return Forbid();

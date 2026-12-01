@@ -334,25 +334,43 @@ class _LeaveBalancePageState extends State<LeaveBalancePage> {
     List<Map<String, dynamic>> options,
     ValueChanged<int?> onChanged, {
     double width = 220,
-  }) => SizedBox(
-    width: width,
-    child: DropdownButtonFormField<int?>(
-      key: ValueKey('$label-$value-${options.length}'),
-      initialValue: value,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: label),
-      items: [
-        const DropdownMenuItem<int?>(value: null, child: Text('ทั้งหมด')),
-        ...options.map(
-          (item) => DropdownMenuItem<int?>(
-            value: (item['id'] as num).toInt(),
-            child: Text('${item['code']} — ${item['name']}'),
+  }) {
+    final selected = options.where(
+      (item) => (item['id'] as num).toInt() == value,
+    );
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        onTap: () async {
+          final result = await showDialog<int>(
+            context: context,
+            builder: (_) => _LeaveFilterLookup(
+              title: label,
+              options: options,
+              departments: label == 'พนักงาน'
+                  ? _units.where((x) => x['type'] == 'DEP').toList()
+                  : const [],
+              initialDepartment: label == 'พนักงาน' ? _departmentId : null,
+            ),
+          );
+          if (result != null && mounted)
+            onChanged(result == -1 ? null : result);
+        },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: const Icon(Icons.search),
+          ),
+          child: Text(
+            selected.isEmpty ? 'ทั้งหมด' : '${selected.first['name']}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: timeUiTokens.tableStyle,
           ),
         ),
-      ],
-      onChanged: onChanged,
-    ),
-  );
+      ),
+    );
+  }
 
   void _clearFilters() {
     _search.clear();
@@ -370,4 +388,124 @@ class _LeaveBalancePageState extends State<LeaveBalancePage> {
       (value as List? ?? const [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList(growable: false);
+}
+
+class _LeaveFilterLookup extends StatefulWidget {
+  const _LeaveFilterLookup({
+    required this.title,
+    required this.options,
+    required this.departments,
+    this.initialDepartment,
+  });
+  final String title;
+  final List<Map<String, dynamic>> options, departments;
+  final int? initialDepartment;
+  @override
+  State<_LeaveFilterLookup> createState() => _LeaveFilterLookupState();
+}
+
+class _LeaveFilterLookupState extends State<_LeaveFilterLookup> {
+  final search = TextEditingController();
+  int? department;
+  @override
+  void initState() {
+    super.initState();
+    department = widget.initialDepartment;
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final term = search.text.trim().toLowerCase();
+    final items = widget.options.where((item) {
+      final name = '${item['name'] ?? ''}'.toLowerCase();
+      final nickname = '${item['nickName'] ?? ''}'.toLowerCase();
+      return (department == null ||
+              (item['departmentId'] as num?)?.toInt() == department) &&
+          (term.isEmpty || name.contains(term) || nickname.contains(term));
+    }).toList();
+    return TimeActionDialog(
+      icon: Icons.search,
+      title: 'เลือก${widget.title}',
+      maxWidth: 700,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.departments.isNotEmpty) ...[
+            DropdownButtonFormField<int?>(
+              initialValue: department,
+              isExpanded: true,
+              style: timeUiTokens.tableStyle,
+              decoration: const InputDecoration(labelText: 'แผนก'),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('ทุกแผนก'),
+                ),
+                ...widget.departments.map(
+                  (item) => DropdownMenuItem<int?>(
+                    value: (item['id'] as num).toInt(),
+                    child: Text(
+                      '${item['name']}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+              onChanged: (value) => setState(() => department = value),
+            ),
+            SizedBox(height: timeUiTokens.popupFieldSpacing),
+          ],
+          TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            style: timeUiTokens.inputStyle,
+            decoration: InputDecoration(
+              labelText: widget.title == 'พนักงาน'
+                  ? 'ค้นหาชื่อหรือชื่อเล่น'
+                  : 'ค้นหาชื่อ',
+              prefixIcon: const Icon(Icons.search),
+            ),
+          ),
+          SizedBox(height: timeUiTokens.itemSpacing),
+          SizedBox(
+            height: 320,
+            child: ListView.separated(
+              itemCount: items.length + 1,
+              separatorBuilder: (_, _) =>
+                  Divider(height: 1, color: timeUiTokens.borderColor),
+              itemBuilder: (context, index) {
+                if (index == 0)
+                  return ListTile(
+                    title: Text('ทั้งหมด', style: timeUiTokens.tableStyle),
+                    onTap: () => Navigator.pop(context, -1),
+                  );
+                final item = items[index - 1];
+                return ListTile(
+                  title: Text(
+                    '${item['name']}',
+                    style: timeUiTokens.tableStyle,
+                  ),
+                  onTap: () =>
+                      Navigator.pop(context, (item['id'] as num).toInt()),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ปิด'),
+        ),
+      ],
+    );
+  }
 }

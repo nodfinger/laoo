@@ -52,4 +52,13 @@ class EmployeeTimeSettingsRepository {
   ) async {
     await api.put('$path/$employeeId', body: request.toJson());
   }
+
+  Future<List<Map<String, dynamic>>> history(int employeeId) async {
+    final data = Map<String, dynamic>.from(
+      await api.get('$path/$employeeId/history') as Map,
+    );
+    return (data['items'] as List? ?? [])
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
 }

@@ -18,7 +18,7 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
   List<Map<String, dynamic>> items = [];
   int total = 0, page = 1;
   bool? active = true;
-  bool loading = true, error = false;
+  bool loading = true, error = false, cards = false;
   String? message;
   bool get canCreate =>
       actions?['screenType'] == 1 && actions?['create'] == true;
@@ -111,9 +111,7 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
     if (!canDelete) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => TimeDeleteDialog(
-        itemLabel: '${item['leaveTypeCode']} — ${item['leaveTypeName']}',
-      ),
+      builder: (_) => TimeDeleteDialog(itemLabel: '${item['leaveTypeName']}'),
     );
     if (ok != true || !mounted) return;
     try {
@@ -140,13 +138,27 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
               api: api,
               menuCode: TimeMenuCodes.leaveTypes,
               caption: caption,
-              trailing: canCreate
-                  ? FilledButton.icon(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LaooListCardToggle(
+                    tokens: timeUiTokens.workspace,
+                    cards: cards,
+                    onChanged: (value) => setState(() => cards = value),
+                  ),
+                  if (canCreate) ...[
+                    SizedBox(width: timeUiTokens.itemSpacing),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        fixedSize: const Size.fromHeight(48),
+                      ),
                       onPressed: () => edit(),
                       icon: const Icon(Icons.add),
                       label: const Text('เพิ่ม'),
-                    )
-                  : null,
+                    ),
+                  ],
+                ],
+              ),
             ),
             filter: Wrap(
               spacing: timeUiTokens.itemSpacing,
@@ -168,6 +180,7 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
                   width: 180,
                   child: DropdownButtonFormField<bool?>(
                     initialValue: active,
+                    style: timeUiTokens.inputStyle,
                     decoration: const InputDecoration(labelText: 'สถานะ'),
                     items: const [
                       DropdownMenuItem(value: true, child: Text('ใช้งาน')),
@@ -197,6 +210,8 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
             ),
             table: loading
                 ? const Center(child: CircularProgressIndicator())
+                : cards
+                ? _buildCards()
                 : LayoutBuilder(
                     builder: (context, constraints) => SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -210,10 +225,19 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
                             fontWeight: FontWeight.w700,
                           ),
                           dataTextStyle: timeUiTokens.tableStyle,
+                          dividerThickness: 0.6,
+                          headingRowColor: WidgetStatePropertyAll(
+                            timeUiTokens.primaryColor.withValues(alpha: 0.10),
+                          ),
+                          border: TableBorder(
+                            horizontalInside: BorderSide(
+                              color: timeUiTokens.borderColor,
+                            ),
+                            bottom: BorderSide(color: timeUiTokens.borderColor),
+                          ),
                           columns: const [
                             LaooWorkspaceTableColumns.id,
                             DataColumn(label: Text('จัดการ')),
-                            DataColumn(label: Text('รหัส')),
                             DataColumn(label: Text('ประเภทการลา')),
                             DataColumn(label: Text('หน่วย')),
                             DataColumn(label: Text('ได้รับค่าจ้าง')),
@@ -250,7 +274,6 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
                                     ],
                                   ),
                                 ),
-                                DataCell(Text('${x['leaveTypeCode']}')),
                                 DataCell(Text('${x['leaveTypeName']}')),
                                 DataCell(
                                   Text(x['unitCode'] == 'DAY' ? 'วัน' : 'นาที'),
@@ -296,6 +319,52 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
       ),
     );
   }
+
+  Widget _buildCards() => ListView.separated(
+    padding: timeUiTokens.cardPadding,
+    itemCount: items.length,
+    separatorBuilder: (_, _) => SizedBox(height: timeUiTokens.itemSpacing),
+    itemBuilder: (context, index) {
+      final item = items[index];
+      return Card(
+        margin: EdgeInsets.zero,
+        child: ListTile(
+          leading: CircleAvatar(
+            backgroundColor: timeUiTokens.primaryColor.withValues(alpha: .1),
+            foregroundColor: timeUiTokens.primaryColor,
+            child: Text('${(page - 1) * timePageSize + index + 1}'),
+          ),
+          title: Text('${item['leaveTypeName']}'),
+          subtitle: Text(
+            '${item['unitCode'] == 'DAY' ? 'วัน' : 'นาที'} · '
+            '${item['isPaid'] == true ? 'ได้รับค่าจ้าง' : 'ไม่ได้รับค่าจ้าง'} · '
+            '${item['isActive'] == true ? 'ใช้งาน' : 'ไม่ใช้งาน'}',
+          ),
+          trailing: canEdit || canDelete
+              ? Wrap(
+                  children: [
+                    if (canEdit)
+                      IconButton(
+                        tooltip: 'แก้ไข',
+                        onPressed: () => edit(item),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    if (canDelete)
+                      IconButton(
+                        tooltip: 'ลบ',
+                        onPressed: () => remove(item),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                  ],
+                )
+              : null,
+        ),
+      );
+    },
+  );
 }
 
 class _LeaveTypeDialog extends StatefulWidget {
@@ -308,15 +377,12 @@ class _LeaveTypeDialog extends StatefulWidget {
 
 class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
   final key = GlobalKey<FormState>();
-  late final TextEditingController code, name;
+  late final TextEditingController name;
   late String unit;
   late bool paid, remark, evidence, active;
   @override
   void initState() {
     super.initState();
-    code = TextEditingController(
-      text: widget.item?['leaveTypeCode'] as String?,
-    );
     name = TextEditingController(
       text: widget.item?['leaveTypeName'] as String?,
     );
@@ -329,7 +395,6 @@ class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
 
   @override
   void dispose() {
-    code.dispose();
     name.dispose();
     super.dispose();
   }
@@ -355,14 +420,8 @@ class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
           ),
           SizedBox(height: timeUiTokens.popupFieldSpacing),
           TextFormField(
-            controller: code,
-            decoration: const InputDecoration(labelText: 'รหัสประเภทลา *'),
-            validator: (v) =>
-                v == null || v.trim().isEmpty ? 'กรุณาระบุข้อมูล' : null,
-          ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
-          TextFormField(
             controller: name,
+            style: timeUiTokens.inputStyle,
             decoration: const InputDecoration(labelText: 'ชื่อประเภทลา *'),
             validator: (v) =>
                 v == null || v.trim().isEmpty ? 'กรุณาระบุข้อมูล' : null,
@@ -370,6 +429,7 @@ class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
           SizedBox(height: timeUiTokens.popupFieldSpacing),
           DropdownButtonFormField<String>(
             initialValue: unit,
+            style: timeUiTokens.inputStyle,
             decoration: const InputDecoration(labelText: 'หน่วยสิทธิ์ลา'),
             items: const [
               DropdownMenuItem(value: 'DAY', child: Text('วัน')),
@@ -377,38 +437,42 @@ class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
             ],
             onChanged: (v) => setState(() => unit = v ?? 'DAY'),
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('ได้รับค่าจ้าง'),
-            value: paid,
-            onChanged: (v) => setState(() => paid = v ?? false),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('บังคับระบุหมายเหตุ'),
-            value: remark,
-            onChanged: (v) => setState(() => remark = v ?? false),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('บังคับแนบหลักฐาน'),
-            value: evidence,
-            onChanged: (v) => setState(() => evidence = v ?? false),
+          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 16,
+              children: [
+                _option('ได้รับค่าจ้าง', paid, (v) => setState(() => paid = v)),
+                _option(
+                  'บังคับระบุหมายเหตุ',
+                  remark,
+                  (v) => setState(() => remark = v),
+                ),
+                _option(
+                  'บังคับแนบหลักฐาน',
+                  evidence,
+                  (v) => setState(() => evidence = v),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     ),
     actions: [
       OutlinedButton(
+        style: OutlinedButton.styleFrom(fixedSize: const Size(124, 48)),
         onPressed: () => Navigator.pop(context),
         child: const Text('ยกเลิก'),
       ),
       FilledButton.icon(
+        style: FilledButton.styleFrom(fixedSize: const Size(124, 48)),
         onPressed: () {
           if (key.currentState?.validate() != true) return;
           Navigator.pop(context, {
             'id': widget.item?['id'],
-            'leaveTypeCode': code.text.trim(),
+            'leaveTypeCode': widget.item?['leaveTypeCode'],
             'leaveTypeName': name.text.trim(),
             'unitCode': unit,
             'isPaid': paid,
@@ -423,4 +487,16 @@ class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
       ),
     ],
   );
+
+  Widget _option(String label, bool value, ValueChanged<bool> onChanged) =>
+      InkWell(
+        onTap: () => onChanged(!value),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
+            Text(label),
+          ],
+        ),
+      );
 }
