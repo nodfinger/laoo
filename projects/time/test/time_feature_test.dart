@@ -11,7 +11,10 @@ void main() {
     expect(AppConfig.projectCode, 'LAOO_TIME');
     expect(AppConfig.apiBaseUrl, 'http://localhost:5080');
     expect(TimeMenuGroups.setup, '28');
-    expect(TimeRoutes.all, hasLength(33));
+    expect(TimeRoutes.all, hasLength(34));
+    expect(TimeRoutes.dutyRoster.menuCode, '27005');
+    expect(TimeRoutes.dutyRoster.screenType, 2);
+    expect(TimeRoutes.dutyRoster.routePath, '/company/time-duty-roster');
     expect(TimeRoutes.attendanceEvents.menuCode, '25001');
     expect(TimeRoutes.attendanceEvents.screenType, 3);
     expect(TimeRoutes.attendanceResults.menuCode, '25002');
@@ -56,8 +59,8 @@ void main() {
     expect(TimeRoutes.attendancePeriods.screenType, 3);
     expect(TimeRoutes.attendanceSummaryReport.menuCode, '29004');
     expect(TimeRoutes.attendanceSummaryReport.screenType, 3);
-    expect(TimeRoutes.implemented, hasLength(33));
-    expect(buildTimeFeatureRoutes(), hasLength(33));
+    expect(TimeRoutes.implemented, hasLength(34));
+    expect(buildTimeFeatureRoutes(), hasLength(34));
   });
 
   test(
