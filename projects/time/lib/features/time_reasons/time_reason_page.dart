@@ -37,6 +37,9 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
   bool get canEdit => actions?['screenType'] == 1 && actions?['edit'] == true;
   bool get canDelete =>
       actions?['screenType'] == 1 && actions?['delete'] == true;
+  bool get _compactReasons =>
+      widget.menuCode == TimeMenuCodes.onBehalfReasons ||
+      widget.menuCode == TimeMenuCodes.adjustmentReasons;
 
   @override
   void initState() {
@@ -103,6 +106,9 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
       barrierDismissible: false,
       builder: (_) => _ReasonDialog(
         caption: actions?['caption'] as String? ?? '',
+        compactOnBehalf: _compactReasons,
+        equalActionButtons: _compactReasons,
+        leftAlignOptions: _compactReasons,
         icon: widget.menuCode == TimeMenuCodes.onBehalfReasons
             ? Icons.person_add_alt_outlined
             : Icons.rule_outlined,
@@ -124,7 +130,9 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => TimeDeleteDialog(
-        itemLabel: '${row['reasonCode']} — ${row['reasonName']}',
+        itemLabel: _compactReasons
+            ? '${row['reasonName']}'
+            : '${row['reasonCode']} — ${row['reasonName']}',
       ),
     );
     if (ok != true || !mounted) return;
@@ -151,7 +159,11 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
             foregroundColor: timeUiTokens.primaryColor,
             child: Text('${(page - 1) * timePageSize + index + 1}'),
           ),
-          title: Text('${row['reasonCode']} — ${row['reasonName']}'),
+          title: Text(
+            _compactReasons
+                ? '${row['reasonName']}'
+                : '${row['reasonCode']} — ${row['reasonName']}',
+          ),
           subtitle: Text(
             '${row['requireRemark'] == true ? 'ต้องระบุหมายเหตุ' : 'ไม่บังคับหมายเหตุ'} · '
             '${row['requireEvidence'] == true ? 'ต้องแนบหลักฐาน' : 'ไม่บังคับหลักฐาน'}',
@@ -205,9 +217,16 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
                     cards: cards,
                     onChanged: (value) => setState(() => cards = value),
                   ),
+                  if (canCreate && _compactReasons)
+                    SizedBox(width: timeUiTokens.itemSpacing),
                   if (canCreate)
                     FilledButton.icon(
                       onPressed: () => edit(),
+                      style: _compactReasons
+                          ? FilledButton.styleFrom(
+                              fixedSize: const Size.fromHeight(48),
+                            )
+                          : null,
                       icon: const Icon(Icons.add),
                       label: const Text('เพิ่ม'),
                     ),
@@ -234,6 +253,7 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
                   width: 180,
                   child: DropdownButtonFormField<bool?>(
                     initialValue: active,
+                    style: _compactReasons ? timeUiTokens.inputStyle : null,
                     decoration: const InputDecoration(labelText: 'สถานะ'),
                     items: const [
                       DropdownMenuItem(value: true, child: Text('ใช้งาน')),
@@ -280,14 +300,15 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
                           headingRowColor: WidgetStatePropertyAll(
                             timeUiTokens.primaryColor.withValues(alpha: 0.10),
                           ),
-                          columns: const [
+                          columns: [
                             LaooWorkspaceTableColumns.id,
-                            DataColumn(label: Text('จัดการ')),
-                            DataColumn(label: Text('รหัส')),
-                            DataColumn(label: Text('ชื่อเหตุผล')),
-                            DataColumn(label: Text('หมายเหตุ')),
-                            DataColumn(label: Text('หลักฐาน')),
-                            DataColumn(label: Text('สถานะ')),
+                            const DataColumn(label: Text('จัดการ')),
+                            if (!_compactReasons)
+                              const DataColumn(label: Text('รหัส')),
+                            const DataColumn(label: Text('ชื่อเหตุผล')),
+                            const DataColumn(label: Text('หมายเหตุ')),
+                            const DataColumn(label: Text('หลักฐาน')),
+                            const DataColumn(label: Text('สถานะ')),
                           ],
                           rows: items
                               .map(
@@ -322,7 +343,8 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
                                         ],
                                       ),
                                     ),
-                                    DataCell(Text('${row['reasonCode']}')),
+                                    if (!_compactReasons)
+                                      DataCell(Text('${row['reasonCode']}')),
                                     DataCell(Text('${row['reasonName']}')),
                                     DataCell(
                                       Icon(
@@ -382,9 +404,19 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
 }
 
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog({required this.caption, required this.icon, this.value});
+  const _ReasonDialog({
+    required this.caption,
+    required this.icon,
+    required this.compactOnBehalf,
+    required this.equalActionButtons,
+    required this.leftAlignOptions,
+    this.value,
+  });
   final String caption;
   final IconData icon;
+  final bool compactOnBehalf;
+  final bool equalActionButtons;
+  final bool leftAlignOptions;
   final Map<String, dynamic>? value;
   @override
   State<_ReasonDialog> createState() => _ReasonDialogState();
@@ -425,6 +457,10 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            mainAxisAlignment:
+                widget.compactOnBehalf && !widget.leftAlignOptions
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
             children: [
               const Text('สถานะ'),
               const SizedBox(width: 8),
@@ -435,40 +471,77 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             ],
           ),
           SizedBox(height: timeUiTokens.popupFieldSpacing),
-          TextFormField(
-            controller: code,
-            decoration: const InputDecoration(labelText: 'รหัส *'),
-            validator: requiredText,
-          ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          if (!widget.compactOnBehalf) ...[
+            TextFormField(
+              controller: code,
+              decoration: const InputDecoration(labelText: 'รหัส *'),
+              validator: requiredText,
+            ),
+            SizedBox(height: timeUiTokens.popupFieldSpacing),
+          ],
           TextFormField(
             controller: name,
+            style: widget.compactOnBehalf ? timeUiTokens.inputStyle : null,
             decoration: const InputDecoration(labelText: 'ชื่อเหตุผล *'),
             validator: requiredText,
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('บังคับระบุหมายเหตุ'),
-            value: requireRemark,
-            onChanged: (value) =>
-                setState(() => requireRemark = value ?? false),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('บังคับแนบหลักฐาน'),
-            value: requireEvidence,
-            onChanged: (value) =>
-                setState(() => requireEvidence = value ?? false),
-          ),
+          if (widget.compactOnBehalf) const SizedBox(height: 12),
+          if (widget.compactOnBehalf)
+            Align(
+              alignment: widget.leftAlignOptions
+                  ? Alignment.centerLeft
+                  : Alignment.center,
+              child: Wrap(
+                spacing: 16,
+                children: [
+                  _checkOption(
+                    'บังคับระบุหมายเหตุ',
+                    requireRemark,
+                    (value) => setState(() => requireRemark = value),
+                  ),
+                  _checkOption(
+                    'บังคับแนบหลักฐาน',
+                    requireEvidence,
+                    (value) => setState(() => requireEvidence = value),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('บังคับระบุหมายเหตุ'),
+              value: requireRemark,
+              onChanged: (value) =>
+                  setState(() => requireRemark = value ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('บังคับแนบหลักฐาน'),
+              value: requireEvidence,
+              onChanged: (value) =>
+                  setState(() => requireEvidence = value ?? false),
+            ),
+          ],
         ],
       ),
     ),
     actions: [
       OutlinedButton(
+        style: widget.equalActionButtons
+            ? OutlinedButton.styleFrom(fixedSize: const Size(124, 48))
+            : null,
         onPressed: () => Navigator.pop(context),
         child: const Text('ยกเลิก'),
       ),
       FilledButton.icon(
+        style: widget.compactOnBehalf
+            ? FilledButton.styleFrom(
+                fixedSize: widget.equalActionButtons
+                    ? const Size(124, 48)
+                    : const Size.fromHeight(48),
+              )
+            : null,
         onPressed: () {
           if (key.currentState?.validate() != true) return;
           Navigator.pop(context, {
@@ -484,6 +557,21 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         icon: const Icon(Icons.save_outlined),
         label: const Text('บันทึก'),
       ),
+    ],
+  );
+
+  Widget _checkOption(
+    String label,
+    bool selected,
+    ValueChanged<bool> onChanged,
+  ) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Checkbox(
+        value: selected,
+        onChanged: (value) => onChanged(value ?? false),
+      ),
+      Text(label),
     ],
   );
 }

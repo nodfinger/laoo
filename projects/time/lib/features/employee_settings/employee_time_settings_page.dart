@@ -164,8 +164,9 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
           _card(
             Row(
               children: [
-                Expanded(child: Text(caption, style: tokens.captionStyle)),
+                Flexible(child: Text(caption, style: tokens.captionStyle)),
                 const LaooPageFavoriteButton(),
+                const Spacer(),
                 LaooListCardToggle(
                   tokens: tokens.workspace,
                   cards: _cards,
@@ -322,12 +323,15 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
               dataTextStyle: tokens.tableStyle,
               columns: const [
                 LaooWorkspaceTableColumns.id,
-                DataColumn(label: Text('จัดการ')),
+                DataColumn(
+                  label: Text('จัดการ'),
+                  columnWidth: FixedColumnWidth(110),
+                ),
+                DataColumn(label: Text('แผนก')),
                 DataColumn(label: Text('รหัสพนักงาน')),
                 DataColumn(label: Text('ชื่อพนักงาน')),
                 DataColumn(label: Text('ลงเวลา')),
                 DataColumn(label: Text('รหัสที่เครื่อง')),
-                DataColumn(label: Text('Login')),
               ],
               rows: _data.items
                   .asMap()
@@ -341,6 +345,11 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                         DataCell(Text('$number')),
                         DataCell(
                           IconButton(
+                            constraints: const BoxConstraints.tightFor(
+                              width: 40,
+                              height: 40,
+                            ),
+                            padding: EdgeInsets.zero,
                             tooltip: 'แก้ไข',
                             onPressed: _actions?.canEdit == true
                                 ? () => _select(employee)
@@ -349,41 +358,19 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                             icon: const Icon(Icons.edit_outlined),
                           ),
                         ),
+                        DataCell(Text(employee.departmentName ?? '-')),
                         DataCell(Text(employee.employeeCode)),
+                        DataCell(Text(employee.fullName)),
                         DataCell(
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(employee.fullName),
-                              Text(
-                                '${employee.divisionName ?? '-'} / '
-                                '${employee.departmentName ?? '-'}',
-                                style: tokens.tableStyle.copyWith(
+                          employee.requiresAttendance
+                              ? Icon(
+                                  Icons.check,
                                   color: tokens.primaryColor,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            employee.requiresAttendance
-                                ? 'ต้องลงเวลา'
-                                : 'ยกเว้น',
-                          ),
+                                  semanticLabel: 'ต้องลงเวลา',
+                                )
+                              : const SizedBox.shrink(),
                         ),
                         DataCell(Text(employee.deviceCode ?? '-')),
-                        DataCell(
-                          Icon(
-                            employee.hasActiveLogin
-                                ? Icons.check_circle
-                                : Icons.warning_amber,
-                            color: employee.hasActiveLogin
-                                ? tokens.primaryColor
-                                : Colors.red,
-                          ),
-                        ),
                       ],
                     );
                   })
@@ -412,13 +399,20 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
               '${employee.employeeCode} - ${employee.fullName}',
               style: tokens.tableStyle,
             ),
-            subtitle: Text(
-              '${employee.divisionName ?? '-'} / '
-              '${employee.departmentName ?? '-'}\n'
-              '${employee.requiresAttendance ? 'ต้องลงเวลา' : 'ยกเว้นลงเวลา'}'
-              ' • รหัสที่เครื่อง: ${employee.deviceCode ?? '-'}\n'
-              'Login: ${employee.hasActiveLogin ? 'พร้อม' : 'ไม่พร้อม'}',
-              style: tokens.tableStyle,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${employee.departmentName ?? '-'} • รหัสที่เครื่อง: ${employee.deviceCode ?? '-'}',
+                  style: tokens.tableStyle,
+                ),
+                if (employee.requiresAttendance)
+                  Icon(
+                    Icons.check,
+                    color: tokens.primaryColor,
+                    semanticLabel: 'ต้องลงเวลา',
+                  ),
+              ],
             ),
             trailing: IconButton(
               tooltip: 'แก้ไข',
@@ -442,10 +436,62 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
           '${employee.deviceCodeRowVersion}',
         ),
         employee: employee,
+        onHistory: () => _showHistory(employee),
         onCancel: () => setState(() => _selected = null),
         onSave: _save,
       ),
     );
+  }
+
+  Future<void> _showHistory(EmployeeTimeSettingRecord employee) async {
+    final history = _repository.history(employee.employeeId);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => TimeActionDialog(
+        icon: Icons.history,
+        title: 'ประวัติการแก้ไข',
+        maxWidth: 760,
+        content: FutureBuilder<List<Map<String, dynamic>>>(
+          future: history,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return Text(timeErrorText(snapshot.error!));
+            if (!snapshot.hasData)
+              return const Center(child: CircularProgressIndicator());
+            final items = snapshot.data!;
+            if (items.isEmpty) return const Text('ไม่พบประวัติการแก้ไข');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(employee.fullName, style: timeUiTokens.sectionStyle),
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) Divider(color: timeUiTokens.borderColor),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      '${_historyDate(items[i]['occurredAt'])}  •  ${items[i]['actorName'] ?? '-'}  •  ${items[i]['reason'] ?? '-'}',
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _historyDate(dynamic value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    if (parsed == null) return '-';
+    final thai = parsed.toUtc().add(const Duration(hours: 7));
+    return '${_formatDate(thai)} ${thai.hour.toString().padLeft(2, '0')}:${thai.minute.toString().padLeft(2, '0')}';
   }
 
   Widget _pagination(int pages) {
@@ -581,12 +627,14 @@ class _EmployeeTimeSettingsEditor extends StatefulWidget {
     required this.employee,
     required this.onCancel,
     required this.onSave,
+    required this.onHistory,
     super.key,
   });
 
   final EmployeeTimeSettingRecord employee;
   final VoidCallback onCancel;
   final ValueChanged<EmployeeTimeSettingsUpdate> onSave;
+  final VoidCallback onHistory;
 
   @override
   State<_EmployeeTimeSettingsEditor> createState() =>
@@ -681,53 +729,45 @@ class _EmployeeTimeSettingsEditorState
                     ),
                   ),
                   SizedBox(height: tokens.cardSpacing),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('ต้องลงเวลาทำงาน', style: tokens.inputStyle),
-                    value: _requiresAttendance,
-                    onChanged: (value) =>
-                        setState(() => _requiresAttendance = value),
-                  ),
-                  SizedBox(height: tokens.cardSpacing),
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          controller: _deviceCode,
-                          style: tokens.inputStyle,
-                          maxLength: 100,
-                          buildCounter:
-                              (
-                                context, {
-                                required int currentLength,
-                                int? maxLength,
-                                required bool isFocused,
-                              }) => null,
-                          decoration: _decoration(
-                            label: 'รหัสที่เครื่อง',
-                            hint: 'รหัสในเครื่อง',
-                          ),
-                        ),
-                      ),
+                      Text('ต้องลงเวลาทำงาน', style: tokens.inputStyle),
                       SizedBox(width: tokens.itemSpacing),
-                      Expanded(
-                        flex: 2,
-                        child: TextFormField(
-                          controller: _effectiveFromText,
-                          readOnly: true,
-                          style: tokens.inputStyle,
-                          decoration: _decoration(
-                            label: 'วันที่เริ่มใช้',
-                            suffixIcon: const Icon(
-                              Icons.calendar_month_outlined,
-                            ),
-                          ),
-                          onTap: _pickEffectiveFrom,
-                        ),
+                      Switch.adaptive(
+                        value: _requiresAttendance,
+                        onChanged: (value) =>
+                            setState(() => _requiresAttendance = value),
                       ),
                     ],
+                  ),
+                  SizedBox(height: tokens.cardSpacing),
+                  TextFormField(
+                    controller: _deviceCode,
+                    style: tokens.inputStyle,
+                    maxLength: 100,
+                    buildCounter:
+                        (
+                          context, {
+                          required int currentLength,
+                          int? maxLength,
+                          required bool isFocused,
+                        }) => null,
+                    decoration: _decoration(
+                      label: 'รหัสที่เครื่อง',
+                      hint: 'รหัสในเครื่อง',
+                    ),
+                  ),
+                  SizedBox(height: tokens.cardSpacing + 8),
+                  TextFormField(
+                    controller: _effectiveFromText,
+                    readOnly: true,
+                    style: tokens.inputStyle,
+                    decoration: _decoration(
+                      label: 'วันที่เริ่มใช้',
+                      suffixIcon: const Icon(Icons.calendar_month_outlined),
+                    ),
+                    onTap: _pickEffectiveFrom,
                   ),
                   SizedBox(height: tokens.cardSpacing),
                   TextFormField(
@@ -743,6 +783,15 @@ class _EmployeeTimeSettingsEditorState
                         }) => null,
                     maxLines: 1,
                     decoration: _decoration(label: 'เหตุผลในการแก้ไข'),
+                  ),
+                  SizedBox(height: tokens.itemSpacing),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: widget.onHistory,
+                      icon: const Icon(Icons.history),
+                      label: const Text('ดูประวัติการแก้ไข'),
+                    ),
                   ),
                 ],
               ),

@@ -35,8 +35,10 @@ class ScheduleLookups {
     required this.groups,
     required this.patterns,
     required this.shifts,
+    this.departments = const [],
   });
   final List<ScheduleOption> employees, groups, patterns, shifts;
+  final List<ScheduleOption> departments;
   factory ScheduleLookups.fromJson(Map<String, dynamic> j) {
     List<ScheduleOption> read(String k) => (j[k] as List? ?? const [])
         .whereType<Map>()
@@ -47,6 +49,7 @@ class ScheduleLookups {
       groups: read('groups'),
       patterns: read('patterns'),
       shifts: read('shifts'),
+      departments: read('departments'),
     );
   }
 }
@@ -61,6 +64,7 @@ class EmployeeScheduleRow {
     this.groupId,
     this.groupCode,
     this.groupName,
+    this.nickName,
   });
   final int employeeId;
   final String employeeCode, fullName;
@@ -68,6 +72,7 @@ class EmployeeScheduleRow {
   final String? rowVersion;
   final int? groupId;
   final String? groupCode, groupName;
+  final String? nickName;
   factory EmployeeScheduleRow.fromJson(Map<String, dynamic> j) =>
       EmployeeScheduleRow(
         employeeId: (j['employeeId'] as num).toInt(),
@@ -78,6 +83,7 @@ class EmployeeScheduleRow {
         groupId: (j['workScheduleGroupId'] as num?)?.toInt(),
         groupCode: j['groupCode']?.toString(),
         groupName: j['groupName']?.toString(),
+        nickName: j['nickName']?.toString(),
       );
 }
 

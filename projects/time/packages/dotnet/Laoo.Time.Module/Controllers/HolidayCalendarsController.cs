@@ -75,6 +75,7 @@ public sealed class HolidayCalendarsController(IConfiguration configuration) : C
     public async Task<IActionResult> DeleteCalendar(long id, [FromQuery] string? rowVersion, CancellationToken token)
     {
         if (!Scope(out var companyId, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!RowVersion(rowVersion)) return BadRequest(new { message = "ไม่พบ Version ของข้อมูล กรุณาโหลดใหม่" });
         await using var c = await Open(token); if (!await Can(c, CalendarMenu, "DELETE", token)) return Forbid();
         if (!await OwnsRow(c, "TDTMHolidayCalendar", "HolidayCalendarID", companyId, id, token)) return Forbid();
@@ -155,6 +156,8 @@ DELETE dbo.TDTMHolidayCalendar WHERE CompanyID=@CompanyID AND HolidayCalendarID=
 
     private async Task<IActionResult> SaveCalendar(long? id, CalendarRequest x, CancellationToken token)
     {
+        if (!Scope(out _, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!Scope(out var co, out var user)) return Forbid(); var code = Clean(x.CalendarCode)?.ToUpperInvariant(); var name = Clean(x.CalendarName); if (code is null || code.Length > 30 || name is null || name.Length > 150 || (id.HasValue && !RowVersion(x.RowVersion))) return BadRequest(new { message = "กรุณาระบุรหัส ชื่อ และ Version ของปฏิทินให้ถูกต้อง" });
         await using var c = await Open(token); if (!await Can(c, CalendarMenu, id.HasValue ? "EDIT" : "CREATE", token)) return Forbid();
         try { await using var q = new SqlCommand(id.HasValue ? "UPDATE dbo.TDTMHolidayCalendar SET CalendarCode=@Code,CalendarName=@Name,DescriptionText=@Description,IsActive=@Active,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND HolidayCalendarID=@ID AND RowVersion=CONVERT(binary(8),@RowVersion,2)" : "INSERT dbo.TDTMHolidayCalendar(CompanyID,CalendarCode,CalendarName,DescriptionText,IsActive,CreateBy) VALUES(@CompanyID,@Code,@Name,@Description,@Active,@UserID)", c); BindCalendar(q, co, user, code, name, x); if (id.HasValue) { Add(q, "@ID", SqlDbType.BigInt, id); Add(q, "@RowVersion", SqlDbType.VarChar, x.RowVersion, 32); } return await q.ExecuteNonQueryAsync(token) == 1 ? NoContent() : Conflict(new { message = "ข้อมูลถูกแก้ไขแล้ว กรุณาโหลดใหม่" }); } catch (SqlException e) when (e.Number is 2601 or 2627) { return Conflict(new { message = "รหัสปฏิทินวันหยุดซ้ำในบริษัท" }); }
@@ -162,18 +165,24 @@ DELETE dbo.TDTMHolidayCalendar WHERE CompanyID=@CompanyID AND HolidayCalendarID=
 
     private async Task<IActionResult> SaveDate(long? id, HolidayDateRequest x, CancellationToken token)
     {
+        if (!Scope(out _, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!Scope(out var co, out var user)) return Forbid(); var name = Clean(x.HolidayName); if (x.HolidayCalendarId <= 0 || name is null || name.Length > 200 || (id.HasValue && !RowVersion(x.RowVersion))) return BadRequest(new { message = "กรุณาระบุปฏิทิน วันที่ ชื่อวันหยุด และ Version ให้ถูกต้อง" }); await using var c = await Open(token); if (!await Can(c, DateMenu, id.HasValue ? "EDIT" : "CREATE", token)) return Forbid(); if (!await CalendarExists(c, co, x.HolidayCalendarId, token)) return Conflict(new { message = "ไม่พบปฏิทินวันหยุดที่ใช้งานได้" });
         try { await using var q = new SqlCommand(id.HasValue ? "UPDATE dbo.TDTMHolidayDate SET HolidayCalendarID=@CalendarID,HolidayDate=@Date,HolidayName=@Name,IsActive=@Active,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND HolidayDateID=@ID AND RowVersion=CONVERT(binary(8),@RowVersion,2)" : "INSERT dbo.TDTMHolidayDate(CompanyID,HolidayCalendarID,HolidayDate,HolidayName,IsActive,CreateBy) VALUES(@CompanyID,@CalendarID,@Date,@Name,@Active,@UserID)", c); BindDate(q, co, user, x, name); if (id.HasValue) { Add(q, "@ID", SqlDbType.BigInt, id); Add(q, "@RowVersion", SqlDbType.VarChar, x.RowVersion, 32); } return await q.ExecuteNonQueryAsync(token) == 1 ? NoContent() : Conflict(new { message = "ข้อมูลถูกแก้ไขแล้ว กรุณาโหลดใหม่" }); } catch (SqlException e) when (e.Number is 2601 or 2627) { return Conflict(new { message = "วันหยุดนี้มีอยู่ในปฏิทินแล้ว" }); }
     }
 
     private async Task<IActionResult> SaveAssignment(long? id, AssignmentRequest x, CancellationToken token)
     {
+        if (!Scope(out _, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!Scope(out var co, out var user)) return Forbid(); if (x.BranchId <= 0 || x.HolidayCalendarId <= 0 || x.EffectiveTo < x.EffectiveFrom || (id.HasValue && !RowVersion(x.RowVersion))) return BadRequest(new { message = "กรุณาระบุสาขา ปฏิทิน และช่วงวันที่ให้ถูกต้อง" }); await using var c = await Open(token); if (!await Can(c, AssignmentMenu, id.HasValue ? "EDIT" : "CREATE", token)) return Forbid(); await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable, token);
         try { if (!await BranchExists(c, tx, co, x.BranchId, token) || !await CalendarExists(c, tx, co, x.HolidayCalendarId, token)) throw new InvalidOperationException("ไม่พบสาขาหรือปฏิทินวันหยุดที่ใช้งานได้"); await EnsureNoOverlap(c, tx, co, x.BranchId, x.EffectiveFrom, x.EffectiveTo, id, token); await using var q = new SqlCommand(id.HasValue ? "UPDATE dbo.TDTMBranchHolidayCalendarAssignment SET BranchID=@BranchID,HolidayCalendarID=@CalendarID,EffectiveFrom=@From,EffectiveTo=@To,IsActive=@Active,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND BranchHolidayCalendarAssignmentID=@ID AND RowVersion=CONVERT(binary(8),@RowVersion,2)" : "INSERT dbo.TDTMBranchHolidayCalendarAssignment(CompanyID,BranchID,HolidayCalendarID,EffectiveFrom,EffectiveTo,IsActive,CreateBy) VALUES(@CompanyID,@BranchID,@CalendarID,@From,@To,@Active,@UserID)", c, tx); BindAssignment(q, co, user, x); if (id.HasValue) { Add(q, "@ID", SqlDbType.BigInt, id); Add(q, "@RowVersion", SqlDbType.VarChar, x.RowVersion, 32); } if (await q.ExecuteNonQueryAsync(token) != 1) throw new InvalidOperationException("ข้อมูลถูกแก้ไขแล้ว กรุณาโหลดใหม่"); await tx.CommitAsync(token); return NoContent(); } catch (InvalidOperationException e) { await tx.RollbackAsync(token); return Conflict(new { message = e.Message }); }
     }
 
     private async Task<IActionResult> SaveException(long? id, ExceptionRequest x, CancellationToken token)
     {
+        if (!Scope(out _, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!Scope(out var co, out var user)) return Forbid(); var name = Clean(x.HolidayName); var reason = Clean(x.Reason); if (x.BranchId <= 0 || name?.Length > 200 || reason?.Length > 500 || (x.IsHoliday && name is null) || (id.HasValue && !RowVersion(x.RowVersion))) return BadRequest(new { message = "กรุณาระบุสาขาและข้อมูลข้อยกเว้นให้ถูกต้อง" }); await using var c = await Open(token); if (!await Can(c, ExceptionMenu, id.HasValue ? "EDIT" : "CREATE", token)) return Forbid(); if (!await BranchExists(c, null, co, x.BranchId, token)) return Conflict(new { message = "ไม่พบสาขาที่ใช้งานได้" });
         try { await using var q = new SqlCommand(id.HasValue ? "UPDATE dbo.TDTMBranchHolidayException SET BranchID=@BranchID,HolidayDate=@Date,IsHoliday=@IsHoliday,HolidayName=@Name,Reason=@Reason,IsActive=@Active,UpdateDate=SYSDATETIME(),UpdateBy=@UserID WHERE CompanyID=@CompanyID AND BranchHolidayExceptionID=@ID AND RowVersion=CONVERT(binary(8),@RowVersion,2)" : "INSERT dbo.TDTMBranchHolidayException(CompanyID,BranchID,HolidayDate,IsHoliday,HolidayName,Reason,IsActive,CreateBy) VALUES(@CompanyID,@BranchID,@Date,@IsHoliday,@Name,@Reason,@Active,@UserID)", c); BindException(q, co, user, x, name, reason); if (id.HasValue) { Add(q, "@ID", SqlDbType.BigInt, id); Add(q, "@RowVersion", SqlDbType.VarChar, x.RowVersion, 32); } return await q.ExecuteNonQueryAsync(token) == 1 ? NoContent() : Conflict(new { message = "ข้อมูลถูกแก้ไขแล้ว กรุณาโหลดใหม่" }); } catch (SqlException e) when (e.Number is 2601 or 2627) { return Conflict(new { message = "สาขานี้มีข้อยกเว้นสำหรับวันดังกล่าวแล้ว" }); }
     }
@@ -181,6 +190,7 @@ DELETE dbo.TDTMHolidayCalendar WHERE CompanyID=@CompanyID AND HolidayCalendarID=
     private async Task<IActionResult> HardDelete(string menu, string table, string idColumn, long id, string? rowVersion, CancellationToken token)
     {
         if (!Scope(out var companyId, out _)) return Forbid();
+        if (await BranchHolidayCutoverActive(token)) return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
         if (!RowVersion(rowVersion)) return BadRequest(new { message = "ไม่พบ Version ของข้อมูล กรุณาโหลดใหม่" });
         await using var c = await Open(token);
         if (!await Can(c, menu, "DELETE", token)) return Forbid();
@@ -221,6 +231,12 @@ DELETE dbo.TDTMHolidayCalendar WHERE CompanyID=@CompanyID AND HolidayCalendarID=
         return Convert.ToInt64(await q.ExecuteScalarAsync(token)) == 1;
     }
     private async Task<SqlConnection> Open(CancellationToken token) { var c = new SqlConnection(configuration.GetConnectionString("LaooDatabase")); await c.OpenAsync(token); return c; }
+    private async Task<bool> BranchHolidayCutoverActive(CancellationToken token)
+    {
+        await using var c = await Open(token);
+        await using var q = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.TDTMBranchHoliday',N'U') IS NULL THEN 0 ELSE 1 END", c);
+        return Convert.ToInt32(await q.ExecuteScalarAsync(token)) == 1;
+    }
     private bool Scope(out long companyId, out long userId) { companyId = 0; userId = 0; return string.Equals(User.FindFirstValue("user_type"), "COMPANY_USER", StringComparison.OrdinalIgnoreCase) && long.TryParse(User.FindFirstValue("company_id"), out companyId) && long.TryParse(User.FindFirstValue("user_id"), out userId) && companyId > 0 && userId > 0; }
     private static bool Page(int page, int pageSize) => page > 0 && pageSize is > 0 and <= 100;
     private static bool RowVersion(string? value) => value is { Length: 16 } && value.All(Uri.IsHexDigit);

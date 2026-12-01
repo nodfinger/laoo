@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ต้นแบบจัดเวรรายสัปดาห์</title>
+  <style>
+    *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;background:#f6f5f9;color:#26332d;font:16px Tahoma,"Segoe UI",sans-serif}
+    main{max-width:1600px;margin:auto;padding:24px} .card{background:white;border-radius:5px;padding:20px;margin-bottom:12px}
+    header,.toolbar,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap} header{justify-content:space-between}
+    h1{font-size:24px;margin:0}.purple{color:#6638b8} button,select,input{font:inherit;border:1px solid #ad9acb;border-radius:4px;background:white;color:#29342e;padding:10px 12px;min-height:44px}
+    button{cursor:pointer;color:#6338b7;font-weight:600}.primary{background:#6338b7;color:white;border-color:#6338b7}.subtle{color:#68756e;font-size:14px}.toolbar label{color:#6338b7;font-size:14px}.field{display:grid;gap:5px}.field input,.field select{min-width:170px}
+    .table-wrap{overflow:auto;border-bottom:1px solid #e6dfea}table{border-collapse:collapse;min-width:1220px;width:100%}th{background:#eee8f6;color:#6338b7;text-align:left;font-size:14px;padding:15px 10px;white-space:nowrap}td{border-bottom:1px solid #e2dce9;padding:11px 10px;vertical-align:top}
+    .employee{min-width:200px}.group{min-width:140px}.day{min-width:132px}.name{font-weight:600}.cell-select{width:100%;min-width:115px}.source{display:block;margin-top:5px;color:#67746d;font-size:12px}.override{color:#6338b7}.locked{color:#8c938f;background:#f0f1ef}
+    .legend{display:flex;gap:16px;flex-wrap:wrap;margin:14px 0;color:#59665e;font-size:14px}.tag{display:inline-block;border-radius:4px;padding:3px 7px;background:#eee8f6;color:#6338b7}.footer{justify-content:flex-end;margin-top:18px}
+    .view-switch{display:flex;gap:8px;margin-top:16px}.view-switch button[aria-pressed="true"]{background:#6338b7;color:white}.calendar{display:grid;grid-template-columns:repeat(7,minmax(155px,1fr));gap:10px;min-width:1150px}.calendar-day{border:1px solid #e2dce9;border-radius:4px;padding:12px;min-height:175px}.calendar-day h3{font-size:15px;color:#6338b7;margin:0 0 12px}.calendar-entry{border-top:1px solid #e6dfea;padding:10px 0}.calendar-entry .cell-select{margin-top:5px}
+    .month-title{font-weight:700;color:#6338b7;margin:4px 0 12px}.month-grid{display:grid;grid-template-columns:repeat(7,minmax(95px,1fr));min-width:700px;border-top:1px solid #e2dce9;border-left:1px solid #e2dce9}.weekday{padding:12px;text-align:center;background:#eee8f6;color:#6338b7;font-weight:700;border-right:1px solid #e2dce9}.month-cell{min-height:105px;border:0;border-right:1px solid #e2dce9;border-bottom:1px solid #e2dce9;border-radius:0;text-align:left;padding:10px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-weight:400;color:#26332d}.month-cell.outside{background:#f7f7f7;color:#929a96}.month-cell.selected{background:#eee8f6}.month-cell strong{font-size:18px;color:#6338b7}.month-cell small{color:#68756e}.day-details{margin-top:18px;border-top:1px solid #e2dce9;padding-top:16px}.day-details h3{font-size:17px;margin:0 0 10px}.day-details .calendar-entry{display:flex;align-items:center;gap:12px}.day-details .calendar-entry>div:first-child{min-width:200px}.day-details .cell-select{max-width:200px;margin:0}
+    dialog{border:0;border-radius:5px;max-width:500px;width:calc(100% - 32px);padding:0;box-shadow:0 8px 30px #0003}dialog::backdrop{background:#0007}dialog h2{font-size:20px;margin:0;padding:20px;border-bottom:1px solid #e2dce9}dialog p{padding:0 20px;line-height:1.6}dialog .actions{justify-content:flex-end;border-top:1px solid #e2dce9;padding:16px 20px}
+    @media(max-width:600px){main{padding:10px}.card{padding:14px}.field{width:100%}.field input,.field select{width:100%}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="card"><h1><span class="purple">▦</span> จัดเวรรายสัปดาห์</h1><span class="subtle">ข้อมูลตัวอย่างสำหรับตรวจรูปแบบหน้าจอ</span></header>
+  <section class="card">
+    <div class="toolbar">
+      <button id="prev" type="button" aria-label="สัปดาห์ก่อน">‹</button>
+      <div class="field"><label for="week" id="date-label">วันที่เริ่ม</label><input type="date" id="week" value="2026-11-30"></div>
+      <div class="field" id="month-field" hidden><label for="month-picker">เดือน</label><input type="month" id="month-picker" value="2026-11"></div>
+      <button id="next" type="button" aria-label="สัปดาห์ถัดไป">›</button>
+      <div class="field"><label for="department">แผนก</label><select id="department"><option value="">ทุกแผนก</option><option>ผลิต</option><option>รักษาความปลอดภัย</option></select></div>
+      <div class="field"><label for="group">กลุ่มตารางทำงาน</label><select id="group"><option value="">ทุกกลุ่ม</option><option value="none">ยังไม่มีกลุ่ม</option><option>ผลิตกลุ่ม 1</option></select></div>
+      <div class="field"><label for="search">พนักงาน</label><input id="search" placeholder="ค้นหาชื่อหรือชื่อเล่น"></div>
+    </div>
+    <div class="view-switch" role="group" aria-label="มุมมองการจัดเวร"><button id="table-view" type="button" aria-pressed="true">ตาราง</button><button id="month-view" type="button" aria-pressed="false">ปฏิทินรายเดือน</button></div>
+    <div class="legend"><span>ตามกลุ่ม</span><span class="tag">กำหนดเฉพาะวัน</span><span>🔒 ปิดงวดแล้ว</span></div>
+    <div class="table-wrap"><table><thead><tr id="head"><th class="employee">พนักงาน</th><th class="group">กลุ่มตาราง</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="table-wrap" id="calendar-wrap" hidden><div class="month-title" id="month-title" hidden></div><div id="calendar"></div></div>
+    <div class="actions footer"><button id="reset" type="button">คืนค่าที่แก้ไข</button><button id="save" class="primary" type="button">ตรวจสอบก่อนบันทึก</button></div>
+  </section>
+</main>
+<dialog id="day-dialog" style="max-width:780px"><h2>กำหนดเวรวันที่ <span id="day-title"></span></h2>
+  <div style="padding:18px 20px"><div class="toolbar">
+    <div class="field"><label for="day-department">แผนก</label><select id="day-department"><option value="">ทุกแผนก</option><option>ผลิต</option><option>รักษาความปลอดภัย</option></select></div>
+    <div class="field"><label for="day-search">พนักงาน</label><input id="day-search" type="search" placeholder="ค้นหาชื่อหรือชื่อเล่น"></div>
+  </div><div class="day-details" id="day-details"></div></div>
+  <div class="actions"><button id="day-close" type="button">ปิด</button><button id="day-apply" type="button" class="primary">ตรวจสอบก่อนบันทึก</button></div>
+</dialog>
+<dialog id="confirmation"><h2>ยืนยันการจัดเวร</h2><p id="confirmation-text"></p><div class="actions"><button id="back">ย้อนกลับ</button><button id="confirm" class="primary">ยืนยันบันทึก</button></div></dialog>
+<script>
+  const employees=[
+    {name:'สมชาย ใจดี',nick:'ชาย',department:'ผลิต',group:'ผลิตกลุ่ม 1',base:'กะเช้า',overrides:{2:'กะดึก'}},
+    {name:'สมหญิง แสงทอง',nick:'หญิง',department:'ผลิต',group:'ผลิตกลุ่ม 1',base:'กะเช้า',overrides:{}},
+    {name:'วิชัย รักษ์ดี',nick:'ชัย',department:'รักษาความปลอดภัย',group:'',base:'',overrides:{1:'กะดึก'}}
+  ];
+  let changes={},view='table',selectedDay=''; const shifts=['กะเช้า','กะบ่าย','กะดึก','วันหยุด'];
+  const field=id=>document.getElementById(id);
+  const dateOf=(start,offset)=>{const d=new Date(start+'T12:00:00');d.setDate(d.getDate()+offset);return d};
+  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const label=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+  function render(){
+    const start=field('week').value;if(!start)return;
+    const head=field('head');head.innerHTML='<th class="employee">พนักงาน</th><th class="group">กลุ่มตาราง</th>';
+    const days=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+    for(let i=0;i<7;i++){const d=dateOf(start,i);const th=document.createElement('th');th.className='day';th.textContent=days[d.getDay()]+' '+label(d);head.append(th)}
+    const tbody=field('rows');tbody.replaceChildren();const query=field('search').value.trim().toLowerCase();const calendar=field('calendar');calendar.replaceChildren();const dayContainers=[];
+    const selectedDate=dateOf(start,0), firstDay=new Date(selectedDate.getFullYear(),selectedDate.getMonth(),1,12), calendarStart=view==='month'?new Date(firstDay.getFullYear(),firstDay.getMonth(),1-((firstDay.getDay()+6)%7),12):selectedDate;
+    const calendarCount=view==='month'?42:7;calendar.className=view==='month'?'month-grid':'calendar';const monthTitle=field('month-title'),details=field('day-details');monthTitle.hidden=view!=='month';details.replaceChildren();
+    if(view==='month'){monthTitle.textContent=selectedDate.toLocaleDateString('th-TH',{month:'long',year:'numeric'});for(const dayName of ['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์','อาทิตย์']){const header=document.createElement('div');header.className='weekday';header.textContent=dayName;calendar.append(header)}if(!selectedDay||selectedDay.slice(0,7)!==start.slice(0,7))selectedDay=iso(selectedDate);field('day-title').textContent=label(new Date(selectedDay+'T12:00:00'))}
+    for(let i=0;i<calendarCount;i++){const d=new Date(calendarStart);d.setDate(d.getDate()+i);if(view==='month'){const cell=document.createElement('button'),number=document.createElement('strong'),caption=document.createElement('small');cell.type='button';cell.className='month-cell'+(d.getMonth()!==selectedDate.getMonth()?' outside':'')+(iso(d)===selectedDay?' selected':'');number.textContent=d.getDate();caption.textContent='ดูเวร';cell.setAttribute('aria-label','ดูเวรวันที่ '+label(d));const dayKey=iso(d);cell.onclick=()=>{selectedDay=dayKey;if(dayKey.slice(0,7)!==start.slice(0,7))field('week').value=dayKey;field('day-department').value='';field('day-search').value='';render();field('day-dialog').showModal()};cell.append(number,caption);calendar.append(cell);dayContainers.push(cell)}else{const column=document.createElement('section'),heading=document.createElement('h3');column.className='calendar-day';heading.textContent=days[d.getDay()]+' '+label(d);column.append(heading);calendar.append(column);dayContainers.push(column)}}
+    for(const person of employees){
+      if(field('department').value&&person.department!==field('department').value)continue;
+      if(field('group').value==='none'&&person.group)continue;
+      if(field('group').value&&field('group').value!=='none'&&person.group!==field('group').value)continue;
+      if(!(person.name+' '+person.nick).toLowerCase().includes(query))continue;
+      const tr=document.createElement('tr');const who=document.createElement('td');who.className='employee';const title=document.createElement('div');title.className='name';title.textContent=person.name+' ('+person.nick+')';const dept=document.createElement('div');dept.className='subtle';dept.textContent=person.department;who.append(title,dept);tr.append(who);
+      const group=document.createElement('td');group.textContent=person.group||'ยังไม่มีกลุ่ม';tr.append(group);
+      for(let i=0;i<7;i++){const td=document.createElement('td');const key=person.name+'|'+iso(dateOf(start,i));const isExampleWeek=start==='2026-11-30';const previous=isExampleWeek?person.overrides[i]:null;const locked=isExampleWeek&&i===0&&person.name==='สมหญิง แสงทอง';
+        const sel=document.createElement('select');sel.className='cell-select'+(locked?' locked':'');sel.disabled=locked;
+        const defaultLabel=person.base?'ตามกลุ่ม · '+person.base:'ยังไม่กำหนด';for(const value of ['',...shifts]){const option=document.createElement('option');option.value=value;option.textContent=value||defaultLabel;sel.append(option)}
+        sel.value=Object.hasOwn(changes,key)?changes[key]:(previous||'');sel.addEventListener('change',()=>{changes[key]=sel.value;render()});
+        const source=document.createElement('span');source.className='source'+((sel.value||previous)?' override':'');source.textContent=locked?'🔒 ปิดงวดแล้ว':(Object.hasOwn(changes,key)?'รอตรวจสอบ':previous?'กำหนดเฉพาะวัน':'ตามตารางกลุ่ม');if(!person.base&&!sel.value)source.textContent='ยังไม่กำหนด';td.append(sel,source);tr.append(td);
+        if(view!=='month'){const entry=document.createElement('div'),name=document.createElement('div'),copy=sel.cloneNode(true),status=source.cloneNode(true);entry.className='calendar-entry';name.textContent=person.name;copy.value=sel.value;copy.addEventListener('change',()=>{changes[key]=copy.value;render()});entry.append(name,copy,status);dayContainers[i].append(entry)}}
+      if(view==='month'&&(!field('day-department').value||person.department===field('day-department').value)&&(person.name+' '+person.nick).toLowerCase().includes(field('day-search').value.trim().toLowerCase())){const day=selectedDay,d=new Date(day+'T12:00:00'),key=person.name+'|'+day,exampleIndex=Math.round((d-new Date('2026-11-30T12:00:00'))/86400000),previous=person.overrides[exampleIndex],locked=day==='2026-11-30'&&person.name==='สมหญิง แสงทอง';const entry=document.createElement('div'),name=document.createElement('div'),select=document.createElement('select'),status=document.createElement('span');entry.className='calendar-entry';name.textContent=person.name;select.className='cell-select';select.disabled=locked;for(const value of ['',...shifts]){const option=document.createElement('option');option.value=value;option.textContent=value||(person.base?'ตามกลุ่ม · '+person.base:'ยังไม่กำหนด');select.append(option)}select.value=Object.hasOwn(changes,key)?changes[key]:(previous||'');select.addEventListener('change',()=>{changes[key]=select.value;render()});status.className='source'+(select.value?' override':'');status.textContent=locked?'🔒 ปิดงวดแล้ว':Object.hasOwn(changes,key)?'รอตรวจสอบ':previous?'กำหนดเฉพาะวัน':person.base?'ตามตารางกลุ่ม':'ยังไม่กำหนด';entry.append(name,select,status);details.append(entry)}
+      tbody.append(tr)
+    }
+  }
+  ['department','group','search','week'].forEach(id=>field(id).addEventListener('input',render));
+  for(const [id,mode] of [['table-view','table'],['month-view','month']])field(id).onclick=()=>{view=mode;document.querySelector('.table-wrap:has(table)').hidden=view!=='table';field('calendar-wrap').hidden=view==='table';field('table-view').setAttribute('aria-pressed',view==='table');field('month-view').setAttribute('aria-pressed',view==='month');field('week').parentElement.hidden=view==='month';field('month-field').hidden=view!=='month';field('month-picker').value=field('week').value.slice(0,7);render()};
+  field('month-picker').addEventListener('change',()=>{if(field('month-picker').value){field('week').value=field('month-picker').value+'-01';selectedDay='';render()}});
+  for(const [id,amount] of [['prev',-1],['next',1]])field(id).addEventListener('click',()=>{const d=dateOf(field('week').value,0);if(view==='month'){d.setDate(1);d.setMonth(d.getMonth()+amount)}else d.setDate(d.getDate()+amount*7);field('week').value=iso(d);field('month-picker').value=field('week').value.slice(0,7);render()});
+  field('reset').onclick=()=>{changes={};render()};
+  field('save').onclick=()=>{const entries=Object.entries(changes);const overlaps=entries.filter(([key])=>{const [name,day]=key.split('|');const person=employees.find(item=>item.name===name);const index=Math.round((new Date(day+'T12:00:00')-new Date('2026-11-30T12:00:00'))/86400000);return person&&person.overrides[index]}).map(([key,value])=>{const [name,day]=key.split('|');return name+' วันที่ '+label(new Date(day+'T12:00:00'))+' เปลี่ยนเป็น '+(value||'ตามกลุ่ม')});field('confirmation-text').textContent=entries.length?'มีการเปลี่ยนแปลง '+entries.length+' รายการ'+(overlaps.length?' รายการที่กำหนดทับ '+overlaps.join(', '):'')+' ระบบจะเก็บประวัติการเปลี่ยนแปลง':'ยังไม่มีรายการที่แก้ไข';field('confirm').disabled=!entries.length;field('confirmation').showModal()};
+  ['day-department','day-search'].forEach(id=>field(id).addEventListener('input',render));
+  field('day-close').onclick=()=>field('day-dialog').close();
+  field('day-apply').onclick=()=>{field('day-dialog').close();field('save').click()};
+  field('back').onclick=()=>field('confirmation').close();
+  field('confirm').onclick=()=>{field('confirmation').close();alert('หน้าต้นแบบ ข้อมูลตัวอย่างไม่ได้บันทึก')};
+  render();
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+﻿<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>จัดตารางพนักงานรายบุคคล</title>
+<style>
+:root{--primary:#6340ad;--tint:#f1edf8;--line:#e5dfec;--ink:#222b30;--muted:#656778;--error:#b33139}*{box-sizing:border-box}body{margin:0;padding:24px;background:#f8f9fb;color:var(--ink);font:14px/1.55 "Noto Sans Thai",Tahoma,Arial,sans-serif}header,aside,article,dialog{background:white;border-radius:4px}header,.heading,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:14px 20px;margin-bottom:8px}h1,h2,h3,p{margin:0}h1{font-size:18px}h2{font-size:18px}h3{font-size:16px}small,.muted{color:var(--muted)}main{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:8px;align-items:start}aside,article{padding:18px}label{display:grid;gap:4px;font-size:14px}input,select,button{font:inherit;border:1px solid var(--line);border-radius:4px;background:white;color:inherit;padding:8px 10px;min-width:0}button{cursor:pointer;font-weight:600;color:var(--primary)}button:focus-visible,input:focus,select:focus{outline:2px solid var(--primary)}.primary{background:var(--primary);color:white;height:48px}.filters{display:grid;gap:10px;margin:14px 0}.person{width:100%;text-align:left;border:0;border-bottom:.6px solid var(--line);padding:12px;color:var(--ink)}.person small{display:block}.active{background:var(--tint);color:var(--primary)}.tools{border-block:.6px solid var(--line);margin:16px 0;padding:14px 0;display:flex;gap:12px;align-items:end;flex-wrap:wrap}.tools select{max-width:100%}.scroll{overflow:auto;max-height:58vh}table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap}th,td{text-align:left;padding:12px;border-bottom:.6px solid var(--line)}th{background:var(--tint);color:var(--primary);position:sticky;top:0}td button{padding:4px 10px}.off{color:var(--error)}.note{color:var(--primary);min-height:1.5em;margin:8px 0}dialog{color:var(--ink);width:min(450px,94vw);border:none;padding:0}dialog::backdrop{background:#21202a77}dialog h2,footer{padding:14px 20px;border-bottom:.6px solid var(--line)}dialog section{padding:18px 20px;display:grid;gap:12px}footer{border-top:.6px solid var(--line);justify-content:flex-end}.icon{color:var(--primary);margin-right:8px}@media(max-width:760px){body{padding:8px}main{grid-template-columns:1fr}#people{max-height:160px;overflow:auto}article,aside{padding:12px}}
+.weekday{display:inline-block;margin-inline-start:8px;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600;background:var(--day-bg);color:var(--day-text)}
+.weekday[data-day="0"]{--day-bg:#ffe4e5;--day-text:#8b232e}
+.weekday[data-day="1"]{--day-bg:#fff2bf;--day-text:#705500}
+.weekday[data-day="2"]{--day-bg:#fce0ec;--day-text:#862352}
+.weekday[data-day="3"]{--day-bg:#dcf2de;--day-text:#245e35}
+.weekday[data-day="4"]{--day-bg:#ffe6cb;--day-text:#804113}
+.weekday[data-day="5"]{--day-bg:#dff1ff;--day-text:#205579}
+.weekday[data-day="6"]{--day-bg:var(--tint);--day-text:var(--primary)}
+</style>
+<header><h1><span class="icon">▦</span>จัดตารางพนักงานรายบุคคล</h1><label>บัญชีตัวอย่าง<select id="account"><option>HR · ไม่มีสิทธิ์ดูรูป</option><option>HR · มีสิทธิ์ดูรูป</option></select></label></header>
+<main><aside><h3>เลือกพนักงาน</h3><div class="filters"><label>ค้นหาตาม<select id="key"><option value="dept">แผนก</option><option value="group">กลุ่มทำงาน</option><option value="shift">กะทำงาน</option></select></label><label><span id="keyLabel"></span><select id="filter"></select></label><label id="dateFilter">กะที่ใช้ ณ วันที่<input type="date" id="asOf" value="2026-12-01"></label><label>ค้นหาชื่อหรือชื่อเล่น<input id="search" type="search" placeholder="พิมพ์ชื่อพนักงาน"></label><label id="visibility"><span><input type="checkbox" id="names" checked> แสดงชื่อพนักงาน</span></label></div><div id="people"></div></aside>
+<article><div class="heading"><div><h2 id="name"></h2><p id="meta" class="muted"></p></div></div>
+<div class="tools"><label>ตรวจสอบตาม<select id="mode"><option value="period">รอบการลงเวลาของพนักงาน</option><option value="range">ช่วงวันที่</option></select></label><label id="periodBox">ช่วงของรอบ<select id="period"></select></label><label id="fromBox">ตั้งแต่วันที่<input type="date" id="from"></label><label id="toBox">ถึงวันที่<input type="date" id="to"></label></div>
+<div class="row"><h3>ตารางทำงานรายวัน</h3><label><span><input type="checkbox" id="offOnly"> แสดงเฉพาะวันหยุด</span></label><small id="summary"></small></div><p id="notice" class="note" role="status"></p><div class="scroll"><table><thead><tr><th>วันที่ทำงาน</th><th>กะที่ใช้</th><th>เวลาเข้า – ออก</th><th>วันหยุด</th><th>ที่มา</th><th>หมายเหตุ</th><th>จัดการ</th></tr></thead><tbody id="rows"></tbody></table></div></article></main>
+<dialog id="edit"><form id="form"><h2>แก้กะเฉพาะวัน</h2><section><strong id="who"></strong><span id="before"></span><label>กะใหม่<select id="shift"></select></label><label>หมายเหตุ (ถ้ามี)<input maxlength="200" id="reason"></label></section><footer><button type="button" id="cancel">ยกเลิก</button><button class="primary">บันทึก</button></footer></form></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const staff=[
+ {name:'นลิน วงศ์ดี (นิล)',dept:'ผลิต',group:'ผลิตกลุ่ม 1',cycle:'สลับทุก 15 วัน',spans:[['2026-12-01','2026-12-15'],['2026-12-16','2026-12-30'],['2026-12-31','2027-01-14']]},
+ {name:'ภูมิ แสงทอง (ภูมิ)',dept:'ผลิต',group:'ผลิตกลุ่ม 2',cycle:'สลับวันที่ 5 และ 21',spans:[['2026-12-05','2026-12-20'],['2026-12-21','2027-01-04']]},
+ {name:'ศิริพร ใจดี (พร)',dept:'สำนักงาน',group:'สำนักงาน',cycle:'ประจำสัปดาห์',spans:[['2026-11-30','2026-12-06'],['2026-12-07','2026-12-13']]},
+ {name:'ธนา มีสุข (นา)',dept:'รักษาความปลอดภัย',group:'ยังไม่มีกลุ่ม',cycle:'ยังไม่มีรอบ',spans:[]}];
+const times={'กะเช้า':'07:00 – 15:00','กะบ่าย':'15:00 – 23:00','กะดึก':'23:00 – 07:00 (วันถัดไป)','วันหยุด':'—','ยังไม่กำหนด':'—'};
+const changes=new Map(),weekly={'3/2026-12-01':'กะดึก','3/2026-12-02':'วันหยุด'};
+const fmt=s=>s.split('-').reverse().join('/'),next=s=>new Date(Date.parse(s)+86400000).toISOString().slice(0,10);
+let person=0,editing='';
+function base(d,id=person){const p=staff[id],i=p.spans.findIndex(([a,b])=>a<=d&&d<=b);
+ if(weekly[id+'/'+d])return [weekly[id+'/'+d],'จัดเวรรายสัปดาห์'];
+ if(i<0)return ['ยังไม่กำหนด','—'];
+ return [new Date(d).getUTCDay()===0?'วันหยุด':id===2?'กะเช้า':['กะเช้า','กะบ่าย'][(id+i)%2],'รอบของกลุ่ม'];}
+function current(d,id=person){const c=changes.get(id+'/'+d);return c?[c.shift,'เปลี่ยนกะเฉพาะวัน',c.reason]:[...base(d,id),''];}
+function canViewPhoto(){return $('account').selectedIndex===1}
+function label(i){return !canViewPhoto()||$('names').checked?staff[i].name:'พนักงานลำดับที่ '+(i+1)}
+function criteria(){
+ const key=$('key').value;
+ $('keyLabel').textContent=$('key').selectedOptions[0].text;
+ $('dateFilter').style.display=key==='shift'?'grid':'none';
+ const values=key==='shift'?Object.keys(times):[...new Set(staff.map(p=>p[key]))];
+ $('filter').replaceChildren(new Option('ทั้งหมด',''),...values.map(v=>new Option(v,v)));list();
+}
+function identity(){
+ $('visibility').style.display=canViewPhoto()?'grid':'none';
+ $('name').textContent=label(person);list();
+}
+function selectPerson(i){person=i;const p=staff[i];$('name').textContent=label(i);$('meta').textContent=[p.dept,p.group,p.cycle].join(' · ');
+ $('period').replaceChildren(...p.spans.map(([a,b],i)=>new Option(fmt(a)+' – '+fmt(b),i)));
+ $('mode').options[0].disabled=!p.spans.length;if(!p.spans.length)$('mode').value='range';
+ list();render();}
+function list(){const ids=staff.map((_,i)=>i).filter(i=>staff[i].name.includes($('search').value.trim())&&(!$('filter').value||($('key').value==='shift'?current($('asOf').value,i)[0]:staff[i][$('key').value])===$('filter').value));$('people').replaceChildren();
+ if(!ids.length){$('people').textContent='ไม่พบพนักงาน';document.querySelector('article').hidden=true;return}document.querySelector('article').hidden=false;
+ if(!ids.includes(person)){selectPerson(ids[0]);return}for(const i of ids){const b=document.createElement('button');b.className='person'+(i===person?' active':'');b.textContent=(canViewPhoto()?'👤  ':'')+label(i);const s=document.createElement('small');s.textContent=staff[i].group;b.append(s);b.onclick=()=>selectPerson(i);$('people').append(b)}}
+function render(){const byPeriod=$('mode').value==='period';$('periodBox').style.display=byPeriod?'grid':'none';for(const id of ['fromBox','toBox'])$(id).style.display=byPeriod?'none':'grid';
+ const [a,b]=byPeriod?staff[person].spans[Number($('period').value)]:[$('from').value,$('to').value];$('rows').replaceChildren();$('notice').textContent='';$('summary').textContent='';
+ if(!a||!b||b<a){$('notice').textContent='เลือกวันสิ้นสุดให้ตรงกับหรือหลังวันเริ่มต้น';return}
+ if(Date.parse(b)-Date.parse(a)>365*86400000){$('notice').textContent='ต้นแบบแสดงได้ครั้งละไม่เกิน 366 วัน';return}
+ let count=0,holidays=0;for(let d=a;d<=b;d=next(d)){const [sh,src,note]=current(d);count++;const off=sh==='วันหยุด';if(off)holidays++;if($('offOnly').checked&&!off)continue;const tr=$('rows').insertRow();
+ const dateCell=tr.insertCell();
+ const weekday=new Date(d).getUTCDay();
+ const badge=document.createElement('span');
+ badge.className='weekday';
+ badge.dataset.day=String(weekday);
+ badge.textContent=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'][weekday];
+ dateCell.append(fmt(d),' ',badge);
+ for(const val of [sh,times[sh],off?'✓ วันหยุด':'—',src,note||'—']){const td=tr.insertCell();td.textContent=val;if((val==='วันหยุด'||val==='✓ วันหยุด'))td.className='off'}
+ const cell=tr.insertCell();if(d<'2026-12-01'){cell.textContent='ปิดงวดแล้ว';continue}
+ const btn=document.createElement('button');btn.textContent='แก้ไข';btn.onclick=()=>openEdit(d);cell.append(btn)}
+ $('summary').textContent=count+' วัน · วันหยุด '+holidays+' วัน';if(!$('rows').rows.length)$('notice').textContent='ไม่มีวันหยุดในช่วงที่เลือก';}
+function openEdit(d){editing=d;const [sh,,note]=current(d);$('who').textContent=label(person)+' · '+fmt(d);$('before').textContent='กะที่ใช้อยู่ '+sh+' · '+times[sh];
+ $('shift').replaceChildren(new Option('ใช้ตารางเดิม ('+base(d)[0]+')','base'),...Object.keys(times).filter(x=>x!=='ยังไม่กำหนด').map(x=>new Option(x,x)));$('shift').value=changes.has(person+'/'+d)?sh:'base';$('reason').value=note;$('edit').showModal();}
+$('form').onsubmit=e=>{e.preventDefault();const key=person+'/'+editing;if($('shift').value==='base')changes.delete(key);else changes.set(key,{shift:$('shift').value,reason:$('reason').value.trim()});$('edit').close();list();render();$('notice').textContent='บันทึกในต้นแบบแล้ว · '+fmt(editing)};
+$('cancel').onclick=()=>$('edit').close();$('key').onchange=criteria;$('asOf').onchange=list;$('filter').onchange=list;$('account').onchange=identity;$('names').onchange=identity;$('offOnly').onchange=render;$('search').oninput=list;for(const id of ['period','from','to','mode'])$(id).onchange=render;
+$('from').value='2026-12-01';$('to').value='2026-12-15';criteria();identity();selectPerson(0);
+</script></html>

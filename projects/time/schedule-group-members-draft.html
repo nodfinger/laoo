@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Draft กำหนดสมาชิกกลุ่มตาราง</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#777;font:16px Tahoma,sans-serif;color:#203029}.dialog{background:#fff;border-radius:5px;margin:24px auto;padding:28px;max-width:1350px;min-height:90vh;display:flex;flex-direction:column}header{font-size:22px;font-weight:bold;padding-bottom:18px;border-bottom:1px solid #c6d2cb}.layout{display:grid;grid-template-columns:290px minmax(0,1fr);gap:35px;flex:1;padding:28px 18px}h2{color:#196d51;font-size:24px;margin:0 0 16px}label{display:block;margin:14px 0 5px;color:#196d51}select,input,button{font:inherit}select,input{width:100%;border:1px solid #899991;border-radius:4px;padding:15px;background:#fff}button{cursor:pointer;border:1px solid #87978f;border-radius:4px;background:#fff;color:#196d51;font-weight:bold;padding:14px}button.primary{background:#196d51;color:#fff;border-color:#196d51}button.filter{width:100%;margin-top:20px;text-align:left;display:flex;justify-content:space-between;align-items:center;border-color:#196d51}button.filter.active{background:#e5f3ec;box-shadow:inset 4px 0 #196d51}button.select-all{width:100%;margin-top:20px}.count{background:#196d51;color:white;border-radius:20px;padding:4px 10px}.note{color:#196d51;margin-top:12px}.heading{display:flex;justify-content:space-between;align-items:center}.heading span{color:#196d51}.row{display:flex;align-items:center;gap:12px;border-top:1px solid #ccd6d0;padding:10px 4px;min-height:66px}.row input{width:20px;height:20px;accent-color:#196d51}.details{flex:1;min-width:0}.details small{display:block;color:#51645a;margin-top:4px}.details .group{color:#196d51}.row button{min-width:110px}footer{border-top:1px solid #c6d2cb;display:flex;justify-content:flex-end;gap:10px;padding-top:14px}footer button:first-child{border:0}@media(max-width:720px){.dialog{margin:8px;padding:16px}.layout{grid-template-columns:1fr;padding:16px 0;gap:20px}.row button{min-width:80px}}
+</style>
+</head>
+<body>
+<main class="dialog">
+<header>♙ กำหนดสมาชิก: สำนักงานกรุงเทพฯ</header>
+<div class="layout">
+<aside>
+<strong>เลือกสังกัด</strong>
+<label for="division">ฝ่าย</label><select id="division"><option>ทุกฝ่าย</option><option>Information</option><option>ฝ่ายบริหาร</option></select>
+<label for="department">แผนกตามผังองค์กร</label><select id="department"><option>ทุกแผนก</option><option>IT</option><option>พัฒนาระบบ</option><option>บริหาร</option></select>
+<button class="select-all" id="selectAll">☷ ทุกคนในฝ่าย/แผนก</button>
+<div class="note" id="selectedCount"></div>
+<button class="filter" id="membersOnly" aria-pressed="false"><span>👥 พนักงานในกลุ่มนี้</span><span class="count" id="groupCount"></span></button>
+<div class="note" id="filterHint">กดเพื่อแสดงสมาชิกทั้งหมดของกลุ่มนี้</div>
+<label for="date">เริ่มใช้</label><input id="date" type="date" value="2026-11-27">
+</aside>
+<section>
+<div class="heading"><h2 id="heading">พนักงานในสังกัด</h2><span id="visibleCount"></span></div>
+<input id="search" placeholder="⌕  ค้นหาชื่อหรือชื่อเล่น" aria-label="ค้นหาชื่อหรือชื่อเล่น">
+<label for="assignedDepartment">แผนกที่กำหนดกลุ่มแล้ว</label><select id="assignedDepartment"><option>ทุกแผนก</option><option>IT</option><option>พัฒนาระบบ</option><option>บริหาร</option></select>
+<div id="rows" style="margin-top:12px"></div>
+</section>
+</div>
+<footer><button id="cancel">ปิด</button><button class="primary" id="save">▣ บันทึก</button></footer>
+</main>
+<script>
+const group='สำนักงานกรุงเทพฯ';
+const people=[{name:'พรพิสุทธิ์ หอมาลัยกุล (เพรส)',division:'Information',department:'IT',group},{name:'ภาคภูมิ วงศ์สุวรรณ (เอฟ)',division:'Information',department:'IT',group},{name:'โชคชัย วันดี (มนต์)',division:'Information',department:'พัฒนาระบบ',group},{name:'User-1 (u1)',division:'Information',department:'พัฒนาระบบ',group},{name:'พี่อ้อย (อ้อย)',division:'Information',department:'พัฒนาระบบ',group:''},{name:'พี่พัน (พัน)',division:'Information',department:'พัฒนาระบบ',group:''},{name:'พี่กิตติ',division:'ฝ่ายบริหาร',department:'บริหาร',group:'สำนักงานโรงงาน-1'}];
+let only=false; const chosen=new Set(people.filter(p=>p.group).map(p=>p.name));
+const $=id=>document.getElementById(id);
+function render(){const search=$('search').value.trim().toLowerCase();const list=people.filter(p=>(!only||p.group===group)&&($('division').value==='ทุกฝ่าย'||p.division===$('division').value)&&($('department').value==='ทุกแผนก'||p.department===$('department').value)&&($('assignedDepartment').value==='ทุกแผนก'||p.department===$('assignedDepartment').value)&&p.name.toLowerCase().includes(search));$('groupCount').textContent=people.filter(p=>p.group===group).length+' คน';$('selectedCount').textContent='เลือกแล้ว '+chosen.size+' คน';$('visibleCount').textContent=list.length+' คน';$('heading').textContent=only?'พนักงานในกลุ่มนี้':'พนักงานในสังกัด';$('membersOnly').classList.toggle('active',only);$('membersOnly').setAttribute('aria-pressed',String(only));$('filterHint').textContent=only?'แสดงเฉพาะสมาชิกกลุ่มนี้ · กดอีกครั้งเพื่อแสดงทั้งหมด':'กดเพื่อแสดงสมาชิกทั้งหมดของกลุ่มนี้';$('rows').replaceChildren();for(const p of list){const row=document.createElement('div');row.className='row';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=chosen.has(p.name);checkbox.onchange=()=>{checkbox.checked?chosen.add(p.name):chosen.delete(p.name);render()};const info=document.createElement('div');info.className='details';const name=document.createElement('div');name.textContent=p.name;const org=document.createElement('small');org.textContent=p.division+' / '+p.department;info.append(name,org);if(p.group){const label=document.createElement('small');label.className='group';label.textContent='กลุ่มตาราง: '+p.group;info.append(label)}const button=document.createElement('button');button.textContent='กำหนด';button.onclick=()=>alert('ตัวอย่าง: เลือกกลุ่มตารางให้ '+p.name);row.append(checkbox,info,button);$('rows').append(row)}}
+$('membersOnly').onclick=()=>{only=!only;if(only){$('division').selectedIndex=0;$('department').selectedIndex=0;$('assignedDepartment').selectedIndex=0;$('search').value=''}render()};for(const id of ['division','department','assignedDepartment','search'])$(id).oninput=render;$('selectAll').onclick=()=>{const boxes=[...$('rows').querySelectorAll('input[type=checkbox]')];const check=boxes.some(x=>!x.checked);for(const box of boxes)if(box.checked!==check)box.click()};$('save').onclick=()=>alert('ตัวอย่างหน้าจอเท่านั้น ไม่มีการบันทึกข้อมูลจริง');$('cancel').onclick=()=>alert('ตัวอย่างหน้าจอเท่านั้น');render();
+</script>
+</body></html>

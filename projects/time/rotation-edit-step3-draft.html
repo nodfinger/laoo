@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แบบร่างแก้ไขรอบการลงเวลา</title>
+<style>
+:root{font-family:Tahoma,Arial,sans-serif;color:#26302c;background:#f4f3f7;--primary:#6637bd;--line:#e1d9ec;--soft:#f0eaf8;--red:#b91c1c}*{box-sizing:border-box}body{margin:0;padding:28px}.shell{max-width:1220px;margin:auto;background:#fff;border:1px solid var(--line);border-radius:4px}.header,.footer{padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}.header{border-bottom:1px solid var(--line)}.footer{border-top:1px solid var(--line);justify-content:center}h1{font-size:21px;margin:0}h2{font-size:17px;margin:0}.content{padding:24px}.caption{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}.status,.badge{padding:6px 10px;background:var(--soft);color:var(--primary);border-radius:4px;font-size:14px}.hint{font-size:14px;color:#64716b;line-height:1.5;margin:0 0 20px}.toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:18px}.field label{display:block;color:var(--primary);font-size:14px;margin-bottom:6px}.field select{min-width:150px}select,input{height:48px;padding:0 12px;border:1px solid #d7cee4;border-radius:4px;background:white;color:#26302c;font:inherit}button{font:inherit;cursor:pointer}.btn{height:48px;padding:0 16px;border:1px solid var(--primary);background:white;color:var(--primary);border-radius:4px;font-weight:bold}.primary{background:var(--primary);color:#fff}.danger{color:var(--red);border-color:var(--red)}.disabled{opacity:.45}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:4px}table{border-collapse:collapse;width:100%;min-width:760px;text-align:left}th{background:var(--soft);color:var(--primary);font-size:14px;padding:14px 12px}td{padding:12px;border-bottom:1px solid var(--line);font-size:15px;vertical-align:middle}tr:last-child td{border-bottom:0}td select{width:220px;max-width:100%}.day{display:inline-block;padding:6px 9px;background:#ffe6e4;color:#a30000;border-radius:4px;font-size:13px}.note{padding:14px;background:#f8f6fb;border:1px solid var(--line);border-radius:4px;font-size:14px;margin-bottom:16px}.switch{display:flex;gap:8px;align-items:center}.switch input{height:18px;width:18px;accent-color:var(--primary)}dialog{border:1px solid var(--line);border-radius:4px;width:min(480px,calc(100% - 32px));padding:0;color:#26302c}dialog::backdrop{background:#0008}.dialog-title,.dialog-body,.dialog-actions{padding:18px 20px}.dialog-title{border-bottom:1px solid var(--line);font-size:18px;font-weight:bold}.dialog-actions{border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}.small{font-size:13px;color:#68736e}.empty{text-align:center;color:#68736e;padding:28px}@media(max-width:700px){body{padding:8px}.header,.content,.footer{padding:16px}.toolbar .field{flex:1}.footer{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="header"><h1>แก้ไขรอบการลงเวลา</h1><span class="small">แบบร่าง · ข้อมูลตัวอย่าง</span></header>
+  <div class="content">
+    <div class="caption"><h2 id="roundName">สำนักงานกรุงเทพฯ</h2><span class="status">ใช้งาน</span><span class="badge" id="roundType">ประจำสัปดาห์</span></div>
+    <p class="hint">ตรวจสอบและปรับตารางที่บันทึกไว้ก่อนบันทึกการแก้ไข</p>
+    <div class="toolbar">
+      <div class="field"><label for="example">ข้อมูลตัวอย่าง</label><select id="example"><option value="weekly">รอบประจำสัปดาห์</option><option value="dates">รอบรายวันที่มีวันที่จริง</option><option value="legacy">รอบเดิมที่ไม่มีวันที่ต้นฉบับ</option></select></div>
+      <div class="field" id="yearField"><label for="year">ประจำปี</label><select id="year"><option>2026</option><option>2027</option></select></div>
+      <button class="btn danger" id="reset">เริ่มต้นใหม่</button><button class="btn danger" id="deleteYear">ลบเฉพาะปีที่เลือก</button><button class="btn danger" id="deleteAll">ลบทั้งหมดที่ยังไม่ได้ใช้งาน</button>
+    </div>
+    <div id="notice" class="note" hidden></div>
+    <div class="table-wrap"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+    <p class="small">การเปลี่ยนข้อมูลในแบบร่างนี้เป็นเพียงตัวอย่าง ไม่เชื่อมต่อระบบจริง</p>
+  </div>
+  <footer class="footer"><button class="btn" id="back">ย้อนกลับ</button><button class="btn primary" id="save">บันทึก</button></footer>
+</main>
+<dialog id="confirm"><div class="dialog-title" id="confirmTitle"></div><div class="dialog-body" id="confirmText"></div><div class="dialog-actions"><button class="btn" id="cancel">ยกเลิก</button><button class="btn danger" id="accept">ยืนยัน</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id), weekdays=['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์','อาทิตย์'];
+const initial={weekly:['สำนักงาน-กรุงเทพฯ','สำนักงาน-กรุงเทพฯ','สำนักงาน-กรุงเทพฯ','สำนักงาน-กรุงเทพฯ','สำนักงาน-กรุงเทพฯ','วันหยุด','วันหยุด'],dates:{2026:['กะเช้า','กะบ่าย','กะเช้า'],2027:['กะบ่าย','กะเช้า','กะบ่าย']},legacy:['กะเช้า','กะเช้า','วันหยุด']};
+let data=structuredClone(initial), dirty=false, action=null;
+function options(value){return ['สำนักงาน-กรุงเทพฯ','กะเช้า','กะบ่าย','วันหยุด'].map(x=>`<option ${x===value?'selected':''}>${x}</option>`).join('')}
+function draw(){const mode=$('example').value, year=$('year').value;$('roundType').textContent=mode==='weekly'?'ประจำสัปดาห์':mode==='dates'?'รอบรายวัน':'ข้อมูลเดิม';$('roundName').textContent=mode==='legacy'?'[ทดสอบ] ทำงาน 5 วัน':'สำนักงานกรุงเทพฯ';$('yearField').hidden=mode==='legacy';$('deleteYear').disabled=mode==='legacy';$('deleteYear').classList.toggle('disabled',mode==='legacy');$('notice').hidden=mode!=='legacy';$('notice').textContent='ข้อมูลเดิมไม่มีวันที่ต้นฉบับ ระบบแสดงลำดับวันที่บันทึกไว้ โดยไม่ระบุวันที่เอง';
+const rows=mode==='weekly'?data.weekly:mode==='dates'?data.dates[year]:data.legacy;const heading=mode==='weekly'?'วัน':mode==='dates'?'วันที่':'ลำดับในรอบ';$('head').innerHTML=`<tr><th style="width:70px">ID</th><th>${heading}</th><th>ตารางทำงาน</th><th>วันหยุด</th></tr>`;
+if(!rows||!rows.length){$('rows').innerHTML='<tr><td colspan="4" class="empty">ไม่มีรายการในปีที่เลือก</td></tr>';return}const dates=year==='2026'?['01/01/2026','02/01/2026','03/01/2026']:['01/01/2027','02/01/2027','03/01/2027'];$('rows').innerHTML=rows.map((value,i)=>`<tr><td>${i+1}</td><td>${mode==='weekly'?weekdays[i]:mode==='dates'?dates[i]:'วันที่ '+(i+1)}</td><td><select data-index="${i}">${options(value)}</select></td><td>${value==='วันหยุด'?'<span class="day">วันหยุด</span>':'–'}</td></tr>`).join('');document.querySelectorAll('#rows select').forEach(s=>s.onchange=()=>{rows[+s.dataset.index]=s.value;dirty=true;draw()});}
+function ask(title,text,fn){$('confirmTitle').textContent=title;$('confirmText').textContent=text;action=fn;$('confirm').showModal()}
+$('example').onchange=draw;$('year').onchange=draw;$('cancel').onclick=()=>$('confirm').close();$('accept').onclick=()=>{$('confirm').close();action?.()};
+$('reset').onclick=()=>ask('ยืนยันเริ่มต้นใหม่','ล้างการแก้ไขที่ยังไม่ได้บันทึกในแบบร่างหรือไม่?',()=>{data=structuredClone(initial);dirty=false;draw()});
+$('deleteYear').onclick=()=>ask('ยืนยันลบเฉพาะปีที่เลือก',`ตัวอย่าง: ลบรอบปี ${$('year').value} ที่ยังไม่เริ่มใช้และยังไม่ผูกกลุ่มหรือไม่?`,()=>{if($('example').value==='dates')data.dates[$('year').value]=[];draw()});
+$('deleteAll').onclick=()=>ask('ยืนยันลบรอบที่ยังไม่ได้ใช้งาน','ตัวอย่าง: ลบรอบในชุดนี้ที่ยังไม่เริ่มใช้และยังไม่ผูกกลุ่มหรือไม่?',()=>alert('แบบร่างเท่านั้น ไม่มีการลบข้อมูลจริง'));
+$('back').onclick=()=>dirty?ask('ยืนยันย้อนกลับ','มีข้อมูลที่แก้ไขและยังไม่บันทึก ต้องการออกหรือไม่?',()=>alert('แบบร่างเท่านั้น')):alert('แบบร่างเท่านั้น');$('save').onclick=()=>alert('แบบร่างเท่านั้น ยังไม่มีการบันทึกข้อมูล');draw();
+</script>
+</body>
+</html>

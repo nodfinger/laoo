@@ -9,7 +9,7 @@ using Microsoft.Extensions.Configuration;
 namespace LaooTimeModule.Controllers;
 
 public sealed record TimeReasonSaveRequest(
-    string ReasonCode,
+    string? ReasonCode,
     string ReasonName,
     bool RequireRemark,
     bool RequireEvidence,
@@ -129,7 +129,7 @@ internal static class TimeReasonStore
         await using var count = new SqlCommand($"SELECT COUNT_BIG(1) {where}", connection);
         Bind(count, companyId, search, isActive);
         var total = Convert.ToInt64(await count.ExecuteScalarAsync(token));
-        await using var command = new SqlCommand($"SELECT {idColumn},ReasonCode,ReasonName,RequireRemark,RequireEvidence,IsActive,CONVERT(varchar(32),RowVersion,2) {where} ORDER BY ReasonCode OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY", connection);
+        await using var command = new SqlCommand($"SELECT {idColumn},ReasonCode,ReasonName,RequireRemark,RequireEvidence,IsActive,CONVERT(varchar(16),CAST(RowVersion AS varbinary(8)),2) {where} ORDER BY ReasonCode OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY", connection);
         Bind(command, companyId, search, isActive);
         Add(command, "@Offset", SqlDbType.Int, (page - 1) * pageSize);
         Add(command, "@Take", SqlDbType.Int, pageSize);
@@ -151,6 +151,8 @@ internal static class TimeReasonStore
     {
         if (!TryScope(user, out var companyId, out var userId)) return new ForbidResult();
         var code = Clean(request.ReasonCode)?.ToUpperInvariant();
+        if ((menuCode == "28003" || menuCode == "28004") && !id.HasValue && code is null)
+            code = $"{(menuCode == "28003" ? "OB" : "AD")}-{Guid.NewGuid():N}";
         var name = Clean(request.ReasonName);
         if (code is null || code.Length > 50 || name is null || name.Length > 200)
             return new BadRequestObjectResult(new { message = "กรุณาระบุรหัสและชื่อเหตุผลให้ถูกต้อง" });

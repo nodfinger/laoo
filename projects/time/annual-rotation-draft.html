@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>แบบร่างสร้างรอบการลงเวลา</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f5f8; color: #27312e; font: 16px Tahoma, sans-serif; }
+    .window { max-width: 1280px; margin: 24px auto; background: #f6f6f9; border-radius: 4px; box-shadow: 0 8px 30px #0002; }
+    header, footer { background: white; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    header { border-bottom: 1px solid #e1dbea; } footer { border-top: 1px solid #e1dbea; justify-content: flex-end; }
+    h1 { margin: 0; font-size: 20px; } h2 { margin: 0; font-size: 17px; } p { margin: 6px 0 0; color: #697376; font-size: 14px; }
+    main { padding: 16px; display: grid; gap: 12px; }
+    .card { background: white; border: 1px solid #e7e3ed; border-radius: 4px; padding: 18px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+    .fields { display: grid; grid-template-columns: 2fr 1fr 1fr 1.5fr 1.5fr; gap: 12px; align-items: end; }
+    .top { display: flex; gap: 20px; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
+    .top .field { flex: 1; min-width: 260px; }
+    .field { position: relative; margin-top: 9px; min-width: 0; }
+    .field label { position: absolute; top: -9px; left: 12px; padding: 0 5px; background: white; color: #673ab7; font-size: 14px; }
+    input:not([type=checkbox]), select { height: 50px; width: 100%; border: 1px solid #d8cfe7; border-radius: 4px; background: white; color: #27312e; padding: 8px 12px; font: inherit; }
+    input:focus, select:focus { outline: 2px solid #673ab7; outline-offset: -2px; }
+    button { min-height: 50px; border: 1px solid #673ab7; border-radius: 4px; padding: 0 18px; background: white; color: #673ab7; font: inherit; font-weight: bold; cursor: pointer; }
+    button.primary { background: #673ab7; color: white; } button:disabled { opacity: .5; cursor: default; }
+    .switch { display: flex; align-items: center; gap: 8px; white-space: nowrap; accent-color: #673ab7; }
+    .filter { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 12px; }
+    .filter .field { width: 170px; }
+    .list { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 610px; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid #e4dfeb; }
+    th { color: #673ab7; background: #eee8f7; } td select { min-width: 150px; }
+    .empty { padding: 25px 12px; color: #697376; } .error { color: #bb202a; margin-top: 10px; }
+    .period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid #e4dfeb; }
+    .period-date { color: #55309b; font-weight: bold; min-width: 210px; }
+    .period-group { min-width: 120px; }
+    .period-shift { width: 190px; }
+    .period-days { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .group-title { margin: 16px 0 8px; font-weight: bold; }
+    .weekday-options { display: flex; flex-wrap: wrap; gap: 6px; }
+    .weekday-options label { display: inline-flex; align-items: center; gap: 4px; background: #f4effa; border-radius: 4px; padding: 8px; }
+    .helper { border: 1px solid #e4dfeb; border-radius: 4px; background: #faf9fc; padding: 16px; margin-top: 18px; }
+    .helper-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+    .helper-fields .field { width: 190px; }
+    @media (max-width: 850px) { .window { margin: 0; } .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .fields { grid-template-columns: 1fr; } header, footer { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <div class="window">
+    <header><h1>สร้างรอบการลงเวลา</h1><span>แบบร่าง</span></header>
+    <main>
+      <section class="card">
+        <div class="card-head"><div><h2>กำหนดรอบการลงเวลา</h2><p>กำหนดรูปแบบแล้วสร้างช่วงวันที่เพื่อตรวจสอบ</p></div></div>
+        <div class="top"><label class="switch"><input type="checkbox" checked> สถานะใช้งาน</label><div class="field"><label for="name">ชื่อรอบ *</label><input id="name" placeholder="ระบุชื่อรอบ"></div></div>
+        <div class="fields">
+          <div class="field"><label for="rule">รูปแบบ</label><select id="rule"><option value="weekly">ประจำสัปดาห์</option><option value="interval" selected>สลับทุก N วัน</option><option value="monthly">ช่วงวันที่ประจำเดือน</option></select></div>
+          <div class="field"><label for="startYear">เริ่มปี</label><select id="startYear"></select></div>
+          <div class="field"><label for="endYear">ถึงปี</label><select id="endYear"></select></div>
+          <div class="field"><label for="anchor">วันที่เริ่มนับ</label><input id="anchor" type="date"></div>
+          <div class="field" id="ruleField"><label id="ruleLabel" for="ruleValue">สลับทุกกี่วัน</label><input id="ruleValue" value="7"></div>
+        </div>
+        <section class="helper">
+          <div class="card-head"><h2>ช่วยกำหนดข้อมูล</h2><button type="button" id="toggleHelper" aria-expanded="false" aria-controls="helperContent">ตั้งค่าสลับตารางทำงานอัตโนมัติ</button></div>
+          <div id="helperContent" hidden>
+            <div>ช่วยกำหนดวันหยุดประจำสัปดาห์</div>
+            <div class="weekday-options" id="defaultDays" style="margin:12px 0 18px"></div>
+            <div>ตั้งค่าสลับตารางทำงานอัตโนมัติ</div>
+            <div class="helper-fields" id="sequenceFields"></div>
+            <div style="margin-top:12px"><button type="button" id="addShift">เพิ่มลำดับตารางทำงาน</button> <button type="button" id="removeShift">ลบลำดับสุดท้าย</button></div>
+          </div>
+        </section>
+        <div class="error" id="error" role="alert"></div>
+        <div style="margin-top:16px"><button class="primary" id="generate">สร้างช่วงวันที่</button></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h2>รายการรอบการลงเวลา</h2><p>เลือกกลุ่มและตรวจสอบกะในแต่ละช่วงก่อนบันทึก</p></div></div>
+        <div class="card" style="background:#faf9fc;margin-bottom:12px">
+          <div class="filter"><div class="field"><label for="filterYear">ประจำปี</label><select id="filterYear"></select></div><label class="switch"><input type="checkbox" id="group" checked> กลุ่มสำนักงาน</label><label class="switch"><input type="checkbox" id="factory"> กลุ่มโรงงาน</label></div>
+        </div>
+        <div id="rows"></div>
+        <div class="empty" id="empty">กดสร้างช่วงวันที่เพื่อแสดงรายการ</div>
+      </section>
+    </main>
+    <footer><button id="cancel">ยกเลิก</button><button class="primary" id="save">บันทึกตาราง</button></footer>
+  </div>
+  <script>
+    const $ = id => document.getElementById(id);
+    const now = new Date().getFullYear(), shifts = ['กะเช้า', 'กะบ่าย', 'กะค่ำ', 'วันหยุด'];
+    let rows = [], overrides = {}, generatedRule = '';
+    const weekdays = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
+    const groupNames = { group: 'กลุ่มสำนักงาน', factory: 'กลุ่มโรงงาน' };
+    let defaultSequence = [''];
+    const day = ms => new Date(ms), utc = (y, m, d) => Date.UTC(y, m, d), add = (d, n) => new Date(d.getTime() + n * 86400000);
+    const iso = d => d.toISOString().slice(0, 10), format = d => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth()+1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+    for (let y = now; y <= now + 5; y++) for (const id of ['startYear', 'endYear']) $(id).add(new Option(y, y));
+    $('anchor').value = `${now}-01-01`;
+    $('toggleHelper').onclick = () => {
+      const panel = $('helperContent'); panel.hidden = !panel.hidden;
+      $('toggleHelper').setAttribute('aria-expanded', String(!panel.hidden));
+    };
+    weekdays.forEach((name, index) => {
+      const label = document.createElement('label');
+      const check = document.createElement('input'); check.type = 'checkbox'; check.value = String(index);
+      label.append(check, document.createTextNode(name)); $('defaultDays').append(label);
+    });
+    function renderDefaults() {
+      const box = $('sequenceFields'); box.replaceChildren();
+      defaultSequence.forEach((value, index) => {
+        const field = document.createElement('div'); field.className = 'field';
+        const label = document.createElement('label'); label.textContent = `ตารางทำงานเริ่มต้นที่ ${index + 1}`;
+        const select = document.createElement('select'); select.add(new Option('เลือกตารางทำงาน', ''));
+        shifts.filter(s => s !== 'วันหยุด').forEach(s => select.add(new Option(s, s)));
+        select.value = value;
+        select.onchange = () => { defaultSequence[index] = select.value; };
+        field.append(label, select); box.append(field);
+      });
+      $('addShift').disabled = defaultSequence.length >= 4;
+      $('removeShift').disabled = defaultSequence.length <= 1;
+    }
+    $('addShift').onclick = () => { if (defaultSequence.length < 4) { defaultSequence.push(''); renderDefaults(); } };
+    $('removeShift').onclick = () => { if (defaultSequence.length > 1) { defaultSequence.pop(); renderDefaults(); } };
+    renderDefaults();
+    $('rule').onchange=()=>{ const rule=$('rule').value; $('ruleField').hidden=rule==='weekly'; $('ruleLabel').textContent=rule==='monthly'?'วันเริ่มแต่ละช่วง (1–28)':'สลับทุกกี่วัน'; $('ruleValue').value=rule==='monthly'?'5,21':'7'; };
+    function selector(key) {
+      const select = document.createElement('select');
+      select.add(new Option('เลือกตารางทำงาน / วันหยุด', ''));
+      shifts.forEach(s => select.add(new Option(s, s)));
+      select.value = overrides[key] || '';
+      select.onchange = () => { overrides[key] = select.value; };
+      return select;
+    }
+    function tableForDays(days, group, weekly = false) {
+      const container = document.createElement('div'); container.className = 'list';
+      const table = document.createElement('table');
+      const head = document.createElement('thead');
+      head.innerHTML = `<tr><th>${weekly ? 'วัน' : 'วันที่'}</th><th>ตารางทำงาน / หยุด</th></tr>`;
+      const body = document.createElement('tbody');
+      days.forEach(d => {
+        const tr = document.createElement('tr');
+        const label = document.createElement('td');
+        label.textContent = weekly ? weekdays[d] : `${weekdays[(d.getUTCDay() + 6) % 7]} ${format(d)}`;
+        const cell = document.createElement('td');
+        cell.append(selector(`${weekly ? `weekday-${d}` : iso(d)}-${group}`));
+        tr.append(label, cell); body.append(tr);
+      });
+      table.append(head, body); container.append(table); return container;
+    }
+    function renderRows() {
+      const body = $('rows'); body.replaceChildren();
+      const groups = Object.keys(groupNames).filter(g => $(g).checked);
+      const visible = rows.filter(r => r.start.getUTCFullYear() === Number($('filterYear').value));
+      $('empty').hidden = visible.length > 0;
+      $('empty').textContent = rows.length ? 'ไม่พบรายการในปีที่เลือก' : 'กดสร้างช่วงวันที่เพื่อแสดงรายการ';
+      if (!visible.length) return;
+      if (!groups.length) { body.textContent = 'เลือกกลุ่มเพื่อกำหนดตารางทำงาน'; return; }
+      if (generatedRule === 'weekly') {
+        groups.forEach(g => {
+          const title = document.createElement('div'); title.className = 'group-title'; title.textContent = groupNames[g];
+          body.append(title, tableForDays([0, 1, 2, 3, 4, 5, 6], g, true));
+        });
+        return;
+      }
+      visible.forEach(r => {
+        groups.forEach(g => {
+          const row = document.createElement('div'); row.className = 'period-row';
+          const dates = document.createElement('span'); dates.className = 'period-date'; dates.textContent = `${format(r.start)} – ${format(r.end)}`;
+          const title = document.createElement('span'); title.className = 'period-group'; title.textContent = groupNames[g];
+          const key = `period-${iso(r.start)}-${g}`;
+          const shift = selector(key);
+          shift.className = 'period-shift';
+          shift.setAttribute('aria-label', `รอบลงเวลา ${groupNames[g]}`);
+          const days = document.createElement('div'); days.className = 'period-days';
+          const weekdayTitle = document.createElement('span'); weekdayTitle.textContent = 'วันหยุด';
+          const weekdayOptions = document.createElement('div'); weekdayOptions.className = 'weekday-options';
+          weekdays.forEach((weekday, index) => {
+            const label = document.createElement('label');
+            const check = document.createElement('input'); check.type = 'checkbox';
+            const dayKey = `${key}-weekday-${index}`;
+            check.checked = overrides[dayKey] === true;
+            check.onchange = () => { overrides[dayKey] = check.checked; };
+            label.append(check, document.createTextNode(weekday)); weekdayOptions.append(label);
+          });
+          days.append(weekdayTitle, weekdayOptions);
+          row.append(dates, title, shift, days); body.append(row);
+        });
+      });
+    }
+    $('generate').onclick=()=>{const first=Number($('startYear').value),last=Number($('endYear').value),anchor=new Date($('anchor').value+'T00:00:00Z'),rule=$('rule').value,n=Number($('ruleValue').value),bounds=$('ruleValue').value.split(',').map(x=>Number(x.trim())).sort((a,b)=>a-b);if(!$('name').value.trim()){ $('error').textContent='กรุณาระบุชื่อรอบ';return } if(first>last||isNaN(anchor)){ $('error').textContent='กรุณาตรวจสอบช่วงปีและวันที่เริ่มนับ';return } if(rule==='interval'&&(!Number.isInteger(n)||n<1||n>366)){ $('error').textContent='จำนวนวันต้องอยู่ระหว่าง 1–366';return } if(rule==='monthly'&&(bounds.some(x=>!Number.isInteger(x)||x<1||x>28)||new Set(bounds).size!==bounds.length)){ $('error').textContent='วันเริ่มแต่ละช่วงต้องไม่ซ้ำและอยู่ระหว่าง 1–28';return } $('error').textContent='';rows=[];overrides={};generatedRule=rule;for(let y=first;y<=last;y++){let d=day(Math.max(utc(y,0,1),anchor.getTime()));const limit=day(utc(y+1,0,1));while(d<limit){let phase,next;if(rule==='weekly'){phase=(d.getUTCDay()+6)%7;next=add(d,1)}else if(rule==='interval'){phase=Math.floor((d-anchor)/86400000/n);next=add(anchor,(phase+1)*n)}else{let i=bounds.findLastIndex(x=>x<=d.getUTCDate());phase=i<0?bounds.length-1:i;next=i===bounds.length-1?day(utc(y,d.getUTCMonth()+1,bounds[0])):day(utc(y,d.getUTCMonth(),bounds[i+1]))}if(next>limit)next=limit;rows.push({start:d,end:add(next,-1),phase});d=next}} $('filterYear').replaceChildren();for(let y=first;y<=last;y++)$('filterYear').add(new Option(y,y));renderRows()};
+    const generatePeriods = $('generate').onclick;
+    $('generate').onclick = () => {
+      const useSequence = defaultSequence.some(value => value);
+      if (useSequence && defaultSequence.some(value => !value)) {
+        $('error').textContent = 'กรุณาเลือกตารางทำงานให้ครบทุกลำดับ';
+        return;
+      }
+      generatePeriods();
+      if ($('error').textContent) return;
+      const selectedDays = [...$('defaultDays').querySelectorAll('input:checked')].map(input => Number(input.value));
+      Object.keys(groupNames).forEach(group => {
+        if (generatedRule === 'weekly') {
+          weekdays.forEach((_, index) => {
+            const key = `weekday-${index}-${group}`;
+            if (selectedDays.includes(index)) overrides[key] = 'วันหยุด';
+            else if (useSequence) overrides[key] = defaultSequence[index % defaultSequence.length];
+          });
+        } else {
+          rows.forEach((row, index) => {
+            const key = `period-${iso(row.start)}-${group}`;
+            if (useSequence) overrides[key] = defaultSequence[index % defaultSequence.length];
+            selectedDays.forEach(day => { overrides[`${key}-weekday-${day}`] = true; });
+          });
+        }
+      });
+      renderRows();
+    };
+    ['filterYear','group','factory'].forEach(id=>$(id).onchange=renderRows);
+    $('save').onclick=()=>alert('แบบร่างสำหรับตรวจหน้าจอ ยังไม่มีการบันทึกข้อมูล');
+    $('cancel').onclick=()=>window.close();
+  </script>
+</body>
+</html>

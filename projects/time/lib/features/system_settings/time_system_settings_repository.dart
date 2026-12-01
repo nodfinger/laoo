@@ -24,6 +24,15 @@ class TimeSystemSettingsRepository {
   Future<void> update(TimeSystemSettingsUpdate request) async {
     await api.put(path, body: request.toJson());
   }
+
+  Future<List<Map<String, dynamic>>> history() async {
+    final json = Map<String, dynamic>.from(
+      await api.get('$path/history') as Map,
+    );
+    return (json['items'] as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
 }
 
 String _dateOnly(DateTime value) =>

@@ -5,16 +5,54 @@ class EmployeeScheduleRepository {
   EmployeeScheduleRepository(this.api);
   final JsonApiClient api;
   static const path = '/api/time/employee-schedules';
+  Future<List<Map<String, dynamic>>> overrideHistory({
+    required DateTime from,
+    required DateTime to,
+    int? departmentId,
+    int? employeeId,
+  }) async {
+    final result =
+        await api.get(
+              '$path/override-history',
+              query: {
+                'from': scheduleDate(from),
+                'to': scheduleDate(to),
+                if (departmentId != null) 'departmentId': '$departmentId',
+                if (employeeId != null) 'employeeId': '$employeeId',
+              },
+            )
+            as List;
+    return result
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
   Future<void> deleteAssignment(int id, String rowVersion) =>
       api.delete('$path/assignments/$id', query: {'rowVersion': rowVersion});
   Future<ScheduleActions> actions() async => ScheduleActions.fromJson(
     Map<String, dynamic>.from(await api.get('$path/actions') as Map),
   );
-  Future<ScheduleLookups> lookups() async => ScheduleLookups.fromJson(
-    Map<String, dynamic>.from(await api.get('$path/lookups') as Map),
+  Future<ScheduleLookups> lookups({
+    int? departmentId,
+    DateTime? workDate,
+    bool dutyGroups = false,
+  }) async => ScheduleLookups.fromJson(
+    Map<String, dynamic>.from(
+      await api.get(
+            '$path/lookups',
+            query: {
+              if (workDate != null) 'workDate': scheduleDate(workDate),
+              if (dutyGroups) 'dutyGroups': 'true',
+              if (departmentId != null) 'departmentId': '$departmentId',
+            },
+          )
+          as Map,
+    ),
   );
   Future<EmployeeScheduleResult> list({
     String? search,
+    int? departmentId,
+    int? groupId,
     int page = 1,
     int pageSize = 30,
   }) async => EmployeeScheduleResult.fromJson(
@@ -25,6 +63,8 @@ class EmployeeScheduleRepository {
               'page': '$page',
               'pageSize': '$pageSize',
               if (search?.trim().isNotEmpty == true) 'search': search!.trim(),
+              if (departmentId != null) 'departmentId': '$departmentId',
+              if (groupId != null) 'groupId': '$groupId',
             },
           )
           as Map,

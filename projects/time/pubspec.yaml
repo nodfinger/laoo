@@ -21,6 +21,7 @@ dependencies:
   laoo_shared_workspace_ui:
     path: ../../packages/laoo_shared_workspace_ui
   go_router: ^17.4.0
+  shared_preferences: ^2.5.5
 
 dev_dependencies:
   flutter_test:

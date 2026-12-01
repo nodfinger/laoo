@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'package:laoo_time/core/config/app_config.dart';
 import 'package:laoo_time/time_feature.dart';
+import 'package:laoo_time/features/holiday_calendars/branch_holiday_calendar_page.dart';
+import 'package:laoo_time/features/leave_balances/leave_balance_page.dart';
 
 void main() {
   test('Time reserves the approved project and screen contracts', () {
@@ -302,6 +304,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('แก้ไขการลงเวลาทำงาน'), findsOneWidget);
     expect(find.text('เหตุผลในการแก้ไข'), findsOneWidget);
+    await tester.ensureVisible(find.text('ดูประวัติการแก้ไข'));
+    await tester.tap(find.text('ดูประวัติการแก้ไข'));
+    await tester.pumpAndSettle();
+    expect(api.lastPath, '/api/time/employee-settings/10/history');
+    expect(find.textContaining('ปรับตามหน้าที่งาน'), findsOneWidget);
+    await tester.tap(find.text('ปิด').last);
+    await tester.pumpAndSettle();
     expect(find.text('ยกเลิก'), findsOneWidget);
     expect(find.text('บันทึก'), findsOneWidget);
   });
@@ -366,6 +375,7 @@ void main() {
 
     expect(find.text('กำหนดค่าระบบเวลา'), findsWidgets);
     expect(find.text('รูปแบบการอนุมัติ'), findsOneWidget);
+    expect(find.text('บันทึก'), findsOneWidget);
     expect(find.textContaining('ไม่มี Active Login'), findsOneWidget);
     expect(find.text('ยังมีพนักงานไม่มี Active Login 2 คน'), findsOneWidget);
     await tester.scrollUntilVisible(
@@ -374,12 +384,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('ผู้เริ่มคำขอ'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('บันทึก'),
-      500,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('บันทึก'), findsOneWidget);
+    expect(find.text('ปฏิทินวันหยุดเริ่มต้น'), findsNothing);
   });
 
   testWidgets('system settings keeps API error description and retry visible', (
@@ -399,6 +404,191 @@ void main() {
     expect(find.text('รายละเอียดเพิ่มเติม: กรุณาลองใหม่'), findsOneWidget);
     expect(find.text('ลองใหม่'), findsOneWidget);
   });
+
+  testWidgets('leave balance employee lookup filters department and nickname', (
+    tester,
+  ) async {
+    configureTimeFeatureHost(
+      ({required pageTitle, required activeMenu, required child}) => child,
+      apiClientFactory: _FakeLeaveLookupApi.new,
+      uiTokens: _testTimeUiTokens,
+    );
+    await tester.pumpWidget(
+      const MaterialApp(home: LeaveBalancePage(mine: false)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('พนักงาน').first,
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('เลือกพนักงาน'), findsOneWidget);
+    expect(find.text('ทดสอบหนึ่ง'), findsOneWidget);
+    expect(find.text('EMP-01'), findsNothing);
+    await tester.tap(find.text('ทุกแผนก'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ไอที').last);
+    await tester.pumpAndSettle();
+    expect(find.text('ทดสอบสอง'), findsNothing);
+    await tester.enterText(find.byType(TextField).last, 'หนึ่ง');
+    await tester.pumpAndSettle();
+    expect(find.text('ทดสอบหนึ่ง'), findsOneWidget);
+    expect(find.text('ทดสอบสอง'), findsNothing);
+  });
+
+  testWidgets('branch holidays display branch dates and create form', (
+    tester,
+  ) async {
+    configureTimeFeatureHost(
+      ({required pageTitle, required activeMenu, required child}) => child,
+      apiClientFactory: _FakeBranchHolidayApi.new,
+      uiTokens: _testTimeUiTokens,
+    );
+    await tester.pumpWidget(
+      const MaterialApp(home: BranchHolidayCalendarPage()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ปฏิทินวันหยุดสาขา'), findsOneWidget);
+    expect(find.text('วันพ่อ'), findsOneWidget);
+    expect(find.text('เสาร์'), findsOneWidget);
+    expect(find.text('05/12/2026'), findsOneWidget);
+    expect(find.text('คัดลอกวันหยุด'), findsOneWidget);
+    expect(find.text('ประจำปี'), findsOneWidget);
+    expect(find.text('ปฏิทินวันหยุด *'), findsNothing);
+    await tester.tap(find.text('คัดลอกวันหยุด'));
+    await tester.pumpAndSettle();
+    expect(find.text('สาขาต้นแบบ *'), findsOneWidget);
+    expect(find.text('คัดลอกไปสาขา *'), findsOneWidget);
+    await tester.tap(find.text('ยกเลิก'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เพิ่ม'));
+    await tester.pumpAndSettle();
+    expect(find.text('สาขา *'), findsOneWidget);
+    expect(find.text('ชื่อวันหยุด *'), findsOneWidget);
+  });
+}
+
+class _FakeLeaveLookupApi implements JsonApiClient {
+  @override
+  Future<dynamic> get(
+    String path, {
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async {
+    if (path.endsWith('/actions'))
+      return {'caption': 'สิทธิ์ลาคงเหลือ', 'generate': false};
+    if (path.endsWith('/lookups'))
+      return {
+        'employees': [
+          {
+            'id': 1,
+            'code': 'EMP-01',
+            'name': 'ทดสอบหนึ่ง',
+            'nickName': 'หนึ่ง',
+            'departmentId': 10,
+          },
+          {
+            'id': 2,
+            'code': 'EMP-02',
+            'name': 'ทดสอบสอง',
+            'nickName': 'สอง',
+            'departmentId': 11,
+          },
+        ],
+        'branches': <dynamic>[],
+        'units': [
+          {'id': 10, 'code': 'IT', 'name': 'ไอที', 'type': 'DEP'},
+          {'id': 11, 'code': 'HR', 'name': 'บุคคล', 'type': 'DEP'},
+        ],
+        'leaveTypes': <dynamic>[],
+      };
+    return {'items': <dynamic>[], 'total': 0, 'page': 1};
+  }
+
+  @override
+  Future<dynamic> put(
+    String path, {
+    Object? body,
+    bool authenticated = true,
+  }) async => null;
+  @override
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    bool authenticated = true,
+  }) async => null;
+  @override
+  Future<dynamic> delete(
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async => null;
+}
+
+class _FakeBranchHolidayApi implements JsonApiClient {
+  @override
+  Future<dynamic> get(
+    String path, {
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async {
+    if (path.endsWith('/assignments/actions'))
+      return {
+        'caption': 'ปฏิทินวันหยุดสาขา',
+        'screenType': 1,
+        'view': true,
+        'create': true,
+        'edit': true,
+        'delete': true,
+      };
+    if (path.endsWith('/branches'))
+      return {
+        'items': [
+          {'branchId': 1, 'branchName': 'สำนักงานใหญ่'},
+        ],
+      };
+    if (path == '/api/time/branch-holidays')
+      return {
+        'page': 1,
+        'total': 1,
+        'items': [
+          {
+            'id': 1,
+            'branchId': 1,
+            'branchName': 'สำนักงานใหญ่',
+            'holidayDate': '2026-12-05',
+            'holidayName': 'วันพ่อ',
+            'rowVersion': '0000000000000001',
+          },
+        ],
+      };
+    return {'items': []};
+  }
+
+  @override
+  Future<dynamic> put(
+    String path, {
+    Object? body,
+    bool authenticated = true,
+  }) async => null;
+  @override
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    bool authenticated = true,
+  }) async => null;
+  @override
+  Future<dynamic> delete(
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async => null;
 }
 
 class _FakeAttendanceResultsApi implements JsonApiClient {
@@ -525,6 +715,17 @@ class _FakeApi implements JsonApiClient {
   }) async {
     lastPath = path;
     lastQuery = query;
+    if (path.endsWith('/10/history')) {
+      return {
+        'items': [
+          {
+            'occurredAt': '2026-09-12T03:00:00Z',
+            'actorName': 'ผู้บันทึก',
+            'reason': 'ปรับตามหน้าที่งาน',
+          },
+        ],
+      };
+    }
     if (path.endsWith('/actions')) {
       return {
         'menuCode': '28001',
