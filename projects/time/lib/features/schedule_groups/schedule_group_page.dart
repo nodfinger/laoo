@@ -650,6 +650,237 @@ class _State extends State<ScheduleGroupPage> {
     }
   }
 
+  Future<int?> correctMemberAssignment(
+    BuildContext context,
+    List<ScheduleGroupMemberOption> candidates,
+    Map<int, int> overrides,
+    int groupId,
+    DateTime effective,
+  ) async {
+    if (candidates.isEmpty) return null;
+    final employee = await showDialog<ScheduleGroupMemberOption>(
+      context: context,
+      builder: (c) => TimeActionDialog(
+        icon: Icons.person_search_outlined,
+        title: 'เลือกพนักงานที่ต้องการตรวจสอบ',
+        maxWidth: 480,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final item in candidates)
+              Column(
+                children: [
+                  ListTile(
+                    title: Text(item.display),
+                    onTap: () => Navigator.pop(c, item),
+                  ),
+                  Divider(height: 1, color: timeUiTokens.borderColor),
+                ],
+              ),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    );
+    if (employee == null || !context.mounted) return null;
+    final target = overrides[employee.id] ?? groupId;
+    final date = effective.toIso8601String().substring(0, 10);
+    String displayDate(String value) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed == null) return value;
+      return '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+    }
+
+    try {
+      final preview = Map<String, dynamic>.from(
+        await api.get(
+              '${ScheduleGroupRepository.path}/$target/members/correction',
+              query: {'employeeId': '${employee.id}', 'effectiveFrom': date},
+            )
+            as Map,
+      );
+      if (!context.mounted) return null;
+      final resetVersion = preview['resetVersion'] as String?;
+      final reset = resetVersion != null;
+      final reason = TextEditingController();
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (c) => TimeActionDialog(
+          icon: reset
+              ? Icons.warning_amber_rounded
+              : Icons.manage_accounts_outlined,
+          destructive: reset,
+          title: reset
+              ? 'ยืนยันรีเซ็ตตารางเวลาพนักงาน'
+              : 'ตรวจสอบและแก้ไขกลุ่มตาราง',
+          maxWidth: 560,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(c).colorScheme.primary.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(timeUiTokens.radius),
+                ),
+                child: Text(
+                  'พนักงาน ${employee.display}',
+                  style: TextStyle(
+                    color: Theme.of(c).colorScheme.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Text('กลุ่มเดิม ${preview['oldGroup']}'),
+              if (preview['wasActive'] == false)
+                const Text(
+                  'รายการเดิมไม่ใช้งาน ระบบจะนำรายการนี้กลับมาใช้เมื่อยืนยัน',
+                ),
+              Text('กลุ่มใหม่ ${preview['newGroup']}'),
+              Text(
+                'เริ่มใช้ ${displayDate(date)} · สิ้นสุด ${preview['end'] == null ? 'ยังไม่กำหนด' : displayDate(preview['end'].toString())}',
+              ),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: timeUiTokens.borderColor),
+              const SizedBox(height: 12),
+              Text(
+                'งวดที่ปิดแล้ว ${preview['closedCount']} งวด · ผลคำนวณเวลา ${preview['attendanceCount']} รายการ',
+              ),
+              Text(
+                'รายการกะเฉพาะบุคคลในช่วงนี้ ${preview['overrideCount']} รายการ',
+              ),
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color:
+                      (reset
+                              ? Theme.of(c).colorScheme.error
+                              : Theme.of(c).colorScheme.primary)
+                          .withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(timeUiTokens.radius),
+                ),
+                child: Text(
+                  reset
+                      ? 'มีกลุ่มอื่นเริ่มใช้วันที่ ${displayDate(preview['firstLater'] as String)}\n'
+                            'เมื่อยืนยัน ระบบจะใช้กลุ่ม ${preview['newGroup']} ตั้งแต่ ${displayDate(date)} เป็นต้นไป '
+                            'ยกเลิกกลุ่มที่วางไว้ภายหลัง ${preview['laterCount']} รายการ และยกเลิกเวรรายสัปดาห์หรือกะเฉพาะวัน ${preview['overrideCount']} รายการของพนักงานคนนี้ '
+                            'ประวัติก่อนวันเริ่มใช้และเวลาเข้า–ออกจริงจะยังอยู่'
+                      : 'กะตามกลุ่มอาจเปลี่ยนตามกลุ่มใหม่ รายการกะเฉพาะบุคคลเดิมยังมีผล',
+                  style: reset
+                      ? TextStyle(color: Theme.of(c).colorScheme.error)
+                      : null,
+                ),
+              ),
+              if ((preview['closedCount'] as num) > 0 ||
+                  (preview['attendanceCount'] as num) > 0)
+                Text(
+                  'ช่วงวันที่นี้มีงวดที่ปิดแล้วหรือมีผลคำนวณเวลา กรุณาตรวจสอบวันเริ่มใช้',
+                  style: TextStyle(color: Theme.of(c).colorScheme.error),
+                ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reason,
+                maxLength: 1000,
+                decoration: const InputDecoration(
+                  labelText: 'เหตุผลการแก้ไข *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('ย้อนกลับ'),
+            ),
+            FilledButton(
+              onPressed:
+                  (preview['closedCount'] as num) > 0 ||
+                      (preview['attendanceCount'] as num) > 0
+                  ? null
+                  : () async {
+                      if (reason.text.trim().isEmpty) {
+                        await showDialog<void>(
+                          context: c,
+                          builder: (alertContext) => TimeActionDialog(
+                            icon: Icons.error_outline,
+                            destructive: true,
+                            maxWidth: 480,
+                            title: 'กรุณาระบุเหตุผลการแก้ไข',
+                            content: const Text(
+                              'กรอกเหตุผลการแก้ไขกลุ่มตารางก่อนยืนยันบันทึก',
+                            ),
+                            actions: [
+                              OutlinedButton(
+                                onPressed: () => Navigator.pop(alertContext),
+                                child: const Text('ปิด'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+                      if (c.mounted) Navigator.pop(c, true);
+                    },
+              style: reset
+                  ? FilledButton.styleFrom(
+                      backgroundColor: Theme.of(c).colorScheme.error,
+                    )
+                  : null,
+              child: Text(reset ? 'ยืนยันรีเซ็ตและบันทึก' : 'ยืนยันบันทึก'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !context.mounted) return null;
+      await api.post(
+        '${ScheduleGroupRepository.path}/$target/members/correction',
+        body: {
+          'employeeId': employee.id,
+          'effectiveFrom': date,
+          'newGroupId': target,
+          'rowVersion': preview['rowVersion'],
+          if (reset) 'confirmedResetVersion': resetVersion,
+          'reason': reason.text.trim(),
+        },
+      );
+      if (mounted) notice('แก้ไขกลุ่มตารางสำเร็จ', false);
+      return employee.id;
+    } catch (e) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => TimeActionDialog(
+            icon: Icons.error_outline,
+            destructive: true,
+            maxWidth: 560,
+            title: 'แก้ไขกลุ่มตารางไม่สำเร็จ',
+            content: Text(timeErrorText(e)),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('ปิด'),
+              ),
+            ],
+          ),
+        );
+      }
+      return null;
+    }
+  }
+
   Future<void> assignMembers(ScheduleGroup group) async {
     if (!canEdit || group.id == null) return;
     try {
@@ -672,7 +903,6 @@ class _State extends State<ScheduleGroupPage> {
       final searchController = TextEditingController();
       var effective = DateTime.now();
       var saving = false;
-      var hasSaved = false;
       await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -1328,7 +1558,7 @@ class _State extends State<ScheduleGroupPage> {
                                       },
                                     );
                                     persisted = true;
-                                    hasSaved = true;
+                                    if (mounted) await load(page: data.page);
                                     final refreshed = await repo.memberLookup(
                                       group.id!,
                                     );
@@ -1378,25 +1608,102 @@ class _State extends State<ScheduleGroupPage> {
                                   } catch (e) {
                                     if (!dialogContext.mounted) return;
                                     if (persisted) changedMembers.clear();
-                                    await showDialog<void>(
+                                    final errorText = timeErrorText(e);
+                                    final duplicateStart = errorText.contains(
+                                      'มีประวัติเริ่มใช้กลุ่มในวันที่',
+                                    );
+                                    final displayError = duplicateStart
+                                        ? errorText.replaceFirst(
+                                            ' มีประวัติเริ่มใช้กลุ่มในวันที่',
+                                            '\nมีประวัติเริ่มใช้กลุ่มในวันที่',
+                                          )
+                                        : errorText;
+                                    final correct = await showDialog<bool>(
                                       context: dialogContext,
-                                      builder: (c) => AlertDialog(
-                                        title: Text(
-                                          persisted
-                                              ? 'บันทึกแล้ว แต่โหลดข้อมูลใหม่ไม่สำเร็จ'
-                                              : 'บันทึกข้อมูลไม่สำเร็จ',
-                                        ),
-                                        content: Text(
-                                          '${timeErrorText(e)}\n${persisted ? 'กรุณาปิดหน้าต่างและเปิดใหม่เพื่อตรวจสอบข้อมูล' : 'กรุณาตรวจสอบข้อมูลแล้วลองใหม่ ข้อมูลที่เลือกยังคงอยู่'}',
+                                      builder: (c) => TimeActionDialog(
+                                        icon: Icons.error_outline,
+                                        destructive: true,
+                                        maxWidth: 620,
+                                        title: persisted
+                                            ? 'บันทึกแล้ว แต่โหลดข้อมูลใหม่ไม่สำเร็จ'
+                                            : 'บันทึกข้อมูลไม่สำเร็จ',
+                                        content: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(displayError),
+                                            const SizedBox(height: 16),
+                                            Container(
+                                              padding: const EdgeInsets.all(12),
+                                              decoration: BoxDecoration(
+                                                color: Theme.of(c)
+                                                    .colorScheme
+                                                    .error
+                                                    .withValues(alpha: .08),
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      timeUiTokens.radius,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                persisted
+                                                    ? 'กรุณาปิดหน้าต่างและเปิดใหม่เพื่อตรวจสอบข้อมูล'
+                                                    : duplicateStart
+                                                    ? 'วิธีแก้ไข: ตรวจสอบกลุ่มและวันที่เริ่มใช้เดิมของพนักงาน แล้วเลือกวันที่เริ่มใช้หลังจากวันที่แจ้ง หากต้องการแก้ไขรายการที่เริ่มในวันเดิม ให้กดตรวจสอบและแก้ไขรายการเดิม ข้อมูลที่เลือกยังคงอยู่'
+                                                    : 'กรุณาตรวจสอบข้อมูลแล้วลองใหม่ ข้อมูลที่เลือกยังคงอยู่',
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                         actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(c),
+                                          if (duplicateStart && !persisted)
+                                            OutlinedButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(c, true),
+                                              child: const Text(
+                                                'ตรวจสอบและแก้ไขรายการเดิม',
+                                              ),
+                                            ),
+                                          OutlinedButton(
+                                            onPressed: () =>
+                                                Navigator.pop(c, false),
                                             child: const Text('ปิด'),
                                           ),
                                         ],
                                       ),
                                     );
+                                    if (correct == true &&
+                                        dialogContext.mounted) {
+                                      final correctedId =
+                                          await correctMemberAssignment(
+                                            dialogContext,
+                                            lookup.employees
+                                                .where(
+                                                  (e) =>
+                                                      changedMembers.contains(
+                                                        e.id,
+                                                      ) &&
+                                                      selected.contains(e.id),
+                                                )
+                                                .toList(),
+                                            overrides,
+                                            group.id!,
+                                            effective,
+                                          );
+                                      if (correctedId != null &&
+                                          dialogContext.mounted) {
+                                        if (mounted)
+                                          await load(page: data.page);
+                                        final refreshed = await repo
+                                            .memberLookup(group.id!);
+                                        if (dialogContext.mounted)
+                                          set(() {
+                                            lookup = refreshed;
+                                            changedMembers.remove(correctedId);
+                                          });
+                                      }
+                                    }
                                   } finally {
                                     if (dialogContext.mounted)
                                       set(() => saving = false);
@@ -1415,7 +1722,6 @@ class _State extends State<ScheduleGroupPage> {
         ),
       );
       searchController.dispose();
-      if (hasSaved) await load(page: data.page);
     } catch (e) {
       notice(timeErrorText(e), true);
     }

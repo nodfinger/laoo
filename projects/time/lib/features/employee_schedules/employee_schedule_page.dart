@@ -678,16 +678,6 @@ class _State extends State<EmployeeSchedulePage> {
                 api: api,
                 menuCode: TimeMenuCodes.employeeSchedules,
                 caption: caption,
-                trailing: canEdit
-                    ? OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() => managingGroups = true);
-                          load();
-                        },
-                        icon: const Icon(Icons.group_outlined),
-                        label: const Text('จัดเข้ากลุ่ม'),
-                      )
-                    : null,
               ),
               const SizedBox(height: 8),
               Expanded(

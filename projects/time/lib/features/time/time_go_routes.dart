@@ -5,6 +5,7 @@ import '../system_settings/time_system_settings_page.dart';
 import '../shift_templates/shift_template_page.dart';
 import '../schedule_groups/schedule_group_page.dart';
 import '../rotation_patterns/rotation_pattern_page.dart';
+import '../rotation_patterns/duty_roster_page.dart';
 import '../employee_schedules/employee_schedule_page.dart';
 import 'time_route_contract.dart';
 import '../time_corrections/time_correction_page.dart';
@@ -26,6 +27,11 @@ import '../my_attendance_history/my_attendance_history_page.dart';
 import '../payroll_exports/payroll_export_page.dart';
 
 List<GoRoute> buildTimeFeatureRoutes() => <GoRoute>[
+  GoRoute(
+    name: TimeRouteNames.dutyRoster,
+    path: TimeRoutePaths.dutyRoster,
+    builder: (context, state) => const DutyRosterPage(),
+  ),
   GoRoute(
     name: TimeRouteNames.leaveRequests,
     path: TimeRoutePaths.leaveRequests,
@@ -128,22 +134,25 @@ List<GoRoute> buildTimeFeatureRoutes() => <GoRoute>[
   GoRoute(
     name: TimeRouteNames.attendanceSummaryReport,
     path: TimeRoutePaths.attendanceSummaryReport,
-      builder: (context, state) => const AttendanceSummaryPage(),
+    builder: (context, state) => const AttendanceSummaryPage(),
   ),
   GoRoute(
     name: TimeRouteNames.payrollExportProfiles,
     path: TimeRoutePaths.payrollExportProfiles,
-    builder: (context, state) => const PayrollExportPage(mode: PayrollExportMode.profiles),
+    builder: (context, state) =>
+        const PayrollExportPage(mode: PayrollExportMode.profiles),
   ),
   GoRoute(
     name: TimeRouteNames.payrollExport,
     path: TimeRoutePaths.payrollExport,
-    builder: (context, state) => const PayrollExportPage(mode: PayrollExportMode.generate),
+    builder: (context, state) =>
+        const PayrollExportPage(mode: PayrollExportMode.generate),
   ),
   GoRoute(
     name: TimeRouteNames.payrollExportHistory,
     path: TimeRoutePaths.payrollExportHistory,
-    builder: (context, state) => const PayrollExportPage(mode: PayrollExportMode.history),
+    builder: (context, state) =>
+        const PayrollExportPage(mode: PayrollExportMode.history),
   ),
   GoRoute(
     name: TimeRouteNames.shiftTemplates,

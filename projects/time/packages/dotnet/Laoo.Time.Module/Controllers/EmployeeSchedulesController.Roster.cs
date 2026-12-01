@@ -1,4 +1,5 @@
 using System.Data;
+using Laoo.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 
@@ -32,13 +33,45 @@ public sealed partial class EmployeeSchedulesController
         AND @D BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED')
         """;
 
+    private const string DutyRosterMenu = "27005";
+
+    [HttpGet("duty-roster/lookups")]
+    public async Task<IActionResult> DutyRosterLookups(CancellationToken t)
+    {
+        if (!Scope(out var company, out _)) return Forbid();
+        await using var c = await Open(t);
+        if (!await CompanyMenuAccess.IsAllowedAsync(c, User, DutyRosterMenu, "VIEW", t)) return Forbid();
+        await using var caption = new SqlCommand("SELECT MenuName FROM dbo.TDADMainMenu WHERE MenuCode=@M", c);
+        Add(caption, "@M", SqlDbType.Char, DutyRosterMenu, 5);
+        return Ok(new {
+            caption = await caption.ExecuteScalarAsync(t),
+            canEdit = await CompanyMenuAccess.IsAllowedAsync(c, User, DutyRosterMenu, "EDIT", t),
+            departments = await Lookup(c, """
+                SELECT DISTINCT D.OrgUnitID Id, CONVERT(varchar(30),D.OrgUnitID) Code,D.NameTH Name
+                FROM dbo.TDADEmployee E JOIN dbo.TDADOrganizationUnit D ON D.OrgUnitID=E.DepartmentOrgUnitID
+                JOIN dbo.TDTMWorkScheduleGroupAssignment A ON A.CompanyID=E.CompanyID AND A.EmployeeID=E.EmployeeID AND A.IsActive=1
+                JOIN dbo.TDTMWorkScheduleGroup G ON G.CompanyID=A.CompanyID AND G.WorkScheduleGroupID=A.WorkScheduleGroupID AND G.IsOnDuty=1
+                WHERE E.CompanyID=@C AND E.IsActive=1 ORDER BY D.NameTH
+                """, company,t),
+            groups = await Lookup(c,"SELECT WorkScheduleGroupID Id,GroupCode Code,GroupName Name FROM dbo.TDTMWorkScheduleGroup WHERE CompanyID=@C AND IsActive=1 AND IsOnDuty=1 ORDER BY GroupCode",company,t),
+            shifts = await Lookup(c,"SELECT ShiftTemplateID Id,ShiftCode Code,ShiftName Name FROM dbo.TDTMShiftTemplate WHERE CompanyID=@C AND IsActive=1 ORDER BY ShiftCode",company,t)
+        });
+    }
+
+    [HttpGet("duty-roster")]
+    public Task<IActionResult> DutyRoster(DateOnly from, DateOnly to, CancellationToken t)
+        => ReadRoster(from, to, t, false, DutyRosterMenu);
+
     [HttpGet("roster")]
-    public async Task<IActionResult> Roster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly=false)
+    public Task<IActionResult> Roster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly=false)
+        => ReadRoster(from, to, t, regularOnly, MenuCode);
+
+    private async Task<IActionResult> ReadRoster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly, string menu)
     {
         if (!Scope(out var company, out _)) return Forbid();
         if (from == default || to < from || to.DayNumber-from.DayNumber > 30) return BadRequest();
         await using var c = await Open(t);
-        if (!await Can(c,"VIEW",t)) return Forbid();
+        if (!await CompanyMenuAccess.IsAllowedAsync(c,User,menu,"VIEW",t)) return Forbid();
         var effective = "SELECT A.WorkScheduleGroupID, O.IsDayOff OverrideOff, O.VersionToken, CASE WHEN O.IsDayOff=0 AND O.ShiftTemplateID IS NULL THEN CAST(0 AS bit) ELSE COALESCE(O.IsWeeklyRoster, CAST(CASE WHEN O.Reason=N'จัดเวรรายสัปดาห์' THEN 1 ELSE 0 END AS bit)) END WeeklyRoster, " +
             EffectiveScheduleSql.Shift + " ShiftID, CASE WHEN O.IsDayOff IS NOT NULL THEN O.IsDayOff WHEN HD.BranchHolidayID IS NOT NULL THEN CAST(1 AS bit) ELSE RD.IsDayOff END DayOff " + EffectiveScheduleSql.Source;
         var sql = """
@@ -64,6 +97,11 @@ public sealed partial class EmployeeSchedulesController
         var rows = new List<object>();
         while(await r.ReadAsync(t)) {
             object? Value(int i) => r.IsDBNull(i) ? null : r.GetValue(i);
+            if (menu == DutyRosterMenu && !r.GetBoolean(14)) {
+                rows.Add(new { employeeId=Value(0),name=Value(1),nick=Value(2),department=Value(3),
+                    date=DateOnly.FromDateTime(r.GetDateTime(4)), isOnDuty=false, locked=true });
+                continue;
+            }
             rows.Add(new { employeeId=Value(0),name=Value(1),nick=Value(2),department=Value(3),
                 date=DateOnly.FromDateTime(r.GetDateTime(4)),groupId=Value(5),groupName=Value(6),
                 shiftId=Value(7),shiftName=Value(8),dayOff=Value(9),overridden=!r.IsDBNull(10),
@@ -73,13 +111,20 @@ public sealed partial class EmployeeSchedulesController
     }
 
     [HttpPost("roster")]
-    public async Task<IActionResult> SaveRoster(List<OverrideRequest> changes,CancellationToken t)
+    public Task<IActionResult> SaveRoster(List<OverrideRequest> changes,CancellationToken t)
+        => WriteRoster(changes,t,MenuCode);
+
+    [HttpPost("duty-roster")]
+    public Task<IActionResult> SaveDutyRoster(List<OverrideRequest> changes,CancellationToken t)
+        => WriteRoster(changes,t,DutyRosterMenu);
+
+    private async Task<IActionResult> WriteRoster(List<OverrideRequest> changes,CancellationToken t,string menu)
     {
         if (!Scope(out var company,out var user)) return Forbid();
         if (changes.Count==0 || changes.Any(x=>x.RowVersion is null || (x.MarkUnassigned && (!x.RestoreWeekly || x.IsDayOff || x.ShiftTemplateId != null))) ||
             changes.DistinctBy(x=>(x.EmployeeId,x.WorkDate)).Count()!=changes.Count) return BadRequest();
         await using var c=await Open(t);
-        if (!await Can(c,"EDIT",t)) return Forbid();
+        if (!await CompanyMenuAccess.IsAllowedAsync(c,User,menu,"EDIT",t) || (menu == DutyRosterMenu && !await CompanyMenuAccess.IsAllowedAsync(c,User,menu,"VIEW",t))) return Forbid();
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,t);
         foreach(var change in changes.OrderBy(x=>x.EmployeeId).ThenBy(x=>x.WorkDate)) {
             if (!await IsDutyDate(c,tx,company,change.EmployeeId,change.WorkDate,t))

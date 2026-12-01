@@ -7,7 +7,14 @@ import '../time/time_feature_host.dart';
 typedef _Cell = Map<String, dynamic>;
 
 class WeeklyRosterDialog extends StatefulWidget {
-  const WeeklyRosterDialog({super.key, required this.repository});
+  const WeeklyRosterDialog({super.key, required this.repository})
+    : pageTitle = null;
+  const WeeklyRosterDialog.page({
+    super.key,
+    required this.repository,
+    required String title,
+  }) : pageTitle = title;
+  final String? pageTitle;
   final EmployeeScheduleRepository repository;
   @override
   State<WeeklyRosterDialog> createState() => _WeeklyRosterState();
@@ -15,15 +22,20 @@ class WeeklyRosterDialog extends StatefulWidget {
 
 class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   late DateTime start;
-  bool month = false, busy = true;
+  bool month = true, busy = true;
   String search = '', error = '';
   String? successMessage;
   int department = 0, group = 0;
+  bool departmentInitialized = false;
   ScheduleLookups? options;
   List<_Cell> rows = [];
   final pending = <String, _Cell>{};
   static const weekdays = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
-  static const path = '${EmployeeScheduleRepository.path}/roster';
+  String get path => widget.pageTitle == null
+      ? '${EmployeeScheduleRepository.path}/roster'
+      : '${EmployeeScheduleRepository.path}/duty-roster';
+  bool canEdit = true;
+  String? menuCaption;
   static const lastMonthKey = 'time.weekly_roster.last_month';
   String label(DateTime d) => scheduleDate(d).split('-').reversed.join('/');
   String key(_Cell r) => "${r['employeeId']}/${r['date']}";
@@ -52,7 +64,16 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       rows = [];
     });
     try {
-      options ??= await widget.repository.lookups(dutyGroups: true);
+      if (widget.pageTitle != null) {
+        final data = Map<String, dynamic>.from(
+          await widget.repository.api.get('$path/lookups') as Map,
+        );
+        options = ScheduleLookups.fromJson(data);
+        canEdit = data['canEdit'] == true;
+        menuCaption = data['caption'] as String?;
+      } else {
+        options ??= await widget.repository.lookups(dutyGroups: true);
+      }
       final end = month ? DateTime(start.year, start.month + 1, 0) : day(6);
       final result =
           await widget.repository.api.get(
@@ -60,8 +81,19 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                 query: {'from': scheduleDate(start), 'to': scheduleDate(end)},
               )
               as List;
-      if (mounted)
-        setState(() => rows = result.map((r) => _Cell.from(r as Map)).toList());
+      if (mounted) {
+        setState(() {
+          rows = result.map((r) => _Cell.from(r as Map)).toList();
+          final available = departments;
+          if (!departmentInitialized || !available.containsKey(department)) {
+            department = available.keys.firstWhere(
+              (id) => id != 0,
+              orElse: () => 0,
+            );
+            departmentInitialized = department != 0;
+          }
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -86,8 +118,9 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     String title,
     int value,
     Map<int, String> values,
-    ValueChanged<int> change,
-  ) {
+    ValueChanged<int> change, {
+    bool externalLabel = false,
+  }) {
     return SizedBox(
       width: 230,
       child: InkWell(
@@ -147,7 +180,8 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
         },
         child: InputDecorator(
           decoration: InputDecoration(
-            labelText: title,
+            labelText: externalLabel ? null : title,
+            isDense: externalLabel,
             suffixIcon: const Icon(Icons.search),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
           ),
@@ -179,10 +213,20 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       );
   bool groupMatches(_Cell r) =>
       r['isOnDuty'] == true && (group == 0 || r['groupId'] == group);
-  Map<int, String> get departments => {
-    0: 'ทุกแผนก',
-    for (final x in options!.departments) x.id: x.name,
-  };
+  Map<int, String> dutyDepartments(List<_Cell> source) {
+    final ids = source
+        .where((row) => row['isOnDuty'] == true)
+        .map((row) => row['department'])
+        .whereType<int>()
+        .toSet();
+    return {
+      0: 'ทุกแผนก',
+      for (final item in options!.departments)
+        if (ids.contains(item.id)) item.id: item.name,
+    };
+  }
+
+  Map<int, String> get departments => dutyDepartments(rows);
   int? savedSelection(_Cell row) =>
       row['dayOff'] == true ? -1 : row['shiftId'] as int?;
   String employeeName(_Cell row) {
@@ -195,12 +239,14 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   Widget editor(
     _Cell r,
     VoidCallback refresh, {
-    double width = 120,
+    double? width = 120,
     bool dense = false,
     bool summary = false,
+    bool searchable = false,
   }) {
     final id = key(r), draft = pending[id];
     final frozen =
+        !canEdit ||
         r['locked'] == true ||
         DateTime.parse(r['date']).isBefore(DateUtils.dateOnly(DateTime.now()));
     final unset = r['weeklyRoster'] == true ? -2 : -3;
@@ -220,42 +266,127 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       overflow: TextOverflow.ellipsis,
       style: textStyle?.copyWith(color: value == -1 ? Colors.red : null),
     );
-    return SizedBox(
-      width: width,
-      child: PopupMenuButton<int>(
-        key: ValueKey('roster-shift/$id'),
-        enabled: !frozen,
-        tooltip: 'เลือกกะทำงาน',
-        initialValue: selected,
-        itemBuilder: (_) => [
-          for (final value in choices.keys)
-            PopupMenuItem<int>(value: value, child: choiceLabel(value)),
-        ],
-        onSelected: (value) {
-          setState(() {
-            if (value == -3 || (r['overridden'] == true && value == saved)) {
-              pending.remove(id);
-            } else {
-              pending[id] = {
-                ...r,
-                'value': value,
-                'markUnassigned': summary && value == -2,
-              };
-            }
-          });
-          refresh();
-        },
-        child: SizedBox(
-          height: dense ? 34 : 44,
-          child: Row(
-            children: [
-              if (frozen) const Icon(Icons.lock_outline, size: 14),
-              Expanded(child: choiceLabel(selected)),
-              const Icon(Icons.arrow_drop_down),
-            ],
-          ),
+    void select(int value) {
+      setState(() {
+        if (value == -3 || (r['overridden'] == true && value == saved)) {
+          pending.remove(id);
+        } else {
+          pending[id] = {
+            ...r,
+            'value': value,
+            'markUnassigned': summary && value == -2,
+          };
+        }
+      });
+      refresh();
+    }
+
+    final menu = PopupMenuButton<int>(
+      key: ValueKey('roster-shift/$id'),
+      enabled: !frozen,
+      tooltip: 'เลือกกะทำงาน',
+      initialValue: selected,
+      itemBuilder: (_) => [
+        for (final value in choices.keys)
+          PopupMenuItem<int>(value: value, child: choiceLabel(value)),
+      ],
+      onSelected: select,
+      child: SizedBox(
+        height: dense ? 34 : 44,
+        child: Row(
+          children: [
+            if (frozen) const Icon(Icons.lock_outline, size: 14),
+            Expanded(child: choiceLabel(selected)),
+            const Icon(Icons.arrow_drop_down),
+          ],
         ),
       ),
+    );
+    return SizedBox(
+      width: width,
+      child: searchable
+          ? Row(
+              children: [
+                Expanded(child: menu),
+                IconButton(
+                  icon: const Icon(Icons.search, size: 20),
+                  tooltip: 'ค้นหากะทำงาน',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  onPressed: frozen
+                      ? null
+                      : () async {
+                          var query = '';
+                          final value = await showDialog<int>(
+                            context: context,
+                            builder: (c) => StatefulBuilder(
+                              builder: (c, update) => TimeActionDialog(
+                                icon: Icons.search,
+                                title: 'ค้นหากะทำงาน',
+                                content: SizedBox(
+                                  height: 360,
+                                  child: Column(
+                                    children: [
+                                      TextField(
+                                        decoration: const InputDecoration(
+                                          labelText: 'ค้นหากะทำงาน',
+                                          prefixIcon: Icon(Icons.search),
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        onChanged: (v) => update(
+                                          () => query = v.trim().toLowerCase(),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: ListView(
+                                          children: [
+                                            for (final entry
+                                                in choices.entries.where(
+                                                  (e) => e.value
+                                                      .toLowerCase()
+                                                      .contains(query),
+                                                ))
+                                              Column(
+                                                children: [
+                                                  ListTile(
+                                                    title: choiceLabel(
+                                                      entry.key,
+                                                    ),
+                                                    onTap: () => Navigator.pop(
+                                                      c,
+                                                      entry.key,
+                                                    ),
+                                                  ),
+                                                  const Divider(
+                                                    height: 1,
+                                                    thickness: 0.6,
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                actions: [
+                                  OutlinedButton(
+                                    onPressed: () => Navigator.pop(c),
+                                    child: const Text('ปิด'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (value != null && mounted) select(value);
+                        },
+                ),
+              ],
+            )
+          : menu,
     );
   }
 
@@ -318,108 +449,151 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       return const Center(child: Text('ไม่พบพนักงานตามตัวกรอง'));
     return LayoutBuilder(
       builder: (context, constraints) {
-        final dayWidth = ((constraints.maxWidth - 480) / 7 - 8).clamp(
-          120.0,
-          320.0,
-        );
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SingleChildScrollView(
-            child: DataTable(
-              headingRowColor: WidgetStatePropertyAll(
-                timeUiTokens.primaryColor.withAlpha(20),
-              ),
-              dividerThickness: 0.6,
-              columnSpacing: 8,
-              horizontalMargin: 8,
-              dataTextStyle: Theme.of(context).textTheme.bodySmall,
-              headingTextStyle: Theme.of(context).textTheme.bodySmall,
-              columns: [
-                const DataColumn(label: Text('พนักงาน')),
-                const DataColumn(
-                  label: Padding(
-                    padding: EdgeInsets.only(right: 20),
-                    child: Text('กลุ่มตาราง'),
-                  ),
+            child: SizedBox(
+              width: constraints.maxWidth < 1040 ? 1040 : constraints.maxWidth,
+              child: DataTable(
+                headingRowColor: WidgetStatePropertyAll(
+                  timeUiTokens.primaryColor.withAlpha(20),
                 ),
-                for (var i = 0; i < 7; i++)
-                  DataColumn(
-                    label: Text(
-                      '${weekdays[day(i).weekday - 1]} ${label(day(i))}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                dividerThickness: 0.6,
+                columnSpacing: 16,
+                dataRowMinHeight: 54,
+                dataRowMaxHeight: 54,
+                horizontalMargin: 8,
+                dataTextStyle: Theme.of(context).textTheme.bodySmall,
+                headingTextStyle: Theme.of(context).textTheme.bodySmall,
+                columns: [
+                  const DataColumn(
+                    columnWidth: FixedColumnWidth(210),
+                    label: Text('พนักงาน'),
+                  ),
+                  const DataColumn(
+                    columnWidth: FixedColumnWidth(112),
+                    label: Flexible(
+                      child: Text(
+                        'กลุ่มตาราง',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
-              ],
-              rows: [
-                for (final days in people.values)
-                  DataRow(
-                    cells: [
-                      DataCell(
-                        SizedBox(
-                          width: 310,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Tooltip(
-                                message:
-                                    'กำหนดวันที่แรก และกดที่ปุ่มกำหนด เพื่อใช้เป็นต้นแบบกำหนดในวันต่อไป',
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    minimumSize: const Size(0, 32),
-                                    textStyle: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                  onPressed: () => fillWeek(days),
-                                  child: const Text('กำหนด'),
-                                ),
+                  for (var i = 0; i < 7; i++)
+                    DataColumn(
+                      columnWidth: FlexColumnWidth(),
+                      label: Flexible(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              weekdays[day(i).weekday - 1],
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: timeUiTokens.primaryColor,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  employeeName(days.first),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                            Text(
+                              label(day(i)),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ),
                       ),
-                      DataCell(
-                        Padding(
-                          padding: const EdgeInsets.only(right: 20),
-                          child: Text(
-                            days
-                                .map((r) => r['groupName'] ?? 'ยังไม่มีกลุ่ม')
-                                .toSet()
-                                .join('\n'),
-                          ),
-                        ),
-                      ),
-                      for (final r in days)
+                    ),
+                ],
+                rows: [
+                  for (final days in people.values)
+                    DataRow(
+                      cells: [
                         DataCell(
-                          Container(
-                            height: double.infinity,
-                            color:
-                                DateTime.parse(
-                                  r['date'],
-                                ).difference(start).inDays.isEven
-                                ? timeUiTokens.primaryColor.withAlpha(12)
-                                : null,
-                            alignment: Alignment.centerLeft,
-                            child: groupMatches(r)
-                                ? editor(r, () {}, width: dayWidth)
-                                : const Text('—'),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Tooltip(
+                                  message:
+                                      'กำหนดวันที่แรก และกดที่ปุ่มกำหนด เพื่อใช้เป็นต้นแบบกำหนดในวันต่อไป',
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(0, 32),
+                                      textStyle: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                    onPressed: canEdit
+                                        ? () => fillWeek(days)
+                                        : null,
+                                    child: const Text('กำหนด'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    employeeName(days.first),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                    ],
-                  ),
-              ],
+                        DataCell(
+                          Padding(
+                            padding: const EdgeInsets.only(right: 20),
+                            child: Text(
+                              days
+                                  .map((r) => r['groupName'] ?? 'ยังไม่มีกลุ่ม')
+                                  .toSet()
+                                  .join('\n'),
+                            ),
+                          ),
+                        ),
+                        for (final r in days)
+                          DataCell(
+                            Container(
+                              height: double.infinity,
+                              color:
+                                  DateTime.parse(
+                                    r['date'],
+                                  ).difference(start).inDays.isEven
+                                  ? timeUiTokens.primaryColor.withAlpha(12)
+                                  : null,
+                              alignment: Alignment.centerLeft,
+                              child: groupMatches(r)
+                                  ? Container(
+                                      height: 34,
+                                      alignment: Alignment.center,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: timeUiTokens.borderColor,
+                                        ),
+                                      ),
+                                      child: editor(
+                                        r,
+                                        () {},
+                                        dense: true,
+                                        width: double.infinity,
+                                      ),
+                                    )
+                                  : const Text('—'),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -428,9 +602,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   }
 
   Future<void> openDay(DateTime date, {bool summary = false}) async {
-    var dep = summary
-        ? department
-        : (options!.departments.isEmpty ? 0 : options!.departments.first.id);
+    var dep = 0;
     var selectedGroup = summary ? group : 0, query = search;
     List<_Cell>? dayRows;
     String? loadError;
@@ -443,6 +615,13 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
               )
               as List;
       dayRows = result.map((r) => _Cell.from(r as Map)).toList();
+      final availableDepartments = dutyDepartments(dayRows);
+      dep = summary && availableDepartments.containsKey(department)
+          ? department
+          : availableDepartments.keys.firstWhere(
+              (id) => id != 0,
+              orElse: () => 0,
+            );
     } catch (e) {
       loadError = timeErrorText(e);
     }
@@ -485,7 +664,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                     filter(
                       'แผนก',
                       dep,
-                      departments,
+                      dutyDepartments(dayRows ?? []),
                       (v) => update(() => dep = v),
                     ),
                     filter('กลุ่มตารางทำงาน', selectedGroup, {
@@ -564,7 +743,8 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                               child: Row(
                                 children: [
                                   Expanded(child: Text(employeeName(row))),
-                                  if (row['weeklyRoster'] == true) ...[
+                                  if (canEdit &&
+                                      row['weeklyRoster'] == true) ...[
                                     OutlinedButton(
                                       onPressed:
                                           row['locked'] == true ||
@@ -618,128 +798,149 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                       ),
                     ),
                 if (!summary && records.isNotEmpty)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      headingRowColor: WidgetStatePropertyAll(
-                        timeUiTokens.primaryColor.withAlpha(20),
-                      ),
-                      dividerThickness: 0.6,
-                      columns: [
-                        const DataColumn(label: Text('พนักงาน')),
-                        const DataColumn(label: Text('กลุ่มตาราง')),
-                        DataColumn(
-                          label: Row(
-                            children: [
-                              const Text('กะทำงาน'),
-                              const SizedBox(width: 8),
-                              Tooltip(
-                                message:
-                                    'กำหนดกะของพนักงานคนแรก แล้วกดปุ่มนี้เพื่อกำหนดให้พนักงานที่เหลือ',
-                                child: OutlinedButton(
-                                  onPressed: () {
-                                    final first = records.first;
-                                    final value =
-                                        pending[key(first)]?['value'] as int? ??
-                                        (first['dayOff'] == true
-                                            ? -1
-                                            : first['shiftId'] as int?);
-                                    final today = DateUtils.dateOnly(
-                                      DateTime.now(),
-                                    );
-                                    final unavailable = records.any(
-                                      (r) =>
-                                          r['locked'] == true ||
-                                          DateTime.parse(
-                                            r['date'],
-                                          ).isBefore(today),
-                                    );
-                                    if (value == null || unavailable) {
-                                      showDialog<void>(
-                                        context: context,
-                                        builder: (c) => TimeActionDialog(
-                                          icon: Icons.warning_amber,
-                                          title: 'ไม่สามารถช่วยกำหนดได้',
-                                          content: Text(
-                                            value == null
-                                                ? 'กรุณากำหนดกะหรือวันหยุดของพนักงานคนแรกก่อน'
-                                                : 'มีวันที่ย้อนหลังหรืองวดที่ปิดแล้ว กรุณาเลือกวันที่ที่แก้ไขได้',
-                                          ),
-                                          actions: [
-                                            OutlinedButton(
-                                              onPressed: () => Navigator.pop(c),
-                                              child: const Text('ปิด'),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    setState(() {
-                                      for (final r in records.skip(1)) {
-                                        if (r['overridden'] == true &&
-                                            (r['dayOff'] == true
-                                                ? value == -1
-                                                : r['shiftId'] == value)) {
-                                          pending.remove(key(r));
-                                        } else {
-                                          pending[key(r)] = {
-                                            ...r,
-                                            'value': value,
-                                          };
-                                        }
-                                      }
-                                    });
-                                    update(() {});
-                                  },
-                                  child: const Text('ช่วยกำหนด'),
-                                ),
-                              ),
-                            ],
-                          ),
+                  LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minWidth: constraints.maxWidth,
                         ),
-                      ],
-                      rows: [
-                        for (final r in records)
-                          DataRow(
-                            cells: [
-                              DataCell(
-                                SizedBox(
-                                  width: 240,
-                                  child: Text(employeeName(r)),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  r['groupName'] as String? ?? 'ยังไม่มีกลุ่ม',
-                                ),
-                              ),
-                              DataCell(
-                                Container(
-                                  height: 40,
-                                  alignment: Alignment.centerLeft,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.outline,
-                                    ),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: editor(
-                                    r,
-                                    () => update(() {}),
-                                    width: 160,
-                                    dense: true,
-                                  ),
-                                ),
-                              ),
-                            ],
+                        child: DataTable(
+                          headingRowColor: WidgetStatePropertyAll(
+                            timeUiTokens.primaryColor.withAlpha(20),
                           ),
-                      ],
+                          dividerThickness: 0.6,
+                          columns: [
+                            const DataColumn(label: Text('พนักงาน')),
+                            const DataColumn(label: Text('กลุ่มตาราง')),
+                            DataColumn(
+                              label: Row(
+                                children: [
+                                  const Text('กะทำงาน'),
+                                  const SizedBox(width: 8),
+                                  Tooltip(
+                                    message:
+                                        'กำหนดกะของพนักงานคนแรก แล้วกดปุ่มนี้เพื่อกำหนดให้พนักงานที่เหลือ',
+                                    child: OutlinedButton(
+                                      onPressed: !canEdit || records.isEmpty
+                                          ? null
+                                          : () {
+                                              final first = records.first;
+                                              final value =
+                                                  pending[key(first)]?['value']
+                                                      as int? ??
+                                                  (first['dayOff'] == true
+                                                      ? -1
+                                                      : first['shiftId']
+                                                            as int?);
+                                              final today = DateUtils.dateOnly(
+                                                DateTime.now(),
+                                              );
+                                              final unavailable = records.any(
+                                                (r) =>
+                                                    r['locked'] == true ||
+                                                    DateTime.parse(
+                                                      r['date'],
+                                                    ).isBefore(today),
+                                              );
+                                              if (value == null ||
+                                                  unavailable) {
+                                                showDialog<void>(
+                                                  context: context,
+                                                  builder: (c) => TimeActionDialog(
+                                                    icon: Icons.warning_amber,
+                                                    title:
+                                                        'ไม่สามารถช่วยกำหนดได้',
+                                                    content: Text(
+                                                      value == null
+                                                          ? 'กรุณากำหนดกะหรือวันหยุดของพนักงานคนแรกก่อน'
+                                                          : 'มีวันที่ย้อนหลังหรืองวดที่ปิดแล้ว กรุณาเลือกวันที่ที่แก้ไขได้',
+                                                    ),
+                                                    actions: [
+                                                      OutlinedButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(c),
+                                                        child: const Text(
+                                                          'ปิด',
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                                return;
+                                              }
+                                              setState(() {
+                                                for (final r in records.skip(
+                                                  1,
+                                                )) {
+                                                  if (r['overridden'] == true &&
+                                                      (r['dayOff'] == true
+                                                          ? value == -1
+                                                          : r['shiftId'] ==
+                                                                value)) {
+                                                    pending.remove(key(r));
+                                                  } else {
+                                                    pending[key(r)] = {
+                                                      ...r,
+                                                      'value': value,
+                                                    };
+                                                  }
+                                                }
+                                              });
+                                              update(() {});
+                                            },
+                                      child: const Text('ช่วยกำหนด'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          rows: [
+                            for (final r in records)
+                              DataRow(
+                                cells: [
+                                  DataCell(
+                                    SizedBox(
+                                      width: 240,
+                                      child: Text(employeeName(r)),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      r['groupName'] as String? ??
+                                          'ยังไม่มีกลุ่ม',
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Container(
+                                      height: 40,
+                                      alignment: Alignment.centerLeft,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.outline,
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: editor(
+                                        r,
+                                        () => update(() {}),
+                                        width: null,
+                                        dense: true,
+                                        searchable: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 if (records.any(
@@ -890,6 +1091,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
         (assigned[row['date']] ??= <int>{}).add(row['employeeId'] as int);
       }
     }
+    final cellHeight = MediaQuery.sizeOf(context).width <= 560 ? 56.0 : 80.0;
     final length = DateTime(start.year, start.month + 1, 0).day,
         offset = start.weekday - 1;
     return SingleChildScrollView(
@@ -925,14 +1127,17 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                 for (var j = 0; j < 7; j++)
                   if (i * 7 + j - offset + 1 < 1 ||
                       i * 7 + j - offset + 1 > length)
-                    Container(height: 90, color: Colors.grey.withAlpha(12))
+                    Container(
+                      height: cellHeight,
+                      color: Colors.grey.withAlpha(12),
+                    )
                   else
                     InkWell(
                       onTap: () => openDay(day(i * 7 + j - offset)),
                       child: SizedBox(
-                        height: 90,
+                        height: cellHeight,
                         child: Padding(
-                          padding: const EdgeInsets.all(10),
+                          padding: EdgeInsets.all(cellHeight == 56 ? 4 : 8),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1044,114 +1249,198 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     }
   }
 
+  Widget viewTabs() => Wrap(
+    spacing: 4,
+    children: [
+      for (final view in [(true, 'ปฏิทินรายเดือน'), (false, 'ตาราง')])
+        Semantics(
+          selected: month == view.$1,
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              maximumSize: const Size(double.infinity, 50),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              foregroundColor: timeUiTokens.primaryColor,
+              backgroundColor: month == view.$1
+                  ? timeUiTokens.primaryColor.withAlpha(23)
+                  : Colors.white,
+              side: BorderSide(
+                color: month == view.$1
+                    ? timeUiTokens.primaryColor
+                    : timeUiTokens.borderColor,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            onPressed: busy
+                ? null
+                : () {
+                    if (month != view.$1) move(start, view.$1);
+                  },
+            child: Text(view.$2),
+          ),
+        ),
+    ],
+  );
+
+  Widget periodControl() {
+    Widget arrow(int direction) => SizedBox(
+      width: 32,
+      height: 40,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+        ),
+        onPressed: busy
+            ? null
+            : () => move(
+                month
+                    ? DateTime(start.year, start.month + direction)
+                    : day(direction * 7),
+                month,
+              ),
+        child: Icon(
+          direction < 0 ? Icons.chevron_left : Icons.chevron_right,
+          semanticLabel: direction < 0 ? 'ก่อนหน้า' : 'ถัดไป',
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        arrow(-1),
+        const SizedBox(width: 4),
+        Expanded(
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            onPressed: busy
+                ? null
+                : () async {
+                    final date = await showDatePicker(
+                      context: context,
+                      initialDate: start,
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2199),
+                    );
+                    if (date != null && mounted) await move(date, month);
+                  },
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                month
+                    ? MaterialLocalizations.of(context).formatMonthYear(start)
+                    : '${label(start)} – ${label(day(6))}',
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        arrow(1),
+      ],
+    );
+  }
+
+  Widget rosterFilters() => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final columns = width > 900
+          ? 4
+          : width > 560
+          ? 2
+          : 1;
+      final space = width - (columns - 1) * 8;
+      Widget field(String title, double weight, Widget child) => SizedBox(
+        width: columns == 4 ? space * weight / 4.4 : space / columns,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 4),
+            SizedBox(height: 50, child: child),
+          ],
+        ),
+      );
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          field(month ? 'เดือน' : 'ช่วงวันที่', 1.1, periodControl()),
+          field(
+            'แผนก',
+            1,
+            filter(
+              'แผนก',
+              department,
+              departments,
+              (v) => setState(() {
+                department = v;
+                departmentInitialized = true;
+              }),
+              externalLabel: true,
+            ),
+          ),
+          field(
+            'กลุ่มตารางทำงาน',
+            1,
+            filter(
+              'กลุ่มตารางทำงาน',
+              group,
+              {
+                0: 'ทุกกลุ่ม',
+                -1: 'ยังไม่มีกลุ่ม',
+                for (final g in options!.groups) g.id: g.name,
+              },
+              (v) => setState(() => group = v),
+              externalLabel: true,
+            ),
+          ),
+          field(
+            'ค้นหาพนักงาน',
+            1.3,
+            TextField(
+              expands: true,
+              minLines: null,
+              maxLines: null,
+              decoration: const InputDecoration(
+                hintText: 'ค้นหาชื่อหรือชื่อเล่น',
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => search = v),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
         TimeActionDialog(
           icon: Icons.calendar_view_week,
-          title: 'จัดเวรรายสัปดาห์',
+          title: menuCaption ?? widget.pageTitle ?? 'จัดเวร',
+          fullPage: widget.pageTitle != null,
+          headerActions: viewTabs(),
           maxWidth: 1450,
           maxHeight: 840,
           scrollable: false,
           content: SizedBox(
             width: double.maxFinite,
-            height: 580,
+            height: widget.pageTitle == null ? 580 : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (options != null)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Wrap(
-                        spacing: 4,
-                        children: [
-                          for (final view in <(bool, String)>[
-                            (false, 'ตาราง'),
-                            (true, 'ปฏิทินรายเดือน'),
-                          ])
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                foregroundColor: timeUiTokens.primaryColor,
-                                backgroundColor: month == view.$1
-                                    ? timeUiTokens.primaryColor.withAlpha(35)
-                                    : Colors.white,
-                                side: BorderSide(
-                                  color: timeUiTokens.primaryColor,
-                                ),
-                              ),
-                              onPressed: busy
-                                  ? null
-                                  : () => move(start, view.$1),
-                              child: Text(view.$2),
-                            ),
-                        ],
-                      ),
-                      IconButton(
-                        tooltip: 'ก่อนหน้า',
-                        onPressed: busy
-                            ? null
-                            : () => move(
-                                month
-                                    ? DateTime(start.year, start.month - 1)
-                                    : day(-7),
-                                month,
-                              ),
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      OutlinedButton(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                final d = await showDatePicker(
-                                  context: context,
-                                  initialDate: start,
-                                  firstDate: DateTime(1900),
-                                  lastDate: DateTime(2199),
-                                );
-                                if (d != null && mounted) await move(d, month);
-                              },
-                        child: Text(
-                          month ? '${start.month}/${start.year}' : label(start),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'ถัดไป',
-                        onPressed: busy
-                            ? null
-                            : () => move(
-                                month
-                                    ? DateTime(start.year, start.month + 1)
-                                    : day(7),
-                                month,
-                              ),
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                      filter(
-                        'แผนก',
-                        department,
-                        departments,
-                        (v) => setState(() => department = v),
-                      ),
-                      filter('กลุ่มตารางทำงาน', group, {
-                        0: 'ทุกกลุ่ม',
-                        -1: 'ยังไม่มีกลุ่ม',
-                        for (final g in options!.groups) g.id: g.name,
-                      }, (v) => setState(() => group = v)),
-                      find(
-                        'ค้นหาชื่อหรือชื่อเล่น',
-                        (v) => setState(() => search = v),
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 12),
-                const Divider(),
+                if (options != null) rosterFilters(),
+                const SizedBox(height: 16),
                 if (error.isNotEmpty)
                   Text(
                     error,
@@ -1178,37 +1467,38 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
             ),
           ),
           actions: [
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (pending.isNotEmpty) {
-                        final discard = await showDialog<bool>(
-                          context: context,
-                          builder: (c) => TimeActionDialog(
-                            icon: Icons.close,
-                            title: 'ปิดโดยไม่บันทึก?',
-                            content: Text(
-                              'มีเวรที่ยังไม่บันทึก ${pending.length} รายการ',
+            if (widget.pageTitle == null)
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (pending.isNotEmpty) {
+                          final discard = await showDialog<bool>(
+                            context: context,
+                            builder: (c) => TimeActionDialog(
+                              icon: Icons.close,
+                              title: 'ปิดโดยไม่บันทึก?',
+                              content: Text(
+                                'มีเวรที่ยังไม่บันทึก ${pending.length} รายการ',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(c, false),
+                                  child: const Text('กลับ'),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => Navigator.pop(c, true),
+                                  child: const Text('ปิด'),
+                                ),
+                              ],
                             ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(c, false),
-                                child: const Text('กลับ'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => Navigator.pop(c, true),
-                                child: const Text('ปิด'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (discard != true) return;
-                      }
-                      if (context.mounted) Navigator.pop(context);
-                    },
-              child: const Text('ปิด'),
-            ),
+                          );
+                          if (discard != true) return;
+                        }
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                child: const Text('ปิด'),
+              ),
             TextButton(
               onPressed: busy || pending.isEmpty
                   ? null

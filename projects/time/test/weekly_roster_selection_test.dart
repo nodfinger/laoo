@@ -37,6 +37,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('ตาราง'));
+      await tester.pumpAndSettle();
       final first = find.byKey(
         ValueKey("roster-shift/33/${scheduleDate(start)}"),
       );
@@ -77,11 +79,56 @@ void main() {
       );
     },
   );
+  testWidgets('full-page roster reads its menu and honors view-only access', (
+    tester,
+  ) async {
+    final start = DateTime(DateTime.now().year + 1, 1);
+    SharedPreferences.setMockInitialValues({
+      'time.weekly_roster.last_month': scheduleDate(start),
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _RosterApi(start);
+    configureTimeFeatureHost(
+      ({required pageTitle, required activeMenu, required child}) =>
+          Scaffold(body: child),
+      apiClientFactory: () => api,
+      uiTokens: _testTokens,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WeeklyRosterDialog.page(
+            repository: EmployeeScheduleRepository(api),
+            title: 'Duty roster',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Roster caption'), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    await tester.tap(find.text('ตาราง'));
+    await tester.pumpAndSettle();
+    expect(api.paths.every((p) => p.contains('/duty-roster')), isTrue);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'กำหนด').first,
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _RosterApi implements JsonApiClient {
   _RosterApi(this.start);
   final DateTime start;
+  final paths = <String>[];
 
   @override
   Future<dynamic> get(
@@ -89,8 +136,11 @@ class _RosterApi implements JsonApiClient {
     Map<String, String>? query,
     bool authenticated = true,
   }) async {
+    paths.add(path);
     if (path.endsWith('/lookups')) {
       return {
+        'caption': 'Roster caption',
+        'canEdit': false,
         'shifts': [
           {'id': 4, 'name': 'กะเช้า', 'code': 'M'},
         ],

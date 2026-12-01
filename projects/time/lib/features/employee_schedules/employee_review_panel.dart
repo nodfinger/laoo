@@ -901,7 +901,7 @@ class _ReviewState extends State<EmployeeReviewPanel> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(width: 400, child: pane(sidebar())),
+          SizedBox(width: 320, child: pane(sidebar())),
           const SizedBox(width: 8),
           Expanded(child: pane(detail())),
         ],

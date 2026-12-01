@@ -104,7 +104,12 @@ class _ShiftTemplatePageState extends State<ShiftTemplatePage> {
     final saved = await showDialog<ShiftDetail>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ShiftDialog(value: value, onSave: repo.save),
+      builder: (_) => _ShiftDialog(
+        value: value,
+        onSave: repo.save,
+        onReload: repo.get,
+        onUpdated: () => load(page: data.page),
+      ),
     );
     if (saved == null) return;
     try {
@@ -592,9 +597,16 @@ class _ShiftOverviewDialog extends StatelessWidget {
 }
 
 class _ShiftDialog extends StatefulWidget {
-  const _ShiftDialog({required this.value, required this.onSave});
+  const _ShiftDialog({
+    required this.value,
+    required this.onSave,
+    required this.onReload,
+    required this.onUpdated,
+  });
   final ShiftDetail value;
   final Future<void> Function(ShiftDetail) onSave;
+  final Future<ShiftDetail> Function(int) onReload;
+  final Future<void> Function() onUpdated;
   @override
   State<_ShiftDialog> createState() => _ShiftDialogState();
 }
@@ -604,13 +616,14 @@ class _ShiftDialogState extends State<_ShiftDialog> {
   int selectedRule = 0;
   int helperRevision = 0;
   bool saving = false;
+  bool reloadRequired = false;
   String? helperMessage;
   bool helperMessageError = false;
   OverlayEntry? helperAlert;
   final Map<ShiftSessionRule, TextEditingController> windowHours = {};
   final Map<ShiftSessionRule, TextEditingController> helperEntryTimes = {};
   final Map<ShiftSessionRule, TextEditingController> helperExitTimes = {};
-  final form = GlobalKey<FormState>();
+  var form = GlobalKey<FormState>();
   @override
   void initState() {
     super.initState();
@@ -757,7 +770,7 @@ class _ShiftDialogState extends State<_ShiftDialog> {
           ),
         );
 
-    final emphasis = Theme.of(context).colorScheme.primary;
+    final emphasis = timeUiTokens.primaryColor;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -1044,7 +1057,7 @@ class _ShiftDialogState extends State<_ShiftDialog> {
                     ),
                     const SizedBox(width: 8),
                     FilledButton.icon(
-                      onPressed: saving ? null : save,
+                      onPressed: saving || reloadRequired ? null : save,
                       icon: const Icon(Icons.save_outlined),
                       label: const Text('บันทึก'),
                     ),
@@ -1380,7 +1393,41 @@ class _ShiftDialogState extends State<_ShiftDialog> {
       setState(() => saving = true);
       try {
         await widget.onSave(v);
-        if (mounted) Navigator.pop(context, v);
+        if (!mounted) return;
+        if (v.id == null) {
+          Navigator.pop(context, v);
+          return;
+        }
+        try {
+          final updated = await widget.onReload(v.id!);
+          if (!mounted) return;
+          for (final controller in windowHours.values) {
+            controller.dispose();
+          }
+          for (final controller in helperEntryTimes.values) {
+            controller.dispose();
+          }
+          for (final controller in helperExitTimes.values) {
+            controller.dispose();
+          }
+          windowHours.clear();
+          helperEntryTimes.clear();
+          helperExitTimes.clear();
+          setState(() {
+            v = updated;
+            selectedRule = 0;
+            form = GlobalKey<FormState>();
+          });
+          showHelperAlert('บันทึกข้อมูลสำเร็จ', error: false);
+        } catch (e) {
+          if (!mounted) return;
+          setState(() => reloadRequired = true);
+          await showSaveError(
+            'บันทึกข้อมูลสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาปิดหน้าต่างและเปิดกะนี้อีกครั้งก่อนแก้ไขต่อ\n\n${timeErrorText(e)}',
+            title: 'โหลดข้อมูลล่าสุดไม่สำเร็จ',
+          );
+        }
+        await widget.onUpdated();
       } catch (e) {
         if (mounted) await showSaveError(timeErrorText(e));
       } finally {
@@ -1406,11 +1453,14 @@ class _ShiftDialogState extends State<_ShiftDialog> {
     await showSaveError('กรุณาตรวจสอบข้อมูลที่ระบุให้ถูกต้อง');
   }
 
-  Future<void> showSaveError(String message) => showDialog<void>(
+  Future<void> showSaveError(
+    String message, {
+    String title = 'บันทึกข้อมูลไม่สำเร็จ',
+  }) => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(
-        'บันทึกข้อมูลไม่สำเร็จ',
+        title,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
       content: Text(message),

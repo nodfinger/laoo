@@ -185,7 +185,19 @@ class _PeriodSplitDialogState extends State<PeriodSplitDialog> {
       );
     } catch (e) {
       if (mounted) {
-        final message = timeErrorText(e);
+        var message = timeErrorText(e);
+        if (message.contains(' ช่วงที่กำลังกำหนด ') &&
+            message.contains(' ซ้อนกับรอบ ')) {
+          message = message
+              .replaceFirst(' ช่วงที่กำลังกำหนด ', '\nช่วงที่กำลังกำหนด ')
+              .replaceFirst(' ซ้อนกับรอบ ', '\n\nซ้อนกับรอบ ')
+              .replaceFirst(' ช่วง ', '\nช่วงวันที่ ')
+              .replaceFirst(' กะ ', '\nกะ ')
+              .replaceFirst(
+                ' กรุณาตรวจสอบและแก้ไขช่วงที่ซ้อนก่อนบันทึก',
+                '\n\nกรุณาตรวจสอบและแก้ไขช่วงที่ซ้อนก่อนบันทึก',
+              );
+        }
         setState(() => error = message);
         await showDialog<void>(
           context: context,
