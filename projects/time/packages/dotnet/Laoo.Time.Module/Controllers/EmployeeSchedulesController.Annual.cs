@@ -12,14 +12,14 @@ public sealed partial class EmployeeSchedulesController
     public sealed record AnnualPlan(DateOnly Start, DateOnly End, AnnualGroup[] Groups, string? Name = null, bool IsActive = true);
     public sealed record AnnualPattern(DateOnly Start, DateOnly End, long?[] Days, string Name, bool IsActive = true,
         string? RuleCode = null, DateOnly? RuleAnchor = null, int? RuleInterval = null, string? RuleBoundaries = null,
-        DateOnly[]? WorkYearEnds = null);
+        DateOnly[]? WorkYearEnds = null, long[]? ShiftSequence = null);
 
     [HttpPost("annual-pattern")]
     public async Task<IActionResult> CreateAnnualPattern(AnnualPattern plan, CancellationToken token)
     {
         if (!Scope(out var company, out var user)) return Forbid();
         var count = plan.End.DayNumber - plan.Start.DayNumber + 1;
-        if (string.IsNullOrWhiteSpace(plan.Name) || plan.Name.Trim().Length > 150 || count is < 1 or > 2192 ||
+        if (plan.ShiftSequence is { Length: > 4 } || plan.ShiftSequence?.Any(id => id <= 0) == true || string.IsNullOrWhiteSpace(plan.Name) || plan.Name.Trim().Length > 150 || count is < 1 or > 2192 ||
             (plan.WorkYearEnds is null && plan.End.Year - plan.Start.Year > 2) || plan.Days?.Length != count ||
             (plan.WorkYearEnds is { } ends && (ends.Length is < 1 or > 3 || ends[^1] != plan.End ||
              ends.Where((end, i) => end < (i == 0 ? plan.Start : ends[i - 1].AddDays(1)) ||
@@ -52,6 +52,7 @@ public sealed partial class EmployeeSchedulesController
             Add(cmd, "@RuleAnchor", SqlDbType.Date, plan.RuleAnchor?.ToDateTime(TimeOnly.MinValue));
             Add(cmd, "@RuleInterval", SqlDbType.Int, plan.RuleInterval);
             Add(cmd, "@RuleBoundaries", SqlDbType.NVarChar, plan.RuleBoundaries, 100);
+            Add(cmd, "@Sequence", SqlDbType.NVarChar, plan.ShiftSequence is { Length: > 0 } ? JsonSerializer.Serialize(plan.ShiftSequence) : null, 200);
             var problem = await cmd.ExecuteScalarAsync(token);
             if (problem is string message) { await tx.RollbackAsync(token); return Conflict(new { message }); }
             first = last.AddDays(1);
@@ -72,8 +73,8 @@ DECLARE @Pattern bigint,@Version bigint;
 INSERT dbo.TDTMRotationPattern(CompanyID,PatternCode,PatternName,IsActive,CreateBy,AnnualBatchID,RuleCode,RuleAnchorDate,RuleIntervalDays,RuleBoundaries)
  VALUES(@C,LEFT(REPLACE(CONVERT(varchar(36),NEWID()),'-',''),30),LEFT(CONCAT(@Name,N' ',YEAR(@F)),150),@Active,@U,@Batch,@RuleCode,@RuleAnchor,@RuleInterval,@RuleBoundaries);
 SET @Pattern=SCOPE_IDENTITY();
-INSERT dbo.TDTMRotationPatternVersion(CompanyID,RotationPatternID,EffectiveFrom,EffectiveTo,CycleDays,CreateBy)
- VALUES(@C,@Pattern,@F,NULL,DATEDIFF(day,@F,@T)+1,@U);
+INSERT dbo.TDTMRotationPatternVersion(CompanyID,RotationPatternID,EffectiveFrom,EffectiveTo,CycleDays,CreateBy,ShiftSequence)
+ VALUES(@C,@Pattern,@F,NULL,DATEDIFF(day,@F,@T)+1,@U,@Sequence);
 SET @Version=SCOPE_IDENTITY();
 INSERT dbo.TDTMRotationDay(CompanyID,RotationPatternVersionID,DayNo,IsDayOff,ShiftTemplateID,CreateBy)
  SELECT @C,@Version,DayNo,IIF(ShiftID IS NULL,1,0),ShiftID,@U FROM @Calendar;
@@ -132,14 +133,14 @@ INSERT dbo.TDTMRotationDay(CompanyID,RotationPatternVersionID,DayNo,IsDayOff,Shi
         if (!await Can(c, "VIEW", token)) return Forbid();
         const string sql = """
 SELECT E.FullName, WG.GroupName, S.ShiftName, G.EffectiveFrom, G.EffectiveTo, O.Reason,
- CASE WHEN O.IsDayOff=1 THEN N'กำหนดวันหยุดเฉพาะบุคคล' WHEN O.IsDayOff=0 THEN N'กะเฉพาะบุคคล'
+ CASE WHEN O.IsDayOff=0 AND O.ShiftTemplateID IS NULL THEN N'ยังไม่กำหนด' WHEN O.IsDayOff=1 THEN N'กำหนดวันหยุดเฉพาะบุคคล' WHEN O.IsDayOff=0 THEN N'กะเฉพาะบุคคล'
       WHEN HD.BranchHolidayID IS NOT NULL THEN N'วันหยุดสาขา' WHEN RD.IsDayOff=1 THEN N'วันหยุดตามรอบ'
       WHEN RD.ShiftTemplateID IS NOT NULL THEN N'กะตามกลุ่ม' ELSE N'ยังไม่ได้กำหนดกะ' END
 """ + " " + EffectiveScheduleSql.Source + """
  JOIN dbo.TDADEmployee E ON E.EmployeeID=@E AND E.CompanyID=@C
  LEFT JOIN dbo.TDTMWorkScheduleGroup WG ON WG.CompanyID=@C AND WG.WorkScheduleGroupID=A.WorkScheduleGroupID
  LEFT JOIN dbo.TDTMShiftTemplate S ON S.CompanyID=@C AND S.ShiftTemplateID=
-""" + EffectiveScheduleSql.Shift;
+""" + EffectiveScheduleSql.Shift + " WHERE COALESCE(WG.IsOnDuty,0)=0";
         await using var q = new SqlCommand(sql,c);
         Add(q,"@C",SqlDbType.BigInt,company);
         Add(q,"@E",SqlDbType.BigInt,employeeId);
@@ -153,7 +154,7 @@ SELECT E.FullName, WG.GroupName, S.ShiftName, G.EffectiveFrom, G.EffectiveTo, O.
 
     private const string AnnualSql = """
 SET NOCOUNT ON;
-DECLARE @GroupName nvarchar(150)=(SELECT GroupName FROM dbo.TDTMWorkScheduleGroup WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND IsActive=1);
+DECLARE @GroupName nvarchar(150)=(SELECT GroupName FROM dbo.TDTMWorkScheduleGroup WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND IsActive=1 AND IsOnDuty=0);
 IF @GroupName IS NULL BEGIN SELECT N'ไม่พบกลุ่มตารางทำงานที่ใช้งาน'; RETURN; END;
 IF EXISTS(SELECT 1 FROM dbo.TDTMGroupShiftRotation WITH(UPDLOCK,HOLDLOCK)
  WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND IsActive=1 AND EffectiveFrom<=@T AND (EffectiveTo IS NULL OR EffectiveTo>=@F))

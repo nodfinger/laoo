@@ -28,13 +28,20 @@ class ScheduleGroup {
     required this.name,
     this.description = '',
     this.active = true,
+    this.isOnDuty = false,
     this.members = 0,
+    this.rotationName,
+    this.rotationFrom,
+    this.initialShift,
     this.rowVersion,
   });
   int? id;
   String code, name, description;
   bool active;
+  bool isOnDuty;
   int members;
+  final String? rotationName, initialShift;
+  final DateTime? rotationFrom;
   String? rowVersion;
   factory ScheduleGroup.fromJson(Map<String, dynamic> j) => ScheduleGroup(
     id: (j['workScheduleGroupId'] as num).toInt(),
@@ -42,6 +49,10 @@ class ScheduleGroup {
     name: j['groupName'].toString(),
     description: j['descriptionText']?.toString() ?? '',
     active: j['isActive'] == true,
+    isOnDuty: j['isOnDuty'] == true,
+    rotationName: j['rotationName'] as String?,
+    initialShift: j['initialShift'] as String?,
+    rotationFrom: DateTime.tryParse(j['rotationFrom']?.toString() ?? ''),
     members: (j['memberCount'] as num?)?.toInt() ?? 0,
     rowVersion: j['rowVersion']?.toString(),
   );
@@ -50,6 +61,7 @@ class ScheduleGroup {
     'groupName': name,
     'descriptionText': description,
     'isActive': active,
+    'isOnDuty': isOnDuty,
     'rowVersion': rowVersion,
   };
 }
@@ -76,14 +88,43 @@ class ScheduleGroupResult {
 }
 
 class ScheduleGroupMemberOption {
-  ScheduleGroupMemberOption.fromJson(Map<String,dynamic> j)
-      : id=(j['employeeId'] as num).toInt(), code=j['employeeCode']?.toString()??'', name=j['fullName']?.toString()??'', nick=j['nickName']?.toString()??'', divisionId=(j['divisionId'] as num?)?.toInt(), divisionName=j['divisionName']?.toString()??'', departmentId=(j['departmentId'] as num?)?.toInt(), departmentName=j['departmentName']?.toString()??'', currentGroupId=(j['currentGroupId'] as num?)?.toInt();
-  final int id; final String code,name,nick,divisionName,departmentName; final int? divisionId,departmentId,currentGroupId;
+  ScheduleGroupMemberOption.fromJson(Map<String, dynamic> j)
+    : id = (j['employeeId'] as num).toInt(),
+      code = j['employeeCode']?.toString() ?? '',
+      name = j['fullName']?.toString() ?? '',
+      nick = j['nickName']?.toString() ?? '',
+      divisionId = (j['divisionId'] as num?)?.toInt(),
+      divisionName = j['divisionName']?.toString() ?? '',
+      departmentId = (j['departmentId'] as num?)?.toInt(),
+      departmentName = j['departmentName']?.toString() ?? '',
+      currentGroupId = (j['currentGroupId'] as num?)?.toInt();
+  final int id;
+  final String code, name, nick, divisionName, departmentName;
+  final int? divisionId, departmentId, currentGroupId;
   String get display => nick.isEmpty ? name : '$name ($nick)';
 }
+
 class ScheduleGroupMemberLookup {
-  ScheduleGroupMemberLookup.fromJson(Map<String,dynamic> j)
-      : divisions=_pairs(j['divisions']), departments=_pairs(j['departments']), groups=_pairs(j['groups']), employees=(j['employees'] as List? ?? const []).whereType<Map>().map((x)=>ScheduleGroupMemberOption.fromJson(Map<String,dynamic>.from(x))).toList();
-  final List<MapEntry<int,String>> divisions,departments,groups; final List<ScheduleGroupMemberOption> employees;
-  static List<MapEntry<int,String>> _pairs(Object? x)=>(x as List? ?? const []).whereType<Map>().map((e)=>MapEntry((e['id'] as num).toInt(),e['name']?.toString()??'')).toList();
+  ScheduleGroupMemberLookup.fromJson(Map<String, dynamic> j)
+    : divisions = _pairs(j['divisions']),
+      departments = _pairs(j['departments']),
+      groups = _pairs(j['groups']),
+      employees = (j['employees'] as List? ?? const [])
+          .whereType<Map>()
+          .map(
+            (x) => ScheduleGroupMemberOption.fromJson(
+              Map<String, dynamic>.from(x),
+            ),
+          )
+          .toList();
+  final List<MapEntry<int, String>> divisions, departments, groups;
+  final List<ScheduleGroupMemberOption> employees;
+  static List<MapEntry<int, String>> _pairs(Object? x) =>
+      (x as List? ?? const [])
+          .whereType<Map>()
+          .map(
+            (e) =>
+                MapEntry((e['id'] as num).toInt(), e['name']?.toString() ?? ''),
+          )
+          .toList();
 }

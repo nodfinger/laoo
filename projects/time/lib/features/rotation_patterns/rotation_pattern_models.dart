@@ -64,6 +64,7 @@ class RotationPattern {
     this.ruleAnchor,
     this.ruleInterval,
     this.ruleBoundaries,
+    this.shiftSequence,
     this.updatedAt,
     this.updatedBy,
   });
@@ -73,6 +74,7 @@ class RotationPattern {
   DateTime effectiveFrom;
   int cycleDays;
   List<RotationDay> days;
+  final List<int>? shiftSequence;
   String? rowVersion;
   String? ruleCode, ruleBoundaries, updatedBy;
   DateTime? ruleAnchor, updatedAt;
@@ -112,6 +114,7 @@ class RotationPattern {
     ruleAnchor: DateTime.tryParse(j['ruleAnchor']?.toString() ?? ''),
     ruleInterval: (j['ruleInterval'] as num?)?.toInt(),
     ruleBoundaries: j['ruleBoundaries']?.toString(),
+    shiftSequence: (j['shiftSequence'] as List?)?.cast<int>(),
   );
   Map<String, dynamic> toJson() => {
     'patternCode': code,
@@ -127,6 +130,7 @@ class RotationPattern {
     'ruleAnchor': ruleAnchor?.toIso8601String().substring(0, 10),
     'ruleInterval': ruleInterval,
     'ruleBoundaries': ruleBoundaries,
+    if (shiftSequence != null) 'shiftSequence': shiftSequence,
   };
 }
 

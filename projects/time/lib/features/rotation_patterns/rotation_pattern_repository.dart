@@ -40,6 +40,7 @@ class RotationPatternRepository {
   Future<RotationPattern> get(int id) async => RotationPattern.fromJson(
     Map<String, dynamic>.from(await api.get('$path/$id') as Map),
   );
+  Future<void> rename(RotationPattern item, String name) => api.put('$path/${item.id}/name', body: {'name': name, 'rowVersion': item.rowVersion});
   Future<List<Map<String, dynamic>>> annualYears(int id) async =>
       (await api.get('$path/$id/annual-years') as List)
           .whereType<Map>()

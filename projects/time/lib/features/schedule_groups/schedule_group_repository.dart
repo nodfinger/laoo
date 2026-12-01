@@ -36,5 +36,5 @@ class ScheduleGroupRepository {
   Future<void> delete(ScheduleGroup x) =>
       api.delete('$path/${x.id}', query: {'rowVersion': x.rowVersion ?? ''});
   Future<ScheduleGroupMemberLookup> memberLookup(int id) async => ScheduleGroupMemberLookup.fromJson(Map<String,dynamic>.from(await api.get('$path/$id/members') as Map));
-  Future<void> saveMembers(int id,DateTime effectiveFrom,Map<int,int> assignments) => api.post('$path/$id/members',body:{'effectiveFrom':effectiveFrom.toIso8601String().substring(0,10),'members':assignments.entries.map((e)=>{'employeeId':e.key,'workScheduleGroupId':e.value}).toList()});
+  Future<void> saveMembers(int id,DateTime effectiveFrom,Map<int,int> assignments,Map<int,int> removals) => api.post('$path/$id/members',body:{'effectiveFrom':effectiveFrom.toIso8601String().substring(0,10),'members':assignments.entries.map((e)=>{'employeeId':e.key,'workScheduleGroupId':e.value}).toList(),'removals':removals.entries.map((e)=>{'employeeId':e.key,'workScheduleGroupId':e.value}).toList()});
 }

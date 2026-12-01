@@ -91,7 +91,11 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
         .where((d) => !d.dayOff && d.shiftId != null)
         .map((d) => d.shiftId!)
         .toSet();
-    if (workShifts.length == 1) sequence = [workShifts.single];
+    if (v.shiftSequence?.isNotEmpty == true) {
+      sequence = [...v.shiftSequence!];
+    } else if (workShifts.length == 1) {
+      sequence = [workShifts.single];
+    }
     for (var weekday = 1; weekday <= 7; weekday++) {
       final recorded = v.days
           .where(
@@ -106,8 +110,6 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
         defaultDaysOff.add(weekday);
     }
     boundaries.text = v.ruleBoundaries ?? '5,21';
-    // The original sequence was not persisted. Require an explicit replacement
-    // instead of inferring a rule from expanded daily rows.
     info =
         'กำหนดตารางทำงานและวันหยุดที่จะใช้ตั้งแต่วันที่แก้ไข แล้วตรวจสอบก่อนบันทึก';
   }
@@ -628,6 +630,7 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
           : null,
       'start': scheduleDate(preview.first.start),
       'end': scheduleDate(preview.last.end),
+      'shiftSequence': sequence.where((id) => id > 0).toList(),
       'workYearEnds': workYearEnds.map(scheduleDate).toList(),
       'days': [
         for (final g in groups.keys) ...[
@@ -693,6 +696,7 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
           active: active,
           effectiveFrom: effectiveDate,
           cycleDays: old.cycleDays,
+          shiftSequence: sequence.where((id) => id > 0).toList(),
           rowVersion: old.rowVersion,
           ruleCode: rule.name.toUpperCase(),
           ruleAnchor: anchor,

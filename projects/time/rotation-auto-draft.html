@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวอย่างสลับกะอัตโนมัติ</title>
+<style>
+:root{--p:#603bb4;--light:#eee9f7;--line:#ddd6e8;--text:#28342f}
+*{box-sizing:border-box}body{margin:0;background:#707070;color:var(--text);font:16px/1.5 Tahoma,Arial,sans-serif}
+main{max-width:1300px;min-height:92vh;margin:3vh auto;background:#fff;border-radius:4px;display:flex;flex-direction:column}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line)}footer{border:0;border-top:1px solid var(--line);justify-content:flex-end;gap:10px}
+h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 10px}p{margin:0}.body{padding:18px 24px;flex:1}.caption{color:var(--p);margin-bottom:14px}
+button,select{font:inherit;border:1px solid var(--line);border-radius:4px;background:white;min-height:44px;padding:8px 14px;color:var(--text)}
+button{cursor:pointer;color:var(--p);font-weight:bold}.primary{background:var(--p);color:white}.primary:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:1fr 1.25fr;gap:24px}.period{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.period button:first-child{border:0;text-align:left}.period button.active{background:var(--light)}.period button.count{font-size:14px}
+.panel{border:1px solid var(--line);border-radius:4px;padding:16px}.panel-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:flex;flex-direction:column;color:var(--p);font-size:14px;gap:4px}select{width:100%}.group-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}.note{color:#637069;font-size:14px;margin:8px 0}.error{color:#b3261e;min-height:1.5em}.preview{margin-top:18px}table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid var(--line);padding:10px}th{background:var(--light);color:var(--p)}.scroll{overflow:auto}
+dialog{border:0;border-radius:4px;max-width:700px;width:92%;padding:24px}dialog::backdrop{background:#0008}
+@media(max-width:750px){main{margin:0;min-height:100vh}.grid,.fields{grid-template-columns:1fr}.group-row{grid-template-columns:1fr}.body{padding:14px}header,footer{padding:14px}}
+</style></head>
+<body>
+<main>
+<header><h1>▦ กำหนดกะตามช่วงวันที่</h1><button id="close">ปิด</button></header>
+<div class="body"><p class="caption">สลับกะทุก 15 วัน · สลับทุก N วัน · ปี 2026</p>
+<div class="grid"><section><h2>ช่วงวันที่</h2><div id="periods"></div></section>
+<section><div class="panel-head"><h2>กะของแต่ละกลุ่ม</h2><button id="auto">สลับกะอัตโนมัติ</button></div><div id="manual"></div></section></div>
+<section class="preview" id="preview" hidden><h2>ผลสลับกะอัตโนมัติ</h2><p class="note">ตรวจสอบผลของแต่ละช่วงก่อนบันทึก</p><div class="scroll" id="previewTable"></div></section>
+</div><footer><button id="reset">เริ่มใหม่</button><button id="review" class="primary" disabled>ตรวจสอบก่อนบันทึก</button></footer>
+</main>
+<dialog id="setup"><div class="panel-head"><h2>สลับกะอัตโนมัติ</h2><button id="closeSetup" aria-label="ปิด">✕</button></div>
+<p class="note">กำหนดกลุ่มและกะเริ่มต้นตามลำดับที่ต้องการให้วน เช่น เช้า → บ่าย → ดึก</p>
+<label>ช่วงวันที่เริ่มต้น<select id="start"></select></label>
+<div id="entries"></div>
+<p class="note">เลือก 2 กลุ่มและกะเริ่มต้นที่ต่างกัน ระบบสลับกะของทั้งสองกลุ่มในแต่ละช่วงวันที่ตั้งแต่ช่วงที่เลือก</p>
+<p class="error" id="error" role="alert"></p>
+<footer><button id="cancel">ยกเลิก</button><button class="primary" id="generate">ช่วยสลับกะ</button></footer></dialog>
+<dialog id="confirm"><h2>ตรวจสอบก่อนบันทึก</h2><p id="summary"></p><div id="confirmRows" class="scroll"></div><p class="note">ข้อมูลตัวอย่างจะถูกเก็บไว้ในหน้านี้จนกว่าจะโหลดหน้าใหม่</p><footer><button id="back">ย้อนกลับ</button><button class="primary" id="save">ยืนยันบันทึก</button></footer></dialog>
+<script>
+const periods=['01/12/2026 – 15/12/2026','16/12/2026 – 30/12/2026','31/12/2026 – 14/01/2027'];
+const groups=['ผลิตกลุ่ม 1','ผลิตกลุ่ม 2','ทีมพยาบาล A','ทีมพยาบาล B','สำนักงานกรุงเทพฯ'];
+const shifts=['กะเช้า','กะบ่าย','กะดึก','กะพิเศษ'];
+let saved=periods.map(()=>({})),draft=periods.map(()=>({})), active=0, entries=[{group:groups[0],shift:shifts[0]},{group:groups[1],shift:shifts[1]}],generated=false;
+const el=id=>document.getElementById(id);
+function button(label,fn,cls=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;b.onclick=fn;return b}
+function option(value,label){const o=document.createElement('option');o.value=value;o.textContent=label;return o}
+function draw(){el('periods').replaceChildren();periods.forEach((p,i)=>{const row=document.createElement('div');row.className='period';row.append(button(p,()=>{active=i;draw()},i===active?'active':''));row.append(button(Object.values(draft[i]).filter(Boolean).length+' กลุ่ม',()=>{active=i;draw()},'count'));el('periods').append(row)});
+el('manual').replaceChildren();groups.forEach(g=>{const row=document.createElement('div');row.className='group-row';const name=document.createElement('span');name.textContent=g;const label=document.createElement('label');label.textContent='กะทำงาน';const select=document.createElement('select');select.append(option('','ยังไม่กำหนด'));shifts.forEach(s=>select.append(option(s,s)));select.value=draft[active][g]||'';select.onchange=()=>{draft[active][g]=select.value;generated=true;drawPreview();draw()};label.append(select);row.append(name,label);el('manual').append(row)})}
+function drawEntries(){el('entries').replaceChildren();entries.forEach((entry,i)=>{const row=document.createElement('div');row.className='group-row';const gl=document.createElement('label');gl.textContent='กลุ่มตารางทำงาน '+(i+1);const gs=document.createElement('select');gs.append(option('','เลือกกลุ่ม'));groups.forEach(g=>gs.append(option(g,g)));gs.value=entry.group;gs.onchange=()=>entry.group=gs.value;gl.append(gs);const sl=document.createElement('label');sl.textContent='กะเริ่มต้น';const ss=document.createElement('select');ss.append(option('','เลือกกะ'));shifts.forEach(s=>ss.append(option(s,s)));ss.value=entry.shift;ss.onchange=()=>entry.shift=ss.value;sl.append(ss);row.append(gl,sl);el('entries').append(row)})}
+function drawPreview(){el('preview').hidden=!generated;el('review').disabled=!generated;el('previewTable').replaceChildren();if(!generated)return;const t=document.createElement('table'),head=document.createElement('tr');['ช่วงวันที่','กลุ่มตารางทำงาน','กะที่กำหนด'].forEach(v=>{const h=document.createElement('th');h.textContent=v;head.append(h)});t.append(head);periods.forEach((p,i)=>Object.entries(draft[i]).filter(([,s])=>s).forEach(([g,s])=>{const tr=document.createElement('tr');[p,g,s].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td)});t.append(tr)}));el('previewTable').append(t)}
+periods.forEach((p,i)=>el('start').append(option(String(i),p)));
+el('auto').onclick=()=>{el('start').value=String(active);el('error').textContent='';drawEntries();el('setup').showModal()};
+el('closeSetup').onclick=el('cancel').onclick=()=>el('setup').close();
+el('generate').onclick=()=>{const names=entries.map(x=>x.group),order=entries.map(x=>x.shift);if(entries.length<2||names.some(x=>!x)||order.some(x=>!x)||new Set(names).size!==names.length||new Set(order).size!==order.length){el('error').textContent='กรุณาเลือกอย่างน้อย 2 กลุ่ม และเลือกกลุ่มกับกะเริ่มต้นให้ครบโดยไม่ซ้ำกัน';return}const start=Number(el('start').value);for(let i=start;i<periods.length;i++){entries.forEach((entry,j)=>{draft[i][entry.group]=order[(j+i-start)%order.length]})}active=start;generated=true;el('setup').close();draw();drawPreview()};
+el('reset').onclick=()=>{draft=saved.map(x=>({...x}));generated=false;draw();drawPreview()};
+el('review').onclick=()=>{el('summary').textContent='รายการที่เปลี่ยนแปลง';const box=el('confirmRows');box.replaceChildren();periods.forEach((p,i)=>Object.keys(draft[i]).filter(g=>draft[i][g]!==saved[i][g]).forEach(g=>{const line=document.createElement('p');line.textContent=p+' · '+g+' · '+(draft[i][g]||'ยกเลิกกะ');box.append(line)}));if(!box.childNodes.length){el('summary').textContent='ไม่มีรายการเปลี่ยนแปลง';return}el('confirm').showModal()};
+el('back').onclick=()=>el('confirm').close();el('save').onclick=()=>{saved=draft.map(x=>({...x}));generated=false;el('confirm').close();draw();drawPreview()};el('close').onclick=()=>window.close();draw();drawPreview();
+</script></body></html>

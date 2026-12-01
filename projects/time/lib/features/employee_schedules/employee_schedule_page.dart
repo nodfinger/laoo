@@ -4,6 +4,7 @@ import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
 import 'employee_schedule_models.dart';
+import 'employee_review_panel.dart';
 import 'employee_schedule_repository.dart';
 
 class EmployeeSchedulePage extends StatefulWidget {
@@ -26,6 +27,7 @@ class _State extends State<EmployeeSchedulePage> {
   );
   bool loading = true;
   bool cards = false;
+  bool managingGroups = false;
   int? departmentId, groupId;
   String? message;
   bool error = false;
@@ -106,12 +108,13 @@ class _State extends State<EmployeeSchedulePage> {
       if (a.screenType != 1) {
         throw StateError('ประเภทหน้าจอไม่ตรงกับเมนู กรุณาติดต่อผู้ดูแลระบบ');
       }
+      if (!mounted) return;
       setState(() {
         actions = a;
         options = x[1] as ScheduleLookups;
       });
-      await load();
     } catch (e) {
+      if (!mounted) return;
       notice(timeErrorText(e), true);
       setState(() => loading = false);
     }
@@ -312,7 +315,7 @@ class _State extends State<EmployeeSchedulePage> {
               ? 'จัดพนักงานเข้ากลุ่ม'
               : mode == 'rotate'
               ? 'กำหนด Rotation ให้กลุ่ม'
-              : 'ปรับตารางเฉพาะวัน',
+              : 'เปลี่ยนกะเฉพาะวัน',
           content: SizedBox(
             width: row != null && mode == 'assign' ? 760 : 480,
             child: Row(
@@ -356,6 +359,15 @@ class _State extends State<EmployeeSchedulePage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (mode == 'override') ...[
+                          const Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'เลือกพนักงานและวันที่ต้องการเปลี่ยนกะ วันอื่นใช้ตารางเดิม หากกะข้ามเที่ยงคืน ให้เลือกวันที่เริ่มกะ',
+                            ),
+                          ),
+                          SizedBox(height: timeUiTokens.popupFieldSpacing),
+                        ],
                         if (mode == 'assign' && row != null)
                           InputDecorator(
                             decoration: const InputDecoration(
@@ -414,22 +426,6 @@ class _State extends State<EmployeeSchedulePage> {
                             (v) => set(() => pattern = v),
                           ),
                         ],
-                        if (mode == 'override') ...[
-                          SizedBox(height: timeUiTokens.popupFieldSpacing),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('กำหนดเป็นวันหยุด'),
-                            value: off,
-                            onChanged: (v) => set(() => off = v!),
-                          ),
-                          if (!off)
-                            drop(
-                              'กะทำงาน *',
-                              shift,
-                              o.shifts,
-                              (v) => set(() => shift = v),
-                            ),
-                        ],
                         SizedBox(height: timeUiTokens.popupFieldSpacing),
                         InkWell(
                           onTap: () async {
@@ -450,13 +446,33 @@ class _State extends State<EmployeeSchedulePage> {
                             if (picked != null) set(() => date = picked);
                           },
                           child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'วันที่เริ่มใช้ *',
-                              suffixIcon: Icon(Icons.calendar_month_outlined),
+                            decoration: InputDecoration(
+                              labelText: mode == 'override'
+                                  ? 'วันที่เปลี่ยนกะ *'
+                                  : 'วันที่เริ่มใช้ *',
+                              suffixIcon: const Icon(
+                                Icons.calendar_month_outlined,
+                              ),
                             ),
                             child: Text(_historyDate(scheduleDate(date))),
                           ),
                         ),
+                        if (mode == 'override') ...[
+                          SizedBox(height: timeUiTokens.popupFieldSpacing),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('กำหนดเป็นวันหยุด'),
+                            value: off,
+                            onChanged: (v) => set(() => off = v!),
+                          ),
+                          if (!off)
+                            drop(
+                              'กะใหม่ *',
+                              shift,
+                              o.shifts,
+                              (v) => set(() => shift = v),
+                            ),
+                        ],
                         SizedBox(height: timeUiTokens.popupFieldSpacing),
                         TextFormField(
                           maxLines: 3,
@@ -518,7 +534,9 @@ class _State extends State<EmployeeSchedulePage> {
                       title: 'บันทึกข้อมูลไม่สำเร็จ',
                       destructive: true,
                       content: Text(
-                        '${timeErrorText(e)}\n\nกรุณาตรวจสอบวันที่เริ่มใช้ กลุ่มตาราง และเหตุผล แล้วลองบันทึกอีกครั้ง',
+                        mode == 'override'
+                            ? '${timeErrorText(e)}\n\nกรุณาตรวจสอบพนักงาน วันที่เปลี่ยนกะ กะใหม่หรือวันหยุด และเหตุผล แล้วลองบันทึกอีกครั้ง'
+                            : '${timeErrorText(e)}\n\nกรุณาตรวจสอบวันที่เริ่มใช้ กลุ่มตาราง และเหตุผล แล้วลองบันทึกอีกครั้ง',
                       ),
                       actions: [
                         OutlinedButton(
@@ -539,7 +557,12 @@ class _State extends State<EmployeeSchedulePage> {
     );
     if (ok != true) return;
     await load(page: data.page);
-    notice('บันทึกข้อมูลสำเร็จ', false);
+    notice(
+      mode == 'override'
+          ? 'บันทึกตารางเฉพาะวันที่ ${_historyDate(scheduleDate(date))} สำเร็จ'
+          : 'บันทึกข้อมูลสำเร็จ',
+      false,
+    );
   }
 
   String _historyDate(Object? value) {
@@ -642,7 +665,49 @@ class _State extends State<EmployeeSchedulePage> {
 
   @override
   Widget build(BuildContext context) {
-    final caption = actions?.caption ?? 'จัดตารางพนักงาน';
+    final caption = actions?.caption ?? 'ตารางพนักงานรายบุคคล';
+    if (!managingGroups) {
+      return buildTimeWorkspaceShell(
+        pageTitle: caption,
+        activeMenu: TimeMenuCodes.employeeSchedules,
+        child: Padding(
+          padding: timeUiTokens.contentMargin,
+          child: Column(
+            children: [
+              TimeCaptionCard(
+                api: api,
+                menuCode: TimeMenuCodes.employeeSchedules,
+                caption: caption,
+                trailing: canEdit
+                    ? OutlinedButton.icon(
+                        onPressed: () {
+                          setState(() => managingGroups = true);
+                          load();
+                        },
+                        icon: const Icon(Icons.group_outlined),
+                        label: const Text('จัดเข้ากลุ่ม'),
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: options != null && actions?.view == true
+                    ? EmployeeReviewPanel(
+                        api: api,
+                        options: options!,
+                        editable: canEdit,
+                      )
+                    : Center(
+                        child: message != null
+                            ? Text(message!)
+                            : const CircularProgressIndicator(),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return buildTimeWorkspaceShell(
       pageTitle: caption,
       activeMenu: TimeMenuCodes.employeeSchedules,
@@ -665,6 +730,14 @@ class _State extends State<EmployeeSchedulePage> {
                     ),
                   ),
                   const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => managingGroups = false),
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('กลับหน้ารายบุคคล'),
+                    ),
+                  ),
                   LaooFilterCard(
                     tokens: timeUiTokens.workspace,
                     child: Column(
@@ -679,16 +752,6 @@ class _State extends State<EmployeeSchedulePage> {
                                 onPressed: () => form('assign'),
                                 icon: const Icon(Icons.group_add_outlined),
                                 label: const Text('จัดเข้ากลุ่ม'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () => form('rotate'),
-                                icon: const Icon(Icons.autorenew),
-                                label: const Text('กำหนด Rotation'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () => form('override'),
-                                icon: const Icon(Icons.edit_calendar_outlined),
-                                label: const Text('ปรับตารางเฉพาะวัน'),
                               ),
                             ],
                           ),

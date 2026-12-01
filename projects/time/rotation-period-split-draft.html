@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>กำหนดกะตามช่วงวันที่</title>
+<style>
+:root{--p:#603bb4;--light:#eee9f7;--line:#ded7e9;--text:#27322e}*{box-sizing:border-box}
+body{margin:0;background:#777;color:var(--text);font:16px/1.5 Tahoma,Arial,sans-serif}
+main{background:#fff;border-radius:4px;max-width:1400px;margin:3vh auto;min-height:90vh;display:flex;flex-direction:column}
+header,footer{padding:18px 24px;display:flex;align-items:center;justify-content:space-between}header{border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line);justify-content:flex-end;gap:10px}
+h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 12px}p{margin:0}
+.content{padding:20px 24px;flex:1}.caption{color:var(--p);margin-bottom:16px}.columns{display:grid;grid-template-columns:minmax(280px,40%) minmax(0,1fr);gap:24px}.pane{min-width:0}
+button,input,select{font:inherit;border:1px solid var(--line);border-radius:4px;background:white;color:var(--text);padding:10px;min-height:46px}button{cursor:pointer;color:var(--p);font-weight:bold}button.primary{background:var(--p);color:#fff}button:disabled{opacity:.5;cursor:default}
+.period{width:100%;text-align:left;border:0;border-bottom:.6px solid var(--line);border-radius:0;display:flex;justify-content:space-between;gap:12px;font-weight:normal;color:var(--text)}.period.selected{background:var(--light);color:var(--p);font-weight:bold}.period small{white-space:nowrap}
+.search{width:100%;margin-bottom:10px}.row{display:grid;grid-template-columns:1fr minmax(180px,48%);gap:12px;align-items:center;padding:10px 0;border-bottom:.6px solid var(--line)}.row select{width:100%}.note{font-size:13px;color:#68736c;margin:8px 0}.error{color:#ba1b24}.confirm{border:0;border-radius:4px;padding:24px;max-width:600px;width:90%}.confirm::backdrop{background:#0008}
+@media(max-width:700px){main{margin:0;min-height:100vh}.columns{grid-template-columns:1fr}.row{grid-template-columns:1fr}.content{padding:16px}}
+</style></head>
+<body><main>
+<header><h1>▦ กำหนดกะตามช่วงวันที่</h1><button id="close">ปิด</button></header>
+<div class="content"><p class="caption">สลับกะทุก 15 วัน · ปี 2026</p><div class="columns">
+<section class="pane"><h2>ช่วงวันที่</h2><div id="periods"></div></section>
+<section class="pane"><h2>กะของแต่ละกลุ่ม</h2><p id="current" class="caption"></p><input id="search" class="search" placeholder="ค้นหาชื่อกลุ่ม" aria-label="ค้นหาชื่อกลุ่ม"><div id="groups"></div><p id="message" class="note" role="status"></p></section>
+</div></div><footer><button id="reset">ยกเลิกการแก้ไข</button><button class="primary" id="review">ตรวจสอบก่อนบันทึก</button></footer>
+</main>
+<dialog id="confirmation" class="confirm"><h2>ยืนยันบันทึกกะกลุ่ม</h2><p id="reviewPeriod"></p><div id="reviewRows"></div><footer><button id="back">ย้อนกลับ</button><button id="save" class="primary">ยืนยันบันทึก</button></footer></dialog>
+<script>
+const periods=['01/12/2026 – 15/12/2026','16/12/2026 – 30/12/2026','31/12/2026 – 14/01/2027'];
+const groups=['ผลิตกลุ่มที่1','ผลิตกลุ่มที่2','สำนักงานกรุงเทพฯ','สำนักงานโรงงาน-1','สำนักงานโรงงาน-2'];
+const choices=['ยังไม่กำหนด','กะเช้า','กะบ่าย','กะดึก'];
+const saved=[['กะบ่าย','กะเช้า','','',''],['กะเช้า','กะบ่าย','','',''],['','','','','']];
+let draft=saved.map(row=>[...row]), active=0;
+const el=id=>document.getElementById(id);
+function changed(i){return draft[i].some((v,j)=>v!==saved[i][j])}
+function drawPeriods(){el('periods').replaceChildren();periods.forEach((p,i)=>{const b=document.createElement('button');b.className='period'+(i===active?' selected':'');b.setAttribute('aria-pressed',i===active);const name=document.createElement('span');name.textContent=p;const count=document.createElement('small');count.textContent=draft[i].filter(Boolean).length+' กลุ่ม'+(changed(i)?' •':'');b.append(name,count);b.onclick=()=>{active=i;el('search').value='';render()};el('periods').append(b)})}
+function render(){drawPeriods();el('current').textContent=periods[active];el('groups').replaceChildren();groups.forEach((g,i)=>{if(!g.toLowerCase().includes(el('search').value.toLowerCase().trim()))return;const row=document.createElement('div');row.className='row';const label=document.createElement('label');label.textContent=g;label.htmlFor='shift'+i;const select=document.createElement('select');select.id='shift'+i;choices.forEach((choice,n)=>{const option=document.createElement('option');option.value=n?choice:'';option.textContent=choice;select.append(option)});select.value=draft[active][i];select.onchange=()=>{draft[active][i]=select.value;drawPeriods()};row.append(label,select);el('groups').append(row)});el('message').textContent='ตัวอย่างใช้ข้อมูลสมมติ การแก้ไขยังอยู่เมื่อเลือกช่วงวันที่อื่น'}
+el('search').oninput=render;
+el('reset').onclick=()=>{draft[active]=[...saved[active]];render()};
+el('review').onclick=()=>{if(!changed(active)){el('message').textContent='ยังไม่มีรายการที่แก้ไขในช่วงวันที่นี้';return}el('reviewPeriod').textContent=periods[active];el('reviewRows').replaceChildren();groups.forEach((g,i)=>{if(draft[active][i]===saved[active][i])return;const row=document.createElement('div');row.className='row';row.textContent=g+' · '+(draft[active][i]||'ยกเลิกกะที่กำหนด');el('reviewRows').append(row)});el('confirmation').showModal()};
+el('back').onclick=()=>el('confirmation').close();el('save').onclick=()=>{saved[active]=[...draft[active]];el('confirmation').close();render();el('message').textContent='บันทึกตัวอย่างแล้ว'};el('close').onclick=()=>window.close();render();
+</script></body></html>
