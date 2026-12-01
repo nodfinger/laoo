@@ -68,7 +68,8 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
         'ผู้ขอยืนยันปิดงาน'
       else if (evaluation == 'SEND_EVALUATION')
         'ผู้รับผิดชอบปิดงาน',
-      if (purchaseSteps.contains('ACKNOWLEDGED')) 'รับทราบ',
+      if (closer != 'REQUESTER_CLOSE' && purchaseSteps.contains('ACKNOWLEDGED'))
+        'รับทราบ',
     ];
     Widget choice(
       String title,
@@ -122,11 +123,17 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
                     ),
                     child: CheckboxListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                      value: purchaseSteps.contains(code),
+                      value:
+                          !(code == 'ACKNOWLEDGED' &&
+                              closer == 'REQUESTER_CLOSE') &&
+                          purchaseSteps.contains(code),
                       title: Text(labels[code]!),
                       controlAffinity: ListTileControlAffinity.leading,
                       activeColor: workspaceThemeController.value.primary,
-                      onChanged: widget.canEdit
+                      onChanged:
+                          widget.canEdit &&
+                              !(code == 'ACKNOWLEDGED' &&
+                                  closer == 'REQUESTER_CLOSE')
                           ? (value) => setState(() {
                               if (value == true) {
                                 purchaseSteps.add(code);
@@ -171,17 +178,25 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
               children: [
                 SizedBox(
                   width: closerWidth,
-                  child: choice('ผู้ปิดงาน', closer, {
-                    'COMPLETED': 'ผู้รับผิดชอบ',
-                    'REQUESTER_CLOSE': 'ผู้ขอ',
-                  }, (v) => closer = v),
+                  child: choice(
+                    'ผู้ปิดงาน',
+                    closer,
+                    {'COMPLETED': 'ผู้รับผิดชอบ', 'REQUESTER_CLOSE': 'ผู้ขอ'},
+                    (v) {
+                      closer = v;
+                      if (v == 'REQUESTER_CLOSE')
+                        purchaseSteps.remove('ACKNOWLEDGED');
+                    },
+                  ),
                 ),
                 SizedBox(
                   width: evaluationWidth,
-                  child: choice('การประเมิน', evaluation == 'NONE' ? 'NONE' : 'SEND', {
-                    'NONE': 'ไม่ส่งประเมิน',
-                    'SEND': 'ส่งเมื่อเสร็จงาน',
-                  }, (v) => evaluation = v == 'NONE' ? 'NONE' : 'EVALUATE_LATER'),
+                  child: choice(
+                    'การประเมิน',
+                    evaluation == 'NONE' ? 'NONE' : 'SEND',
+                    {'NONE': 'ไม่ส่งประเมิน', 'SEND': 'ส่งเมื่อเสร็จงาน'},
+                    (v) => evaluation = v == 'NONE' ? 'NONE' : 'EVALUATE_LATER',
+                  ),
                 ),
                 if (evaluation != 'NONE')
                   SizedBox(
@@ -191,7 +206,11 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
                       title: const Text('ต้องประเมินเสมอ'),
                       value: evaluation == 'SEND_EVALUATION',
                       onChanged: widget.canEdit
-                          ? (v) => setState(() => evaluation = v == true ? 'SEND_EVALUATION' : 'EVALUATE_LATER')
+                          ? (v) => setState(
+                              () => evaluation = v == true
+                                  ? 'SEND_EVALUATION'
+                                  : 'EVALUATE_LATER',
+                            )
                           : null,
                     ),
                   ),
@@ -245,7 +264,7 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
             children: [
               Text(
                 'กำหนดเหตุการณ์หลังอนุมัติ',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               const Divider(thickness: .8),
               if (widget.purchase)
@@ -368,7 +387,11 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
                             context,
                             widget.purchase
                                 ? {
-                                    ...purchaseSteps,
+                                    ...purchaseSteps.where(
+                                      (step) =>
+                                          closer != 'REQUESTER_CLOSE' ||
+                                          step != 'ACKNOWLEDGED',
+                                    ),
                                     'FINISH_WORK',
                                     closer,
                                     if (evaluation != 'NONE') evaluation,

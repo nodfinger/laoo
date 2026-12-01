@@ -11,22 +11,54 @@ if (args.Contains("--purchasing-queue"))
     var list = controller.IndexOf("Task<IActionResult> List(", StringComparison.Ordinal);
     var start = controller.IndexOf("const string sql = \"\"\"", list, StringComparison.Ordinal) + "const string sql = \"\"\"".Length;
     var end = controller.IndexOf("\"\"\";", start, StringComparison.Ordinal);
-    await using var query = new SqlCommand("""
-DECLARE @company bigint = (SELECT TOP(1) CompanyID FROM dbo.TDAPPurchaseRequest ORDER BY RequestID DESC),
- @user bigint=0,@queue bit=1,@approvedOnly bit=1,@ownOnly bit=0,@skip int=0,@take int=100,
- @division bigint=NULL,@department bigint=NULL,@requester bigint=NULL,@search nvarchar(80)=NULL,@likeSearch nvarchar(80)=NULL;
-""" + controller[start..end], db);
-    await using var rows = await query.ExecuteReaderAsync();
-    int documents = 0;
-    while (await rows.ReadAsync())
+    var listSql = controller[start..end];
+    var identities = new List<(long Company, long User)>();
+    await using (var users = new SqlCommand("""
+        SELECT U.CompanyID,U.UserID FROM dbo.TDADUser U WHERE U.IsActive=1
+        AND EXISTS (SELECT 1 FROM dbo.TDAPPurchaseRequest R WHERE R.CompanyID=U.CompanyID)
+        """, db))
+    await using (var reader = await users.ExecuteReaderAsync())
+        while (await reader.ReadAsync()) identities.Add((reader.GetInt64(0), reader.GetInt64(1)));
+    int checkedLists = 0, visible = 0, hidden = 0;
+    foreach (var (company, user) in identities)
+    foreach (var queue in new[] { false, true })
     {
-        if (rows.GetString(3) != "APPROVED") throw new Exception("Non-approved request in queue");
-        using var tasks = JsonDocument.Parse(rows.GetString(27));
-        foreach (var task in tasks.RootElement.EnumerateArray())
-            if (task.GetProperty("id").GetInt64() <= 0) throw new Exception("Invalid task id");
-        documents++;
+        var expected = new Dictionary<long, bool>();
+        await using var reference = new SqlCommand("""
+            SELECT RequestID, dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'VIEW'),
+                dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'EDIT')
+            FROM dbo.TDAPPurchaseRequest WHERE CompanyID=@company AND (@queue=0 OR StatusCode='APPROVED')
+            """, db);
+        reference.Parameters.AddWithValue("@company", company);
+        reference.Parameters.AddWithValue("@user", user);
+        reference.Parameters.AddWithValue("@queue", queue);
+        await using (var reader = await reference.ExecuteReaderAsync())
+            while (await reader.ReadAsync())
+                if (reader.GetBoolean(1)) expected.Add(reader.GetInt64(0), reader.GetBoolean(2));
+                else hidden++;
+        await using var query = new SqlCommand("""
+            DECLARE @approvedOnly bit=@queue,@ownOnly bit=0,@skip int=0,@take int=2147483647,
+              @division bigint=NULL,@department bigint=NULL,@requester bigint=NULL,@search nvarchar(80)=NULL,@likeSearch nvarchar(80)=NULL;
+            """ + listSql, db);
+        query.Parameters.AddWithValue("@company", company);
+        query.Parameters.AddWithValue("@user", user);
+        query.Parameters.AddWithValue("@queue", queue);
+        await using var rows = await query.ExecuteReaderAsync();
+        var expectedCount = expected.Count;
+        while (await rows.ReadAsync())
+        {
+            if (!expected.Remove(rows.GetInt64(0), out var editable) || editable != rows.GetBoolean(19))
+                throw new Exception("Request visibility or delegated edit scope mismatch");
+            using var tasks = JsonDocument.Parse(rows.GetString(27));
+            foreach (var task in tasks.RootElement.EnumerateArray())
+                if (task.GetProperty("id").GetInt64() <= 0) throw new Exception("Invalid task id");
+            visible++;
+        }
+        if (expected.Count != 0 || !await rows.NextResultAsync() || !await rows.ReadAsync() || rows.GetInt64(0) != expectedCount)
+            throw new Exception("Missing accessible rows or incorrect total");
+        checkedLists++;
     }
-    await rows.CloseAsync();
+    if (visible == 0) throw new Exception("Queue validation needs accessible documents");
     if (await PurchasingOrganizationScope.IsMemberAsync(db,null,0,0,default))
         throw new Exception("Invalid identity was accepted");
     await using var memberships = new SqlCommand("""
@@ -53,7 +85,7 @@ SELECT CompanyID,UnitType,OrgUnitID FROM dbo.TDAPPurchasePrimaryOrganization;
             throw new Exception("Organization membership mismatch");
     }
     Console.WriteLine($"Checked organization scope for {staff.GroupBy(e=>(e.company,e.user)).Count()} active employee accounts.");
-    Console.WriteLine($"Verified queue SQL with {documents} approved requests and denied missing employee scope.");
+    Console.WriteLine($"Verified {checkedLists} scoped lists, {visible} visible and {hidden} excluded document cases.");
     return;
 }
 
@@ -131,6 +163,7 @@ Reject(() => PostApprovalWorkflow.Apply(state, policy, "COMPLETED", 1, 2));
 state = PostApprovalWorkflow.Apply(state, policy, "RECEIVE_WORK", 1, 2);
 state = PostApprovalWorkflow.Apply(state, policy, "ASSIGN_RESPONSIBILITY", 1, 2, 3);
 Reject(() => PostApprovalWorkflow.Apply(state, policy, "START_WORK", 1, 2));
+Equal("IN_PROGRESS", PostApprovalWorkflow.Apply(state, policy, "START_WORK", 1, 5, workerProxy: true).Status);
 state = PostApprovalWorkflow.Apply(state, policy, "START_WORK", 1, 3);
 state = PostApprovalWorkflow.Apply(state, policy, "PAUSED", 1, 3);
 Reject(() => PostApprovalWorkflow.Apply(state, policy, "COMPLETED", 1, 3));
@@ -140,6 +173,7 @@ state = PostApprovalWorkflow.Apply(state, policy, "SEND_EVALUATION", 1, 3);
 Reject(() => PostApprovalWorkflow.Apply(state, policy, "COMPLETED", 1, 3));
 Reject(() => PostApprovalWorkflow.Apply(state, policy, "EVALUATE", 1, 3, score: 5));
 Reject(() => PostApprovalWorkflow.Apply(state, policy, "EVALUATE", 1, 1, score: 0));
+Equal(PostApprovalWorkflow.Apply(state, policy, "EVALUATE", 1, 1, score: 4).Status, PostApprovalWorkflow.Apply(state, policy, "EVALUATE", 1, 5, score: 4, requesterProxy: true).Status);
 state = PostApprovalWorkflow.Apply(state, policy, "EVALUATE", 1, 1, score: 4);
 state = PostApprovalWorkflow.Apply(state, policy, "COMPLETED", 1, 3);
 Equal("COMPLETED", state.Status);

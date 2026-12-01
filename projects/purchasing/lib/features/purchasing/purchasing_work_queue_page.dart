@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:go_router/go_router.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 
 import 'purchasing_feature_host.dart';
@@ -64,6 +65,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     'REJECTED': 'ไม่อนุมัติ',
   };
   String selectedStatus = 'ALL';
+  int expansionGeneration = 0;
   bool showingBeforeApproval = false;
   bool beforeExpanded = true, afterExpanded = true;
   final Set<String> divisions = {};
@@ -111,7 +113,6 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
           'pageSize': '100',
           if (!widget.requesterView) 'approvedOnly': 'true',
           if (!widget.requesterView) 'responsibleQueue': 'true',
-          if (widget.requesterView) 'ownOnly': 'true',
         },
       );
       final source = List<Map<String, dynamic>>.from(
@@ -129,7 +130,6 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
               'pageSize': '100',
               if (!widget.requesterView) 'approvedOnly': 'true',
               if (!widget.requesterView) 'responsibleQueue': 'true',
-              if (widget.requesterView) 'ownOnly': 'true',
             },
           );
           final items = (next['items'] as List? ?? [])
@@ -140,7 +140,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
           source.addAll(items);
         }
       }
-      final inboxRows = <dynamic, Map<String, dynamic>>{};
+      final inboxIds = <dynamic>{};
       final ownPending = <dynamic, Map>{};
       if (widget.requesterView) {
         final api = createPurchasingApiClient();
@@ -150,15 +150,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
             api.get('/api/company/purchase-approval/my-pending'),
           ]);
           for (final item in (responses[0]['items'] as List).whereType<Map>()) {
-            inboxRows[item['id']] = {
-              ...Map<String, dynamic>.from(item),
-              'requestId': item['id'],
-              'requestNo': item['number'],
-              'statusCode': 'PENDING',
-              'requesterName': item['ownerName'],
-              'departmentName': item['department'],
-              'approvalInbox': true,
-            };
+            inboxIds.add(item['id']);
           }
           for (final item in (responses[1]['items'] as List).whereType<Map>()) {
             if (item['status'] == 'PENDING') ownPending[item['id']] = item;
@@ -167,7 +159,6 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
           disposePurchasingApiClient(api);
         }
       }
-      final ownIds = source.map((doc) => doc['requestId']).toSet();
       if (!mounted) return;
       setState(() {
         _details.clear();
@@ -190,12 +181,8 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                   'approverName': ownPending[doc['requestId']]!['approverName'],
                   'submittedAt': ownPending[doc['requestId']]!['submittedAt'],
                 },
-                if (inboxRows.containsKey(doc['requestId']))
-                  'approvalInbox': true,
+                if (inboxIds.contains(doc['requestId'])) 'approvalInbox': true,
               }),
-          ...inboxRows.values.where(
-            (doc) => !ownIds.contains(doc['requestId']),
-          ),
         ];
         divisionOptions =
             source
@@ -371,16 +358,29 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                           future: resolvePurchasingMenuTitle(menuCode, title),
                           builder: (_, snapshot) => Text(
                             snapshot.data ?? title,
-                            style: purchasingUiTokens.captionStyle,
+                            style: purchasingUiTokens.captionStyle.copyWith(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),
                       LaooPageFavoriteButton(menuKey: menuCode),
+                      const SizedBox(width: 8),
+                      if (!loading && loadError == null)
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: PurchasingResponsibleBadge(
+                              future: _responsible,
+                              topPadding: 0,
+                              alignment: WrapAlignment.end,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                  if (!loading && loadError == null)
-                    PurchasingResponsibleBadge(future: _responsible),
                 ],
               ),
             ),
@@ -497,10 +497,15 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                       onPressed: () => setState(() {
                         showingBeforeApproval = beforeApproval;
                         selectedStatus = entry.key;
+                        expansionGeneration++;
                         selectedResponsible.clear();
                       }),
                       style: TextButton.styleFrom(
                         alignment: Alignment.centerLeft,
+                        foregroundColor:
+                            ['RETURNED', 'ON_HOLD', 'HOLD'].contains(entry.key)
+                            ? Colors.red.shade400
+                            : null,
                         minimumSize: const Size(0, 38),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -579,76 +584,99 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                 ? const SizedBox.shrink()
                 : const LinearProgressIndicator(),
           ),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: 320,
-                  child: TextField(
-                    controller: search,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'ค้นหาเลขที่เอกสารหรือผู้ขอ',
-                      prefixIcon: Icon(Icons.search),
+        SizedBox(
+          width: double.infinity,
+          child: Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: TextField(
+                      controller: search,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'ค้นหาเลขที่เอกสารหรือผู้ขอ',
+                        prefixIcon: Icon(Icons.search),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _multiSelectButton('ฝ่าย', divisionOptions, divisions),
-                const SizedBox(width: 6),
-                _multiSelectButton('แผนก', departmentOptions, departments),
-                const SizedBox(width: 6),
-                _multiSelectButton('พนักงาน', employeeOptions, employees),
-                OutlinedButton(
-                  onPressed: () => _chooseResponsible(responsibleOptions),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        selectedResponsible.isEmpty
-                            ? 'ผู้รับผิดชอบ'
-                            : 'ผู้รับผิดชอบ (${selectedResponsible.length})',
-                      ),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.search, size: 20),
-                      const Icon(Icons.arrow_drop_down),
-                    ],
+                  SizedBox(
+                    width: 128,
+                    child: _multiSelectButton(
+                      'ฝ่าย',
+                      divisionOptions,
+                      divisions,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                _multiSelectButton('ระดับความต้องการ', const [
-                  'ด่วน',
-                  'ปกติ',
-                  'ต่ำ',
-                ], urgencies),
-              ],
+                  SizedBox(
+                    width: 128,
+                    child: _multiSelectButton(
+                      'แผนก',
+                      departmentOptions,
+                      departments,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 128,
+                    child: _multiSelectButton(
+                      'พนักงาน',
+                      employeeOptions,
+                      employees,
+                    ),
+                  ),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      textStyle: const TextStyle(fontSize: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    onPressed: () => _chooseResponsible(responsibleOptions),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          selectedResponsible.isEmpty
+                              ? 'ผู้รับผิดชอบ'
+                              : 'ผู้รับผิดชอบ (${selectedResponsible.length})',
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.search, size: 20),
+                        const Icon(Icons.arrow_drop_down),
+                      ],
+                    ),
+                  ),
+                  _multiSelectButton('ระดับความต้องการ', const [
+                    'ด่วน',
+                    'ปกติ',
+                    'ต่ำ',
+                  ], urgencies),
+                ],
+              ),
             ),
           ),
         ),
         const SizedBox(height: 10),
-        Card(
-          margin: EdgeInsets.zero,
-          child: visible.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Center(child: Text('ไม่พบรายการตามสถานะ')),
-                )
-              : ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 4),
-                  itemBuilder: (_, i) {
-                    return itemWidgets[i];
-                  },
-                ),
-        ),
+        visible.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: Text('ไม่พบรายการตามสถานะ')),
+              )
+            : ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: visible.length,
+                separatorBuilder: (_, _) => const SizedBox.shrink(),
+                itemBuilder: (_, i) {
+                  return itemWidgets[i];
+                },
+              ),
       ],
     );
   }
@@ -676,7 +704,6 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Divider(),
                   TextField(
                     controller: query,
                     onChanged: (_) => update(() {}),
@@ -687,36 +714,47 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                   ),
                   const SizedBox(height: 8),
                   Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: entries.length + 1,
-                      separatorBuilder: (_, __) =>
-                          const Divider(height: 1, thickness: 0.6),
-                      itemBuilder: (context, index) {
-                        if (index == 0) {
+                    child: ListTileTheme(
+                      minVerticalPadding: 0,
+                      minLeadingWidth: 24,
+                      horizontalTitleGap: 4,
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: entries.length + 1,
+                        separatorBuilder: (_, __) =>
+                            const Divider(height: 1, thickness: 0.6),
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('แสดงทั้งหมด'),
+                              onTap: () => Navigator.pop(context, <int>{}),
+                            );
+                          }
+                          final entry = entries[index - 1];
                           return CheckboxListTile(
+                            dense: true,
+                            visualDensity: const VisualDensity(vertical: -4),
+                            contentPadding: EdgeInsets.zero,
                             controlAffinity: ListTileControlAffinity.leading,
-                            title: const Text('ทั้งหมด'),
-                            value: selected.isEmpty,
-                            onChanged: (_) => update(selected.clear),
+                            title: Text(entry.value),
+                            value: selected.contains(entry.key),
+                            onChanged: (checked) => update(() {
+                              if (checked == true) {
+                                selected.add(entry.key);
+                              } else {
+                                selected.remove(entry.key);
+                              }
+                            }),
                           );
-                        }
-                        final entry = entries[index - 1];
-                        return CheckboxListTile(
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(entry.value),
-                          value: selected.contains(entry.key),
-                          onChanged: (checked) => update(() {
-                            if (checked == true) {
-                              selected.add(entry.key);
-                            } else {
-                              selected.remove(entry.key);
-                            }
-                          }),
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
                 ],
               ),
             ),
@@ -746,13 +784,20 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
   }
 
   Widget _documentAction(Map<String, dynamic> row) => OutlinedButton(
-    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
     child: const Text('เปิด'),
     onPressed: () async {
-      await context.push(Uri(
-        path: PurchasingRoutePaths.requests,
-        queryParameters: {'actionRequestNo': row['requestNo'].toString()},
-      ).toString());
+      await context.push(
+        Uri(
+          path: PurchasingRoutePaths.requests,
+          queryParameters: {'actionRequestNo': row['requestNo'].toString()},
+        ).toString(),
+      );
       if (mounted) await load();
     },
   );
@@ -785,30 +830,33 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     }
 
     if (row['approvalInbox'] == true && !row.containsKey('approverName')) {
-      return ListTile(
-        leading: _documentAction(row),
-        title: Text('${row['requestNo']} · ${row['requesterName'] ?? '-'}'),
-        subtitle: Text(
-          'รออนุมัติ · ${row['departmentName'] ?? '-'}\nวันที่–เวลาส่งขออนุมัติ ${_dateTime(row['submittedAt'])}',
-        ),
-        trailing: OutlinedButton(
-          onPressed: () async {
-            final api = createPurchasingApiClient();
-            try {
-              await showDialog<bool>(
-                context: context,
-                builder: (_) => purchasingDetailBuilder(api, {
-                  ...row,
-                  'id': row['requestId'],
-                  'statusCode': 'SUBMITTED',
-                }),
-              );
-              if (mounted) await load();
-            } finally {
-              disposePurchasingApiClient(api);
-            }
-          },
-          child: const Text('ดูเอกสาร'),
+      return Card(
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        child: ListTile(
+          leading: _documentAction(row),
+          title: Text('${row['requestNo']} · ${row['requesterName'] ?? '-'}'),
+          subtitle: Text(
+            'รออนุมัติ · ${row['departmentName'] ?? '-'}\nวันที่–เวลาส่งขออนุมัติ ${_dateTime(row['submittedAt'])}',
+          ),
+          trailing: OutlinedButton(
+            onPressed: () async {
+              final api = createPurchasingApiClient();
+              try {
+                await showDialog<bool>(
+                  context: context,
+                  builder: (_) => purchasingDetailBuilder(api, {
+                    ...row,
+                    'id': row['requestId'],
+                    'statusCode': 'SUBMITTED',
+                  }),
+                );
+                if (mounted) await load();
+              } finally {
+                disposePurchasingApiClient(api);
+              }
+            },
+            child: const Text('ดูเอกสาร'),
+          ),
         ),
       );
     }
@@ -874,8 +922,10 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                   row['queueTaskId'] == i['detailId'],
             ))
               Card(
-                margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                key: ValueKey((id, item['detailId'], expansionGeneration)),
+                margin: const EdgeInsets.symmetric(vertical: 2),
                 child: ExpansionTile(
+                  initiallyExpanded: false,
                   shape: const Border(),
                   collapsedShape: const Border(),
                   title: Row(
@@ -911,9 +961,18 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                         ),
                         const SizedBox(width: 8),
                       ],
-                      if (widget.requesterView && (row['statusCode'] == 'PENDING' || _isApproved(row))) ...[
+                      if (widget.requesterView &&
+                          (row['statusCode'] == 'PENDING' ||
+                              _isApproved(row))) ...[
                         OutlinedButton(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           onPressed: history,
                           child: const Text('ดูประวัติอนุมัติ'),
                         ),
@@ -1001,6 +1060,64 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                                 ),
                               ],
                             ),
+                            if (List.generate(
+                              3,
+                              (index) =>
+                                  '${item['referenceUrl${index + 1}'] ?? ''}'
+                                      .trim(),
+                            ).any((url) => url.isNotEmpty)) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (var index = 1; index <= 3; index++)
+                                    if ('${item['referenceUrl$index'] ?? ''}'
+                                        .trim()
+                                        .isNotEmpty)
+                                      OutlinedButton.icon(
+                                        icon: const Icon(
+                                          Icons.open_in_new,
+                                          size: 18,
+                                        ),
+                                        label: Text(
+                                          '\u0e40\u0e1b\u0e34\u0e14\u0e25\u0e34\u0e07\u0e01\u0e4c $index',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                        ),
+                                        onPressed: () async {
+                                          final uri = Uri.tryParse(
+                                            '${item['referenceUrl$index']}'
+                                                .trim(),
+                                          );
+                                          if (uri != null &&
+                                              [
+                                                'http',
+                                                'https',
+                                              ].contains(uri.scheme) &&
+                                              uri.host.isNotEmpty &&
+                                              await launchUrl(
+                                                uri,
+                                                webOnlyWindowName: '_blank',
+                                              ))
+                                            return;
+                                          if (context.mounted)
+                                            showPurchasingMessage(
+                                              context,
+                                              message:
+                                                  '\u0e40\u0e1b\u0e34\u0e14\u0e25\u0e34\u0e07\u0e01\u0e4c\u0e2d\u0e49\u0e32\u0e07\u0e2d\u0e34\u0e07\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49',
+                                              error: true,
+                                            );
+                                        },
+                                      ),
+                                ],
+                              ),
+                            ],
                           ],
                         );
                         final imageCards = Wrap(
@@ -1053,8 +1170,8 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     return status != null && !['NEW', 'RECEIVED', 'ASSIGNED'].contains(status);
   }
 
-  Widget _coloredBadge(String text, {bool small = false}) {
-    final color = purchasingUiTokens.primaryColor;
+  Widget _coloredBadge(String text, {bool small = false, Color? badgeColor}) {
+    final color = badgeColor ?? purchasingUiTokens.primaryColor;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -1086,7 +1203,17 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     final status = _isApproved(row)
         ? (workStatuses['$workStatus'] ?? '-')
         : (approvalStatuses['${row['statusCode']}'] ?? '-');
-    return _coloredBadge(status, small: true);
+    return _coloredBadge(
+      status,
+      small: true,
+      badgeColor:
+          [
+            'RETURNED',
+            'ON_HOLD',
+          ].contains(_isApproved(row) ? workStatus : row['statusCode'])
+          ? Colors.red.shade700
+          : null,
+    );
   }
 
   Widget _responsibleBadge(
@@ -1210,6 +1337,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     Set<String> selected,
   ) => OutlinedButton(
     style: OutlinedButton.styleFrom(
+      textStyle: const TextStyle(fontSize: 14),
       side: const BorderSide(color: Color(0xffb7c5c8), width: 1),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       foregroundColor: const Color(0xff263238),
@@ -1259,37 +1387,98 @@ class _MultiSelectDialog extends StatefulWidget {
 
 class _MultiSelectDialogState extends State<_MultiSelectDialog> {
   late final Set<String> selected = {...widget.initial};
+  String query = '';
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: SizedBox(
-      width: 360,
-      child: ListView.separated(
-        shrinkWrap: true,
-        itemCount: widget.options.length,
-        separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (_, i) {
-          final option = widget.options[i];
-          return CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: selected.contains(option),
-            title: Text(option),
-            onChanged: (v) => setState(
-              () => v == true ? selected.add(option) : selected.remove(option),
+  Widget build(BuildContext context) {
+    final options = widget.options
+        .where((option) => option.toLowerCase().contains(query))
+        .toList();
+    return AlertDialog(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.title),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+        ],
+      ),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              onChanged: (value) =>
+                  setState(() => query = value.trim().toLowerCase()),
+              decoration: InputDecoration(
+                labelText: 'ค้นหา${widget.title}',
+                prefixIcon: const Icon(Icons.search),
+              ),
             ),
-          );
-        },
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListTileTheme(
+                minVerticalPadding: 0,
+                minLeadingWidth: 24,
+                horizontalTitleGap: 4,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: options.length + 1,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, thickness: 0.6),
+                  itemBuilder: (_, i) {
+                    if (i == 0) {
+                      return ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('แสดงทั้งหมด'),
+                        onTap: () => Navigator.pop(context, <String>{}),
+                      );
+                    }
+                    final option = options[i - 1];
+                    return CheckboxListTile(
+                      dense: true,
+                      visualDensity: const VisualDensity(vertical: -4),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      value: selected.contains(option),
+                      title: Text(option),
+                      onChanged: (v) => setState(
+                        () => v == true
+                            ? selected.add(option)
+                            : selected.remove(option),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('ยกเลิก'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, selected),
-        child: const Text('เลือก'),
-      ),
-    ],
-  );
+      actions: [
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ยกเลิก'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          onPressed: () => Navigator.pop(context, selected),
+          child: const Text('เลือก'),
+        ),
+      ],
+    );
+  }
 }

@@ -9,6 +9,11 @@ using Microsoft.Extensions.Configuration;
 var config = new ConfigurationBuilder().AddJsonFile(Path.GetFullPath("laoo_api/local.json")).Build();
 await using var db = new SqlConnection(config.GetConnectionString("LaooDatabase"));
 await db.OpenAsync();
+if (args.Contains("--queue-access"))
+{
+    await PurchasingQueueAccessChecks.Run(config,db);
+    return;
+}
 await using var query = new SqlCommand("""
 SELECT R.RequestID,R.CompanyID,R.RequesterUserID,C.PartnerID,R.StatusCode
 FROM dbo.TDAPPurchaseRequest R JOIN dbo.TDSTCompanySetUp C ON C.CompanyID=R.CompanyID AND C.IsActive=1

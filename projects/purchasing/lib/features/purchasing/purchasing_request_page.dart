@@ -151,7 +151,11 @@ Future<Map<String, dynamic>?> _reviewPurchaseApproval(
 }
 
 class PurchasingRequestPage extends StatefulWidget {
-  const PurchasingRequestPage({super.key, this.initialRequestId, this.actionRequestNo});
+  const PurchasingRequestPage({
+    super.key,
+    this.initialRequestId,
+    this.actionRequestNo,
+  });
   final int? initialRequestId;
   final String? actionRequestNo;
   @override
@@ -212,11 +216,12 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     _search.text = widget.actionRequestNo ?? '';
     _load().then((_) {
       if (!mounted) return;
-      final matches = _rows.where((row) =>
-          widget.initialRequestId != null
-              ? row['requestId'] == widget.initialRequestId
-              : widget.actionRequestNo != null &&
-                  row['requestNo'] == widget.actionRequestNo);
+      final matches = _rows.where(
+        (row) => widget.initialRequestId != null
+            ? row['requestId'] == widget.initialRequestId
+            : widget.actionRequestNo != null &&
+                  row['requestNo'] == widget.actionRequestNo,
+      );
       if (matches.isNotEmpty) _openExisting(matches.first);
     });
   }
@@ -667,6 +672,7 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
   Map<String, String> _documentActions(Map<String, dynamic> row) => {
     if (row['canReopen'] == true) 'REOPEN': 'แก้ไขเอกสารที่ถูกตีกลับ',
     if (row['canResume'] == true) 'RESUME': 'ปลด Hold',
+    if (row['canReturn'] == true) 'RETURN': 'ตีกลับ',
     if (row['canHold'] == true) 'HOLD': 'พักเอกสาร',
     if (row['canCancel'] == true) 'CANCEL': 'ยกเลิกเอกสาร',
   };
@@ -694,6 +700,7 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
         await _load();
         return;
       }
+      String returnMode = 'RESTART';
       String reason = '';
       final reasonKey = GlobalKey<FormFieldState<String>>();
 
@@ -726,7 +733,27 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (selected == 'CANCEL' || selected == 'HOLD')
+                if (selected == 'RETURN' &&
+                    info['returnRestartMode'] == 'CHOOSE')
+                  DropdownButtonFormField<String>(
+                    initialValue: returnMode,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'RESTART',
+                        child: Text('ย้อนลำดับที่ 1'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'CONTINUE',
+                        child: Text('กลับลำดับเดิม'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) returnMode = value;
+                    },
+                  ),
+                if (selected == 'CANCEL' ||
+                    selected == 'HOLD' ||
+                    selected == 'RETURN')
                   TextFormField(
                     key: reasonKey,
                     validator: (value) =>
@@ -734,7 +761,7 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                     onChanged: (value) => reason = value.trim(),
                     maxLength: 500,
                     decoration: const InputDecoration(
-                      labelText: 'เหตุผลกรณีพักหรือยกเลิก',
+                      labelText: 'เหตุผล',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -768,7 +795,11 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
       }
       await _client.post(
         '/api/company/purchase-approval/$id/action',
-        body: {'action': action, 'reason': reason},
+        body: {
+          'action': action,
+          'reason': reason,
+          if (action == 'RETURN') 'returnRestartMode': returnMode,
+        },
       );
       if (!mounted) return;
       showPurchasingMessage(context, message: 'ทำรายการสำเร็จ', error: false);
@@ -1012,6 +1043,26 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
     _ => '${row['statusCode'] ?? '-'}',
   };
 
+  Widget _statusBadge(Map<String, dynamic> row) {
+    final label = _status(row);
+    if (!const {
+      'RETURNED',
+      'HOLD',
+      'CANCELLED',
+      'REJECTED',
+    }.contains(row['statusCode'])) {
+      return Text(label);
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(label, style: TextStyle(color: Colors.red.shade700)),
+    );
+  }
+
   Widget _edit(Map<String, dynamic> row, {bool card = false}) => card
       ? OutlinedButton.icon(
           onPressed: () => _openExisting(row),
@@ -1063,7 +1114,15 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                   if (!_actionOnRight) _actions(_rows[i], card: true),
                   const SizedBox(height: 8),
                   for (final key in _visibleFields)
-                    Text('${_labels[key]}: ${_fieldValue(key, _rows[i])}'),
+                    if (key == 'status')
+                      Row(
+                        children: [
+                          Text('${_labels[key]}: '),
+                          _statusBadge(_rows[i]),
+                        ],
+                      )
+                    else
+                      Text('${_labels[key]}: ${_fieldValue(key, _rows[i])}'),
                   if (_actionOnRight)
                     Align(
                       alignment: Alignment.centerRight,
@@ -1116,7 +1175,11 @@ class _PurchasingRequestPageState extends State<PurchasingRequestPage> {
                     DataCell(Text('${(_page - 1) * 20 + i + 1}')),
                     if (!_actionOnRight) DataCell(_actions(_rows[i])),
                     for (final key in _visibleFields)
-                      DataCell(Text(_fieldValue(key, _rows[i]))),
+                      DataCell(
+                        key == 'status'
+                            ? _statusBadge(_rows[i])
+                            : Text(_fieldValue(key, _rows[i])),
+                      ),
                     if (_actionOnRight) DataCell(_actions(_rows[i])),
                   ],
                 ),
@@ -2010,80 +2073,94 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
       borderRadius: BorderRadius.circular(4),
       side: BorderSide(color: purchasingUiTokens.borderColor),
     ),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Material(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(4),
+          child: InkWell(
             borderRadius: BorderRadius.circular(4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(4),
-              onTap: () => setState(
-                () => _expandedDetails.contains(d)
-                    ? _expandedDetails.remove(d)
-                    : _expandedDetails.add(d),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: _newDetails.contains(d)
-                          ? Align(
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
+            onTap: () => setState(
+              () => _expandedDetails.contains(d)
+                  ? _expandedDetails.remove(d)
+                  : _expandedDetails.add(d),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: _newDetails.contains(d)
+                            ? Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: purchasingUiTokens.primaryColor
+                                        .withValues(alpha: .12),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'เพิ่มใหม่',
+                                    style: purchasingUiTokens.buttonStyle
+                                        .copyWith(
+                                          color:
+                                              purchasingUiTokens.primaryColor,
+                                        ),
+                                  ),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: purchasingUiTokens.primaryColor
-                                      .withValues(alpha: .12),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  'เพิ่มใหม่',
-                                  style: purchasingUiTokens.buttonStyle
-                                      .copyWith(
-                                        color: purchasingUiTokens.primaryColor,
-                                      ),
-                                ),
+                              )
+                            : Text(
+                                'รายการที่ ${_details.take(index + 1).where((item) => !_newDetails.contains(item)).length}${'${d['itemText'] ?? ''}'.trim().isEmpty ? '' : ' - ${d['itemText']}'}',
+                                style: purchasingUiTokens.sectionStyle,
                               ),
-                            )
-                          : Text(
-                              'รายการที่ ${_details.take(index + 1).where((item) => !_newDetails.contains(item)).length}${'${d['itemText'] ?? ''}'.trim().isEmpty ? '' : ' - ${d['itemText']}'}',
-                              style: purchasingUiTokens.sectionStyle,
-                            ),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: _expandedDetails.contains(d)
-                        ? 'ย่อรายการ'
-                        : 'ขยายรายการ',
-                    onPressed: () => setState(
-                      () => _expandedDetails.contains(d)
-                          ? _expandedDetails.remove(d)
-                          : _expandedDetails.add(d),
+                    IconButton(
+                      tooltip: _expandedDetails.contains(d)
+                          ? 'ย่อรายการ'
+                          : 'ขยายรายการ',
+                      onPressed: () => setState(
+                        () => _expandedDetails.contains(d)
+                            ? _expandedDetails.remove(d)
+                            : _expandedDetails.add(d),
+                      ),
+                      icon: Icon(
+                        _expandedDetails.contains(d)
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                      ),
                     ),
-                    icon: Icon(
-                      _expandedDetails.contains(d)
-                          ? Icons.expand_less
-                          : Icons.expand_more,
+                    IconButton(
+                      color: Theme.of(context).colorScheme.error,
+                      tooltip: 'ลบรายการ',
+                      onPressed: () => _removeDetail(d, index),
+                      icon: const Icon(Icons.delete_outline),
                     ),
-                  ),
-                  IconButton(
-                    color: Theme.of(context).colorScheme.error,
-                    tooltip: 'ลบรายการ',
-                    onPressed: () => _removeDetail(d, index),
-                    icon: const Icon(Icons.delete_outline),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-          Visibility(
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            _expandedDetails.contains(d) ? 16 : 0,
+          ),
+          child: Visibility(
             visible: _expandedDetails.contains(d),
             maintainState: true,
             child: Column(
@@ -2403,8 +2480,8 @@ class _PurchasingRequestDialogState extends State<_PurchasingRequestDialog> {
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
   Future<Uint8List> _attachmentBytes(

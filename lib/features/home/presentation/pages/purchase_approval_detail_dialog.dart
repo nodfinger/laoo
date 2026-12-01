@@ -450,21 +450,38 @@ class _PurchaseApprovalDetailDialogState
           ],
           const Divider(height: 24),
           const Text('ลิงก์อ้างอิง'),
-          for (var i = 1; i <= 3; i++)
-            if ('${item['referenceUrl$i'] ?? ''}'.trim().isNotEmpty)
-              TextButton.icon(
-                icon: const Icon(Icons.open_in_new),
-                label: Text('${item['referenceUrl$i']}'),
-                onPressed: () async {
-                  final uri = Uri.tryParse('${item['referenceUrl$i']}'.trim());
-                  if (uri != null &&
-                      ['https', 'http'].contains(uri.scheme) &&
-                      uri.host.isNotEmpty &&
-                      await launchUrl(uri))
-                    return;
-                  if (mounted) setState(() => error = 'เปิดลิงก์อ้างอิงไม่ได้');
-                },
-              ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 1; i <= 3; i++)
+                if ('${item['referenceUrl$i'] ?? ''}'.trim().isNotEmpty)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.open_in_new),
+                    label: Text(
+                      '\u0e40\u0e1b\u0e34\u0e14\u0e25\u0e34\u0e07\u0e01\u0e4c $i',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final uri = Uri.tryParse(
+                        '${item['referenceUrl$i']}'.trim(),
+                      );
+                      if (uri != null &&
+                          ['https', 'http'].contains(uri.scheme) &&
+                          uri.host.isNotEmpty &&
+                          await launchUrl(uri, webOnlyWindowName: '_blank'))
+                        return;
+                      if (mounted)
+                        setState(() => error = 'เปิดลิงก์อ้างอิงไม่ได้');
+                    },
+                  ),
+            ],
+          ),
           const Divider(height: 24),
           Text('ไฟล์แนบ (${files.length})'),
           Wrap(
@@ -558,10 +575,15 @@ class _PurchaseApprovalDetailDialogState
           style: Theme.of(context).textTheme.titleMedium,
         ),
         for (var i = 0; i < items.length; i++)
-          itemCard(items[i], [
-            ...(items[i]['attachments'] as List? ?? []).whereType<Map>(),
-            ...attachments.where((f) => f['detailId'] == items[i]['detailId']),
-          ], i),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: itemCard(items[i], [
+              ...(items[i]['attachments'] as List? ?? []).whereType<Map>(),
+              ...attachments.where(
+                (f) => f['detailId'] == items[i]['detailId'],
+              ),
+            ], i),
+          ),
         if (canDecide)
           Padding(
             padding: const EdgeInsets.only(top: 16),
@@ -622,16 +644,17 @@ class _PurchaseApprovalDetailDialogState
                       color: Theme.of(context).colorScheme.primary,
                     ),
                     const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'รายละเอียดใบแจ้งความต้องการสินค้า',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'รายละเอียดใบแจ้งความต้องการสินค้า',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          PurchasingResponsibleBadge(future: responsible),
-                        ],
+                      child: PurchasingResponsibleBadge(
+                        future: responsible,
+                        topPadding: 0,
+                        alignment: WrapAlignment.end,
                       ),
                     ),
                     IconButton(

@@ -363,6 +363,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                             update(() => returnMode = value ?? returnMode)
                       : null,
                 ),
+                const Divider(height: 16, thickness: .6),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text(
@@ -372,6 +373,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                   value: allowCancel,
                   onChanged: (v) => update(() => allowCancel = v == true),
                 ),
+                const Divider(height: 1, thickness: .6),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text(

@@ -75,7 +75,7 @@ LEFT JOIN dbo.TDSTApprovalPatternCatalog PC ON PC.CompanyID=A.CompanyID AND PC.P
                    (SELECT TOP(1) H.CreatedAt FROM dbo.TDSTPurchaseApprovalHistory H WHERE H.CompanyID=h.CompanyID AND H.RequestID=h.RequestID AND H.EventCode='SUBMITTED' ORDER BY H.HistoryID DESC),
                    (SELECT W.UpdatedAt FROM dbo.TDSTDocumentWork W WHERE W.CompanyID=h.CompanyID AND W.MenuCode=N'69002' AND W.DocumentID=h.RequestID AND JSON_VALUE(W.StateJson,'$.Status')=N'COMPLETED')
             ,(SELECT d.DetailID id, COALESCE(t.Status,JSON_VALUE(w.StateJson,'$.Status')) status FROM dbo.TDAPPurchaseRequestDetail d LEFT JOIN dbo.TDSTDocumentWork w ON w.CompanyID=h.CompanyID AND w.MenuCode=N'69002' AND w.DocumentID=h.RequestID OUTER APPLY (SELECT JSON_VALUE(j.value,'$.Status') Status FROM OPENJSON(w.StateJson,'$.Tasks') j WHERE TRY_CONVERT(bigint,j.[key])=d.DetailID) t WHERE d.RequestID=h.RequestID FOR JSON PATH) TaskStates
-            ,COALESCE(approval.CreatedAt, (SELECT TOP(1) WH.CreatedAt FROM dbo.TDSTDocumentWorkHistory WH WHERE WH.CompanyID=h.CompanyID AND WH.MenuCode=N'69002' AND WH.DocumentID=h.RequestID AND WH.EventCode=N'APPROVED' ORDER BY WH.Revision)) ApprovedAt, approval.ApproverName
+            ,COALESCE(approval.CreatedAt, (SELECT TOP(1) WH.CreatedAt FROM dbo.TDSTDocumentWorkHistory WH WHERE WH.CompanyID=h.CompanyID AND WH.MenuCode=N'69002' AND WH.DocumentID=h.RequestID AND WH.EventCode=N'APPROVED' ORDER BY WH.Revision)) ApprovedAt, approval.ApproverName,COALESCE(sw.AllowReturn,CONVERT(bit,0))
             FROM dbo.TDAPPurchaseRequest h
             OUTER APPLY (SELECT TOP(1) H.CreatedAt, COALESCE(NULLIF(E.FullName,N''),NULLIF(U.DisplayName,N''),U.Username) ApproverName
               FROM dbo.TDSTPurchaseApprovalHistory H
@@ -90,23 +90,23 @@ LEFT JOIN dbo.TDSTApprovalPatternCatalog PC ON PC.CompanyID=A.CompanyID AND PC.P
             LEFT JOIN dbo.TDADOrganizationUnit div ON div.CompanyID=h.CompanyID AND div.OrgUnitID=COALESCE(h.DivisionID,emp.DivisionOrgUnitID)
             LEFT JOIN dbo.TDADOrganizationUnit dep ON dep.CompanyID=h.CompanyID AND dep.OrgUnitID=COALESCE(h.DepartmentID,emp.DepartmentOrgUnitID)
             OUTER APPLY (SELECT TOP(1) EmployeeNameDisplay FROM dbo.TDSTCompanySetUp WHERE CompanyID=h.CompanyID AND OwnerType='C' AND IsActive=1) setup
-            WHERE h.CompanyID=@company AND ((@queue=1 AND h.StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1)) AND (@search IS NULL OR h.RequestNo LIKE @likeSearch OR h.Remark LIKE @likeSearch)
+            WHERE h.CompanyID=@company AND (@queue=0 OR h.StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1 AND (@search IS NULL OR h.RequestNo LIKE @likeSearch OR h.Remark LIKE @likeSearch)
               AND (@division IS NULL OR h.DivisionID=@division) AND (@department IS NULL OR h.DepartmentID=@department)
               AND (@requester IS NULL OR h.RequesterUserID=@requester) AND (@approvedOnly=0 OR h.StatusCode='APPROVED') AND (@ownOnly=0 OR h.RequesterUserID=@user)
             ORDER BY h.RequestDate DESC, h.RequestID DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;
-            SELECT COUNT_BIG(1) FROM dbo.TDAPPurchaseRequest WHERE CompanyID=@company AND ((@queue=1 AND StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'VIEW')=1))
+            SELECT COUNT_BIG(1) FROM dbo.TDAPPurchaseRequest WHERE CompanyID=@company AND (@queue=0 OR StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'VIEW')=1
               AND (@search IS NULL OR RequestNo LIKE @likeSearch OR Remark LIKE @likeSearch)
               AND (@division IS NULL OR DivisionID=@division) AND (@department IS NULL OR DepartmentID=@department)
               AND (@requester IS NULL OR RequesterUserID=@requester) AND (@approvedOnly=0 OR StatusCode='APPROVED') AND (@ownOnly=0 OR RequesterUserID=@user);
             SELECT DISTINCT h.DivisionID, div.NameTH FROM dbo.TDAPPurchaseRequest h
             JOIN dbo.TDADOrganizationUnit div ON div.CompanyID=h.CompanyID AND div.OrgUnitID=h.DivisionID
-            WHERE h.CompanyID=@company AND div.NameTH IS NOT NULL AND ((@queue=1 AND h.StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1)) ORDER BY div.NameTH;
+            WHERE h.CompanyID=@company AND div.NameTH IS NOT NULL AND (@queue=0 OR h.StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1 ORDER BY div.NameTH;
             SELECT DISTINCT h.DepartmentID, dep.NameTH FROM dbo.TDAPPurchaseRequest h
             JOIN dbo.TDADOrganizationUnit dep ON dep.CompanyID=h.CompanyID AND dep.OrgUnitID=h.DepartmentID
-            WHERE h.CompanyID=@company AND dep.NameTH IS NOT NULL AND (@division IS NULL OR h.DivisionID=@division) AND ((@queue=1 AND h.StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1)) ORDER BY dep.NameTH;
+            WHERE h.CompanyID=@company AND dep.NameTH IS NOT NULL AND (@division IS NULL OR h.DivisionID=@division) AND (@queue=0 OR h.StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1 ORDER BY dep.NameTH;
             SELECT DISTINCT h.RequesterUserID,COALESCE(NULLIF(usr.DisplayName,N''),usr.Username,N'-') FROM dbo.TDAPPurchaseRequest h
             JOIN dbo.TDADUser usr ON usr.CompanyID=h.CompanyID AND usr.UserID=h.RequesterUserID
-            WHERE h.CompanyID=@company AND (@division IS NULL OR h.DivisionID=@division) AND (@department IS NULL OR h.DepartmentID=@department) AND ((@queue=1 AND h.StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1)) ORDER BY 2;
+            WHERE h.CompanyID=@company AND (@division IS NULL OR h.DivisionID=@division) AND (@department IS NULL OR h.DepartmentID=@department) AND (@queue=0 OR h.StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1 ORDER BY 2;
             """;
         await using var q = new SqlCommand(sql, db); q.Parameters.AddWithValue("@queue", responsibleQueue); Add(q, "@company", SqlDbType.BigInt, company); Add(q, "@user", SqlDbType.BigInt, user); Add(q, "@search", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search); Add(q, "@likeSearch", SqlDbType.NVarChar, $"%{search}%"); Add(q, "@division", SqlDbType.BigInt, divisionId is null ? DBNull.Value : divisionId); Add(q, "@department", SqlDbType.BigInt, departmentId is null ? DBNull.Value : departmentId); Add(q, "@requester", SqlDbType.BigInt, requesterId is null ? DBNull.Value : requesterId); Add(q, "@skip", SqlDbType.Int, (page - 1) * pageSize); Add(q, "@take", SqlDbType.Int, pageSize);
         Add(q, "@approvedOnly", SqlDbType.Bit, approvedOnly);
@@ -122,10 +122,11 @@ LEFT JOIN dbo.TDSTApprovalPatternCatalog PC ON PC.CompanyID=A.CompanyID AND PC.P
                 canEdit = editable && status == "DRAFT",
                 canSubmit = owner && enabled && status == "DRAFT",
                 isReturnedEditing = reader.GetInt32(23) == 1,
-                canHold = owner && enabled && reader.GetBoolean(21) && status is ("DRAFT" or "RETURNED" or "SUBMITTED"),
-                canCancel = owner && enabled && reader.GetBoolean(22) && status is ("DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD"),
-                canResume = owner && status == "HOLD",
-                canReopen = owner && status == "RETURNED",
+                canReturn = editable && enabled && !owner && status == "SUBMITTED" && reader.GetBoolean(30),
+                canHold = editable && enabled && reader.GetBoolean(21) && status is ("DRAFT" or "RETURNED" or "SUBMITTED"),
+                canCancel = editable && enabled && reader.GetBoolean(22) && status is ("DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD"),
+                canResume = editable && status == "HOLD",
+                canReopen = editable && status == "RETURNED",
                 createdAt=reader.IsDBNull(24)?(DateTime?)null:DateTime.SpecifyKind(reader.GetDateTime(24),DateTimeKind.Utc),
                 submittedAt=reader.IsDBNull(25)?(DateTime?)null:DateTime.SpecifyKind(reader.GetDateTime(25),DateTimeKind.Utc),
                 completedAt=reader.IsDBNull(26)?(DateTime?)null:DateTime.SpecifyKind(reader.GetDateTime(26),DateTimeKind.Utc),
@@ -144,7 +145,7 @@ LEFT JOIN dbo.TDSTApprovalPatternCatalog PC ON PC.CompanyID=A.CompanyID AND PC.P
         if (!TryScope(out var company, out var user)) return Forbid();
         await using var db = new SqlConnection(ConnectionString); await db.OpenAsync(token);
         if (!await CompanyMenuAccess.IsAllowedAsync(db, User, responsibleQueue ? "69003" : "69002", "VIEW", token) || (responsibleQueue && !await PurchasingOrganizationScope.IsMemberAsync(db, null, company, user, token))) return Forbid();
-        await using var q = new SqlCommand("SELECT RequestID,RequestNo,RequestDate,StatusCode,RequesterUserID,DivisionID,DepartmentID,ResponsibleUserID,Remark,PreviousPONo,PreviousPRNo,CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalReturn A WHERE A.CompanyID=R.CompanyID AND A.RequestID=R.RequestID AND A.IsEditing=1) THEN 1 ELSE 0 END AS bit) FROM dbo.TDAPPurchaseRequest R WHERE CompanyID=@company AND RequestID=@id AND ((@queue=1 AND StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'VIEW')=1))", db);
+        await using var q = new SqlCommand("SELECT RequestID,RequestNo,RequestDate,StatusCode,RequesterUserID,DivisionID,DepartmentID,ResponsibleUserID,Remark,PreviousPONo,PreviousPRNo,CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalReturn A WHERE A.CompanyID=R.CompanyID AND A.RequestID=R.RequestID AND A.IsEditing=1) THEN 1 ELSE 0 END AS bit) FROM dbo.TDAPPurchaseRequest R WHERE CompanyID=@company AND RequestID=@id AND (@queue=0 OR StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,RequesterUserID,N'69002',N'VIEW')=1", db);
         q.Parameters.AddWithValue("@queue", responsibleQueue); Add(q, "@company", SqlDbType.BigInt, company); Add(q, "@user", SqlDbType.BigInt, user); Add(q, "@id", SqlDbType.BigInt, id);
         var result = new Dictionary<string,object?>();
         await using (var r = await q.ExecuteReaderAsync(token)) {
@@ -281,6 +282,7 @@ ORDER BY CASE WHEN R.OrgUnitID=COALESCE(@orgDepartment,OwnerOrg.DepartmentOrgUni
                     : "INSERT dbo.TDAPPurchaseRequestDetail(RequestID,ItemText,Quantity,EstimatedMin,EstimatedMax,Remark,NeededDate,UrgencyLevel,SortOrder,ReferenceUrl1,ReferenceUrl2,ReferenceUrl3,PreviousPONo,PreviousPRNo,Vendor1Name,Vendor1CreditDays,Vendor1Remark,Vendor2Name,Vendor2CreditDays,Vendor2Remark,Vendor1Phone,Vendor2Phone) OUTPUT INSERTED.DetailID VALUES(@request,@item,@quantity,@min,@max,@remark,@needed,@urgency,@sort,@url1,@url2,@url3,@detailPo,@detailPr,@vendor1Name,@vendor1Days,@vendor1Remark,@vendor2Name,@vendor2Days,@vendor2Remark,@vendor1Phone,@vendor2Phone)";
                 await using var command=new SqlCommand(sql,db,tx);AddDetailParameters(command,id,item,sort++);if(item.DetailId.HasValue)Add(command,"@detail",SqlDbType.BigInt,item.DetailId.Value);var newId=await command.ExecuteScalarAsync(token);if(newId is null)throw new InvalidOperationException("Item update failed");ids.Add(Convert.ToInt64(newId));
             }
+            await LogSubmittedChange(db,(SqlTransaction)tx,company,user,id,"EDIT",token);
             await tx.CommitAsync(token);
             var cleanupFailed=false;
             foreach(var file in deletedFiles) { try { System.IO.File.Delete(file); } catch (IOException) { cleanupFailed=true; } catch (UnauthorizedAccessException) { cleanupFailed=true; } }
@@ -319,6 +321,7 @@ ORDER BY CASE WHEN R.OrgUnitID=COALESCE(@orgDepartment,OwnerOrg.DepartmentOrgUni
             }
             await using var delete = new SqlCommand("DELETE FROM dbo.TDAPPurchaseRequestAttachment WHERE RequestID=@id; DELETE FROM dbo.TDAPPurchaseRequestDetail WHERE RequestID=@id; DELETE FROM dbo.TDAPPurchaseRequest WHERE RequestID=@id AND CompanyID=@company",db,tx);
             Add(delete,"@id",SqlDbType.BigInt,id); Add(delete,"@company",SqlDbType.BigInt,company); await delete.ExecuteNonQueryAsync(token);
+            await LogSubmittedChange(db,(SqlTransaction)tx,company,user,id,"DELETE",token);
             await tx.CommitAsync(token);
             var cleanupFailed=false;
             foreach(var path in files) { try { System.IO.File.Delete(path); } catch(IOException) { cleanupFailed=true; } catch(UnauthorizedAccessException) { cleanupFailed=true; } }
@@ -459,7 +462,8 @@ WHERE COALESCE(NP.NotifyInSystem,CONVERT(bit,1))=1
         await using var tx = await db.BeginTransactionAsync(token);
         await using var check = new SqlCommand("SELECT COUNT(1) FROM dbo.TDAPPurchaseRequestDetail d JOIN dbo.TDAPPurchaseRequest h WITH (UPDLOCK,HOLDLOCK) ON h.RequestID=d.RequestID WHERE h.CompanyID=@company AND d.RequestID=@request AND d.DetailID=@detail AND h.StatusCode=N'DRAFT' AND ((@canEdit=1 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'EDIT')=1) OR (@canCreate=1 AND h.CreateBy=@user AND h.RequesterUserID=@user))", db, (SqlTransaction)tx); Add(check, "@company", SqlDbType.BigInt, company); Add(check, "@user", SqlDbType.BigInt, user); Add(check, "@request", SqlDbType.BigInt, requestId); Add(check, "@detail", SqlDbType.BigInt, detailId); Add(check,"@canEdit",SqlDbType.Bit,canEdit); Add(check,"@canCreate",SqlDbType.Bit,canCreate); if (Convert.ToInt32(await check.ExecuteScalarAsync(token)) != 1) return NotFound();
         var stored = $"{Guid.NewGuid():N}{ext}"; var relative = Path.Combine("uploads", "purchasing", company.ToString(CultureInfo.InvariantCulture), requestId.ToString(CultureInfo.InvariantCulture), detailId.ToString(CultureInfo.InvariantCulture), stored); var full = Path.Combine(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), relative); Directory.CreateDirectory(Path.GetDirectoryName(full)!); await using (var output = System.IO.File.Create(full)) await file.CopyToAsync(output, token);
-        await using var insert = new SqlCommand("INSERT dbo.TDAPPurchaseRequestAttachment(RequestID,DetailID,FileName,StoredPath,ContentType,FileSize,CreateBy) OUTPUT INSERTED.AttachmentID VALUES(@request,@detail,@name,@path,@type,@size,@user)", db, (SqlTransaction)tx); Add(insert, "@request", SqlDbType.BigInt, requestId); Add(insert, "@detail", SqlDbType.BigInt, detailId); Add(insert, "@name", SqlDbType.NVarChar, Path.GetFileName(file.FileName)); Add(insert, "@path", SqlDbType.NVarChar, relative.Replace('\\', '/')); Add(insert, "@type", SqlDbType.NVarChar, file.ContentType ?? "application/octet-stream"); Add(insert, "@size", SqlDbType.BigInt, file.Length); Add(insert, "@user", SqlDbType.BigInt, user); var id = Convert.ToInt64(await insert.ExecuteScalarAsync(token)); await tx.CommitAsync(token); return Ok(new { attachmentId = id, fileName = Path.GetFileName(file.FileName), url = $"/api/purchasing/requests/{requestId}/attachments/{id}" });
+        await using var insert = new SqlCommand("INSERT dbo.TDAPPurchaseRequestAttachment(RequestID,DetailID,FileName,StoredPath,ContentType,FileSize,CreateBy) OUTPUT INSERTED.AttachmentID VALUES(@request,@detail,@name,@path,@type,@size,@user)", db, (SqlTransaction)tx); Add(insert, "@request", SqlDbType.BigInt, requestId); Add(insert, "@detail", SqlDbType.BigInt, detailId); Add(insert, "@name", SqlDbType.NVarChar, Path.GetFileName(file.FileName)); Add(insert, "@path", SqlDbType.NVarChar, relative.Replace('\\', '/')); Add(insert, "@type", SqlDbType.NVarChar, file.ContentType ?? "application/octet-stream"); Add(insert, "@size", SqlDbType.BigInt, file.Length); Add(insert, "@user", SqlDbType.BigInt, user); var id = Convert.ToInt64(await insert.ExecuteScalarAsync(token)); await LogSubmittedChange(db,(SqlTransaction)tx,company,user,requestId,"ADD_FILE",token);
+            await tx.CommitAsync(token); return Ok(new { attachmentId = id, fileName = Path.GetFileName(file.FileName), url = $"/api/purchasing/requests/{requestId}/attachments/{id}" });
     }
 
     [HttpGet("{requestId:long}/attachments/{attachmentId:long}")]
@@ -468,7 +472,7 @@ WHERE COALESCE(NP.NotifyInSystem,CONVERT(bit,1))=1
         if (!TryScope(out var company, out var user)) return Forbid();
         await using var db = new SqlConnection(ConnectionString); await db.OpenAsync(token);
         if (!await CompanyMenuAccess.IsAllowedAsync(db, User, responsibleQueue ? "69003" : "69002", "VIEW", token) || (responsibleQueue && !await PurchasingOrganizationScope.IsMemberAsync(db, null, company, user, token))) return Forbid();
-        await using var cmd = new SqlCommand("SELECT a.StoredPath,a.FileName,a.ContentType FROM dbo.TDAPPurchaseRequestAttachment a JOIN dbo.TDAPPurchaseRequest h ON h.RequestID=a.RequestID WHERE h.CompanyID=@company AND h.RequestID=@request AND a.AttachmentID=@attachment AND ((@queue=1 AND h.StatusCode='APPROVED') OR (@queue=0 AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1))", db);
+        await using var cmd = new SqlCommand("SELECT a.StoredPath,a.FileName,a.ContentType FROM dbo.TDAPPurchaseRequestAttachment a JOIN dbo.TDAPPurchaseRequest h ON h.RequestID=a.RequestID WHERE h.CompanyID=@company AND h.RequestID=@request AND a.AttachmentID=@attachment AND (@queue=0 OR h.StatusCode='APPROVED') AND dbo.LaooMenuDataAccessAllowed(@company,@user,h.RequesterUserID,N'69002',N'VIEW')=1", db);
         cmd.Parameters.AddWithValue("@queue", responsibleQueue); Add(cmd,"@company",SqlDbType.BigInt,company); Add(cmd,"@user",SqlDbType.BigInt,user); Add(cmd,"@request",SqlDbType.BigInt,requestId); Add(cmd,"@attachment",SqlDbType.BigInt,attachmentId);
         await using var reader=await cmd.ExecuteReaderAsync(token); if(!await reader.ReadAsync(token))return NotFound();
         var path=SafeAttachmentPath(company,requestId,reader.GetString(0)); var name=reader.GetString(1);var type=reader.GetString(2);
@@ -489,8 +493,24 @@ WHERE COALESCE(NP.NotifyInSystem,CONVERT(bit,1))=1
             var stored=await select.ExecuteScalarAsync(token) as string; if(stored is null){await tx.RollbackAsync(token);return NotFound();}
             var path=SafeAttachmentPath(company,requestId,stored); if(path is null){await tx.RollbackAsync(token);return Conflict(new {message="ตำแหน่งไฟล์แนบไม่ถูกต้อง"});}
             await using var delete=new SqlCommand("DELETE dbo.TDAPPurchaseRequestAttachment WHERE RequestID=@request AND AttachmentID=@attachment",db,tx);Add(delete,"@request",SqlDbType.BigInt,requestId);Add(delete,"@attachment",SqlDbType.BigInt,attachmentId);await delete.ExecuteNonQueryAsync(token);
+            await LogSubmittedChange(db,(SqlTransaction)tx,company,user,requestId,"REMOVE_FILE",token);
             await tx.CommitAsync(token);var cleanupFailed=false;try{System.IO.File.Delete(path);}catch(IOException){cleanupFailed=true;}catch(UnauthorizedAccessException){cleanupFailed=true;}return Ok(new {attachmentCleanupFailed=cleanupFailed});
         } catch { await tx.RollbackAsync(token); throw; }
+    }
+
+    private static async Task LogSubmittedChange(SqlConnection db, SqlTransaction tx, long company, long user, long request, string action, CancellationToken token)
+    {
+        await using var log = new SqlCommand("""
+            INSERT dbo.TDSTPurchaseApprovalHistory(CompanyID,RequestID,EventCode,ActorUserID)
+            SELECT @company,@id,@action,@user
+            WHERE EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalHistory
+                WHERE CompanyID=@company AND RequestID=@id AND EventCode='SUBMITTED')
+            """, db, tx);
+        Add(log,"@company",SqlDbType.BigInt,company);
+        Add(log,"@id",SqlDbType.BigInt,request);
+        Add(log,"@action",SqlDbType.VarChar,action);
+        Add(log,"@user",SqlDbType.BigInt,user);
+        await log.ExecuteNonQueryAsync(token);
     }
 
     private string? SafeAttachmentPath(long company,long requestId,string stored)

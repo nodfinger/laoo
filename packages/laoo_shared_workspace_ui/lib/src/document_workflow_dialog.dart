@@ -1,3 +1,4 @@
+import 'delegated_action_log.dart';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -142,7 +143,9 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
       showError('กรุณาประเมินผลก่อนปิดงาน');
       return;
     }
-    if ((action == 'RETURNED' || action == 'REQUESTER_RETURN' || action == 'PAUSED') &&
+    if ((action == 'RETURNED' ||
+            action == 'REQUESTER_RETURN' ||
+            action == 'PAUSED') &&
         remark.text.trim().isEmpty) {
       showError('กรุณาระบุเหตุผล');
       return;
@@ -356,9 +359,9 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
     String caption(String code) => switch (code) {
       'ASSIGN_RESPONSIBILITY' =>
         done.contains(code) ? 'เปลี่ยนผู้รับผิดชอบ' : 'มอบหมายงาน',
-      'FINISH_WORK' when events.contains('REQUESTER_CLOSE') =>
-        'เสร็จและส่งงาน',
-      'FINISH_WORK' when events.contains('SEND_EVALUATION') => 'เสร็จและส่งประเมิน',
+      'FINISH_WORK' when events.contains('REQUESTER_CLOSE') => 'เสร็จและส่งงาน',
+      'FINISH_WORK' when events.contains('SEND_EVALUATION') =>
+        'เสร็จและส่งประเมิน',
       'FINISH_WORK' => 'เสร็จและปิดงาน',
       'REQUESTER_NOTE' => 'บันทึกช่วยจำ',
       _ => labels[code] ?? code,
@@ -439,7 +442,9 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
     );
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(4),
-      borderSide: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      borderSide: BorderSide(
+        color: Theme.of(context).colorScheme.outlineVariant,
+      ),
     );
     InputDecoration decoration(String label) => InputDecoration(
       labelText: label,
@@ -447,7 +452,10 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
       enabledBorder: inputBorder,
       disabledBorder: inputBorder,
       focusedBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
+        borderSide: BorderSide(
+          color: Theme.of(context).colorScheme.primary,
+          width: 2,
+        ),
       ),
     );
     final fieldsPanel = panel(
@@ -506,7 +514,9 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
               }),
             if (active == 'ASSIGN_RESPONSIBILITY' ||
                 (next == 'ASSIGN_RESPONSIBILITY' && actions.contains(next)) ||
-                (data!['optionalReceiveAssignee'] == true && next == 'RECEIVE_WORK' && actions.contains(next)))
+                (data!['optionalReceiveAssignee'] == true &&
+                    next == 'RECEIVE_WORK' &&
+                    actions.contains(next)))
               Builder(
                 builder: (context) {
                   final selected = people
@@ -610,7 +620,9 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                         Row(
                           children: [
                             const Expanded(child: Text('ผู้รับผิดชอบ')),
-                            if (changingAssignee || (data!['optionalReceiveAssignee'] == true && assignee != null))
+                            if (changingAssignee ||
+                                (data!['optionalReceiveAssignee'] == true &&
+                                    assignee != null))
                               IconButton(
                                 tooltip: 'ปิดการเปลี่ยนผู้รับผิดชอบ',
                                 onPressed: busy
@@ -643,16 +655,106 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                 },
               ),
             if (active == 'EVALUATE')
-              DropdownButtonFormField<int>(
-                initialValue: score,
-                decoration: decoration('คะแนนประเมิน'),
-                items: [
-                  for (var i = 1; i <= 5; i++)
-                    DropdownMenuItem(value: i, child: Text('$i / 5')),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'คะแนนประเมิน',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const Text('เลือกคะแนน 1–5'),
+                      if (score != null)
+                        Text(
+                          'คะแนนที่เลือก $score / 5',
+                          style: TextStyle(color: primary),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final spacing = constraints.maxWidth < 350 ? 4.0 : 8.0;
+                      final itemWidth =
+                          (constraints.maxWidth - spacing * 4) / 5;
+                      return Wrap(
+                        spacing: spacing,
+                        children: [
+                          for (var value = 1; value <= 5; value++)
+                            SizedBox(
+                              width: itemWidth,
+                              child: Semantics(
+                                label: 'คะแนน $value จาก 5',
+                                selected: score == value,
+                                button: true,
+                                child: OutlinedButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() => score = value),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    minimumSize: const Size(0, 82),
+                                    maximumSize: const Size(
+                                      double.infinity,
+                                      double.infinity,
+                                    ),
+                                    backgroundColor: score == value
+                                        ? primary.withValues(alpha: .10)
+                                        : null,
+                                    foregroundColor: score == value
+                                        ? primary
+                                        : Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface,
+                                    side: BorderSide(
+                                      color: score == value
+                                          ? primary
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.outlineVariant,
+                                      width: score == value ? 2 : 1,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.star_rounded,
+                                        size: 24,
+                                        color: score == value
+                                            ? primary
+                                            : Theme.of(
+                                                context,
+                                              ).colorScheme.outline,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        '$value / 5',
+                                        style: TextStyle(
+                                          fontWeight: score == value
+                                              ? FontWeight.w700
+                                              : FontWeight.normal,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ],
-                onChanged: busy
-                    ? null
-                    : (value) => setState(() => score = value),
               ),
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -775,6 +877,14 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                         runSpacing: 4,
                         children: [
                           Text('${event['actor'] ?? '-'} · $date'),
+                          if (event['onBehalfOf'] != null)
+                            DelegatedActionLog(
+                              event: event,
+                              action:
+                                  labels[event['action']] ??
+                                  event['action'].toString(),
+                              time: date,
+                            ),
                           Builder(
                             builder: (context) {
                               final action = event['action']?.toString() ?? '';
@@ -806,7 +916,8 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                           ),
                         ],
                       ),
-                      if ((event['action'] == 'ASSIGN_RESPONSIBILITY' || event['action'] == 'RECEIVE_WORK') &&
+                      if ((event['action'] == 'ASSIGN_RESPONSIBILITY' ||
+                              event['action'] == 'RECEIVE_WORK') &&
                           event['assigneeName'] != null)
                         Text('ผู้รับผิดชอบ: ${event['assigneeName']}'),
                       if (note.isNotEmpty) Text('หมายเหตุ: $note'),
@@ -940,6 +1051,49 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
         ],
       ),
     );
+    final fieldsWithNotice = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        fieldsPanel,
+        if (events.contains('SEND_EVALUATION') &&
+            done.contains('FINISH_WORK') &&
+            data?['state']?['evaluationCompleted'] != true) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.error.withValues(alpha: .08),
+              border: Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.error.withValues(alpha: .25),
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'กรุณาประเมินผลก่อนปิดงาน',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
     return Dialog(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
@@ -980,9 +1134,14 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                         if (data!['phase'] != 'BEFORE_APPROVAL' &&
                             data!['workStatus'] == 'PAUSED')
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.error.withOpacity(0.12),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.error.withOpacity(0.12),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
@@ -994,12 +1153,12 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                             ),
                           )
                         else
-                        Text(
-                          data!['phase'] == 'BEFORE_APPROVAL'
-                              ? 'เอกสารยังไม่ผ่านการอนุมัติ'
-                              : 'สถานะ: ${labels[data!['workStatus']] ?? data!['workStatus']}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
+                          Text(
+                            data!['phase'] == 'BEFORE_APPROVAL'
+                                ? 'เอกสารยังไม่ผ่านการอนุมัติ'
+                                : 'สถานะ: ${labels[data!['workStatus']] ?? data!['workStatus']}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
                         if (events.isEmpty)
                           const Text(
                             'ไม่กำหนดงานหลังอนุมัติ เอกสารจบเมื่ออนุมัติ',
@@ -1094,6 +1253,15 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                                     const Text('ยังไม่มีประวัติการอนุมัติ'),
                                   for (final event in approvalHistory)
                                     ListTile(
+                                      trailing: event['onBehalfOf'] == null
+                                          ? null
+                                          : DelegatedActionLog(
+                                              event: event,
+                                              action:
+                                                  labels[event['eventCode']] ??
+                                                  event['eventCode'].toString(),
+                                              time: formatDate(event['at']),
+                                            ),
                                       leading: Icon(
                                         Icons.history,
                                         color: primary,
@@ -1155,7 +1323,7 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                                 children: [
                                   stepsPanel,
                                   const SizedBox(height: 12),
-                                  fieldsPanel,
+                                  fieldsWithNotice,
                                 ],
                               );
                             }
@@ -1164,7 +1332,7 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                               children: [
                                 Expanded(flex: 35, child: stepsPanel),
                                 const SizedBox(width: 16),
-                                Expanded(flex: 65, child: fieldsPanel),
+                                Expanded(flex: 65, child: fieldsWithNotice),
                               ],
                             );
                           },
@@ -1266,9 +1434,12 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                           actions.contains('ASSIGN_RESPONSIBILITY') &&
                           next != 'ASSIGN_RESPONSIBILITY')
                         OutlinedButton(
-                          onPressed: busy || secondary == 'ASSIGN_RESPONSIBILITY'
+                          onPressed:
+                              busy || secondary == 'ASSIGN_RESPONSIBILITY'
                               ? null
-                              : () => setState(() => secondary = 'ASSIGN_RESPONSIBILITY'),
+                              : () => setState(
+                                  () => secondary = 'ASSIGN_RESPONSIBILITY',
+                                ),
                           style: OutlinedButton.styleFrom(
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(4),

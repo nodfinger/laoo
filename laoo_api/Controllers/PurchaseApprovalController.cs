@@ -376,14 +376,14 @@ AND EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalCandidate C
         if(CompanyId<=0 || UserId<=0 || !await CompanyProjectPermission.IsAllowedAsync(db,User,"69002","VIEW",ct)) return Forbid();
         var canEdit=await CompanyProjectPermission.IsAllowedAsync(db,User,"69002","EDIT",ct);
         await using var q=new SqlCommand("""
-SELECT R.StatusCode,COALESCE(S.AllowCancel,CONVERT(bit,0)),COALESCE(S.AllowHold,CONVERT(bit,0)),dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'EDIT')
+SELECT R.StatusCode,COALESCE(S.AllowCancel,CONVERT(bit,0)),COALESCE(S.AllowHold,CONVERT(bit,0)),dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'EDIT'),COALESCE(S.AllowReturn,CONVERT(bit,0)),R.RequesterUserID,COALESCE(S.ReturnRestartMode,'RESTART')
 FROM dbo.TDAPPurchaseRequest R LEFT JOIN dbo.TDSTMenuApprovalSwitch S ON S.CompanyID=R.CompanyID AND S.MenuCode='69002'
-WHERE R.CompanyID=@company AND R.RequestID=@id AND R.RequesterUserID=@user AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1
+WHERE R.CompanyID=@company AND R.RequestID=@id AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1
 """,db);
         q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@id",id);q.Parameters.AddWithValue("@user",UserId);
         await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return NotFound();
         var status=r.GetString(0);var cancel=r.GetBoolean(1);var hold=r.GetBoolean(2);canEdit=canEdit && Convert.ToBoolean(r.GetValue(3));
-        return Ok(new {canResume=canEdit && status=="HOLD",canReopen=canEdit && status=="RETURNED",canCancel=canEdit && cancel && (status is "DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD"),canHold=canEdit && hold && (status is "DRAFT" or "RETURNED" or "SUBMITTED")});
+        return Ok(new {canReturn=canEdit && r.GetBoolean(4) && r.GetInt64(5)!=UserId && status=="SUBMITTED",returnRestartMode=r.GetString(6),canResume=canEdit && status=="HOLD",canReopen=canEdit && status=="RETURNED",canCancel=canEdit && cancel && (status is "DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD"),canHold=canEdit && hold && (status is "DRAFT" or "RETURNED" or "SUBMITTED")});
     }
 
     [HttpGet("{id:long}/timeline")]
@@ -397,7 +397,7 @@ WHERE R.CompanyID=@company AND R.RequestID=@id AND R.RequesterUserID=@user AND d
         await using var auth=new SqlCommand("""
 SELECT R.StatusCode FROM dbo.TDAPPurchaseRequest R WITH(UPDLOCK,HOLDLOCK)
 WHERE R.CompanyID=@company AND R.RequestID=@id AND
- ((@queue=1 AND R.StatusCode='APPROVED') OR (@source=1 AND ((dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1)
+ ((@queue=1 AND R.StatusCode='APPROVED' AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1) OR (@source=1 AND ((dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1)
  OR (R.StatusCode='SUBMITTED' AND EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalCandidate C
  JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=C.CompanyID AND UE.EmployeeID=C.EmployeeID AND UE.UserID=@user AND UE.IsActive=1
  JOIN dbo.TDADEmployee E ON E.CompanyID=C.CompanyID AND E.EmployeeID=C.EmployeeID AND E.IsActive=1
@@ -450,15 +450,19 @@ WHERE C.CompanyID=@company AND C.RequestID=@id ORDER BY C.StepNo,C.PositionCode,
 SELECT H.EventCode,H.StepNo,H.ActorUserID,H.Reason,H.CreatedAt,
        COALESCE(NULLIF(CASE WHEN S.EmployeeNameDisplay='NICK' THEN E.NickName
            WHEN S.EmployeeNameDisplay='BOTH' AND NULLIF(E.NickName,N'') IS NOT NULL AND NULLIF(E.FullName,N'') IS NOT NULL THEN E.FullName + N' (' + E.NickName + N')'
-           ELSE E.FullName END,N''),NULLIF(E.NickName,N''),NULLIF(U.DisplayName,N''),U.Username,N'-')
+           ELSE E.FullName END,N''),NULLIF(E.NickName,N''),NULLIF(U.DisplayName,N''),U.Username,N'-'),
+       CASE WHEN H.EventCode NOT IN ('APPROVED','REJECTED','SKIPPED') AND H.ActorUserID<>R.RequesterUserID AND EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalHistory X WHERE X.CompanyID=H.CompanyID AND X.RequestID=H.RequestID AND X.EventCode='SUBMITTED' AND X.HistoryID<=H.HistoryID) THEN R.RequesterUserID END,
+       COALESCE(NULLIF(O.DisplayName,N''),O.Username)
 FROM dbo.TDSTPurchaseApprovalHistory H
+JOIN dbo.TDAPPurchaseRequest R ON R.CompanyID=H.CompanyID AND R.RequestID=H.RequestID
+LEFT JOIN dbo.TDADUser O ON O.CompanyID=R.CompanyID AND O.UserID=R.RequesterUserID
 LEFT JOIN dbo.TDADUser U ON U.CompanyID=H.CompanyID AND U.UserID=H.ActorUserID
 OUTER APPLY (SELECT TOP(1) P.FullName,P.NickName FROM dbo.TDADUserEmployee UE JOIN dbo.TDADEmployee P ON P.CompanyID=UE.CompanyID AND P.EmployeeID=UE.EmployeeID WHERE UE.CompanyID=H.CompanyID AND UE.UserID=H.ActorUserID ORDER BY UE.IsActive DESC,P.IsActive DESC,P.EmployeeID) E
 OUTER APPLY (SELECT TOP(1) EmployeeNameDisplay FROM dbo.TDSTCompanySetUp WHERE CompanyID=H.CompanyID AND OwnerType='C' AND IsActive=1) S
 WHERE H.CompanyID=@company AND H.RequestID=@id ORDER BY H.HistoryID
 """,db,tx)) {
             q.Parameters.AddWithValue("@company",CompanyId);q.Parameters.AddWithValue("@id",id);
-            await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)) history.Add(new {eventCode=r.GetString(0),step=r.IsDBNull(1)?(int?)null:r.GetInt32(1),actorUserId=r.GetInt64(2),reason=r.IsDBNull(3)?null:r.GetString(3),at=DateTime.SpecifyKind(r.GetDateTime(4),DateTimeKind.Utc),actorName=r.GetString(5)});
+            await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)) history.Add(new {eventCode=r.GetString(0),step=r.IsDBNull(1)?(int?)null:r.GetInt32(1),actorUserId=r.GetInt64(2),reason=r.IsDBNull(3)?null:r.GetString(3),at=DateTime.SpecifyKind(r.GetDateTime(4),DateTimeKind.Utc),actorName=r.GetString(5),onBehalfOf=r.IsDBNull(6)?null:(r.IsDBNull(7)?r.GetInt64(6).ToString():r.GetString(7))});
         }
         var futureSegments=new List<object>();
         var special=await SpecialApprovalInstanceStore.LockActiveAsync(db,tx,CompanyId,"69002",id,ct);
@@ -559,18 +563,19 @@ WHERE R.CompanyID=@company AND R.RequestID=@id
         read.Parameters.AddWithValue("@company",CompanyId);read.Parameters.AddWithValue("@id",id);read.Parameters.AddWithValue("@user",UserId);
         long owner;string status,returnPolicy;bool allowHold,allowCancel,isApprover,allowReturn;int? step;
         await using(var r=await read.ExecuteReaderAsync(ct)) { if(!await r.ReadAsync(ct))return NotFound();owner=r.GetInt64(0);status=r.GetString(1);allowHold=r.GetBoolean(2);allowCancel=r.GetBoolean(3);isApprover=Convert.ToInt32(r.GetValue(4))==1;allowReturn=r.GetBoolean(5);returnPolicy=r.GetString(6);step=r.IsDBNull(7)?null:r.GetInt32(7); }
-        if (action=="HOLD" && (!allowHold || !((owner==UserId && status is ("DRAFT" or "RETURNED" or "SUBMITTED")) || (status=="SUBMITTED" && isApprover)))) return Conflict(new { message="ไม่สามารถพักเอกสารนี้ได้" });
-        if (action=="RESUME" && (status!="HOLD" || owner!=UserId)) return Conflict(new { message="เฉพาะผู้จัดทำปลดพักเอกสารได้" });
-        if (action=="CANCEL" && (!allowCancel || !((owner==UserId && status is ("DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD")) || (owner!=UserId && status=="SUBMITTED" && isApprover)))) return Conflict(new { message="ไม่สามารถยกเลิกเอกสารนี้ได้" });
-        if (action=="RETURN" && (!allowReturn || status!="SUBMITTED" || !isApprover || step is null)) return Conflict(new { message="ไม่สามารถตีกลับเอกสารนี้ได้" });
-        if (action=="REOPEN" && (status!="RETURNED" || owner!=UserId)) return Conflict(new { message="เฉพาะผู้จัดทำดำเนินการเอกสารตีกลับได้" });
-        if (owner==UserId && !canEdit) return Forbid();
-        if (owner==UserId)
+        bool scopedEditor = false;
+        if (canEdit)
         {
-            await using var scope=new SqlCommand("SELECT dbo.LaooMenuDataAccessAllowed(@company,@user,@user,N'69002',N'EDIT')",db,tx);
-            scope.Parameters.AddWithValue("@company",CompanyId);scope.Parameters.AddWithValue("@user",UserId);
-            if(!Convert.ToBoolean(await scope.ExecuteScalarAsync(ct))) return Forbid();
+            await using var scope = new SqlCommand("SELECT CASE WHEN dbo.LaooMenuDataAccessAllowed(@company,@user,@owner,N'69002',N'VIEW')=1 AND dbo.LaooMenuDataAccessAllowed(@company,@user,@owner,N'69002',N'EDIT')=1 THEN 1 ELSE 0 END",db,tx);
+            scope.Parameters.AddWithValue("@company",CompanyId); scope.Parameters.AddWithValue("@user",UserId); scope.Parameters.AddWithValue("@owner",owner);
+            scopedEditor = Convert.ToBoolean(await scope.ExecuteScalarAsync(ct));
         }
+        if (action=="HOLD" && (!allowHold || !((scopedEditor && status is ("DRAFT" or "RETURNED" or "SUBMITTED")) || (status=="SUBMITTED" && isApprover)))) return Conflict(new { message="ไม่สามารถพักเอกสารนี้ได้" });
+        if (action=="RESUME" && (status!="HOLD" || !scopedEditor)) return Conflict(new { message="เฉพาะผู้จัดทำปลดพักเอกสารได้" });
+        if (action=="CANCEL" && (!allowCancel || !((scopedEditor && status is ("DRAFT" or "RETURNED" or "SUBMITTED" or "HOLD")) || (owner!=UserId && status=="SUBMITTED" && isApprover)))) return Conflict(new { message="ไม่สามารถยกเลิกเอกสารนี้ได้" });
+        if (action=="RETURN" && (!allowReturn || status!="SUBMITTED" || !(isApprover || (owner!=UserId && scopedEditor)) || step is null)) return Conflict(new { message="ไม่สามารถตีกลับเอกสารนี้ได้" });
+        if (action=="REOPEN" && (status!="RETURNED" || !scopedEditor)) return Conflict(new { message="เฉพาะผู้จัดทำดำเนินการเอกสารตีกลับได้" });
+        if (owner==UserId && !scopedEditor) return Forbid();
         if (action=="RETURN")
         {
             var mode=step==1?"RESTART":returnPolicy=="CHOOSE"?input?.ReturnRestartMode?.Trim().ToUpperInvariant():returnPolicy;

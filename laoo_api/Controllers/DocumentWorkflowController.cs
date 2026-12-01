@@ -100,6 +100,7 @@ public sealed class DocumentWorkflowController(IConfiguration configuration) : C
         await using var db = await RegistryControllerSupport.Open(configuration, ct);
         if (CompanyId <= 0 || UserId <= 0) return Forbid();
         var sourceView = await CompanyProjectPermission.IsAllowedAsync(db, User, menuCode, "VIEW", ct);
+        var sourceEdit = menuCode=="69002" && await CompanyProjectPermission.IsAllowedAsync(db, User, menuCode, "EDIT", ct);
         var queueView = menuCode == "69002" && await CompanyProjectPermission.IsAllowedAsync(db, User, "69003", "VIEW", ct);
         var canEdit = menuCode == "69002" && queueView && await IsQueueScreenTypeThree(db, ct)
             || await CompanyProjectPermission.IsAllowedAsync(db, User, menuCode == "69002" ? "69003" : menuCode, "EDIT", ct);
@@ -107,7 +108,7 @@ public sealed class DocumentWorkflowController(IConfiguration configuration) : C
         var doc = await ReadDocument(db, tx, menuCode, documentId, ct);
         if (doc is null) return NotFound();
         var queueAccess = queueView && doc.Approval == "APPROVED" && await PurchasingOrganizationScope.IsMemberAsync(db, tx, CompanyId, UserId, ct);
-        if (!queueAccess && !(sourceView && await Can(db, tx, menuCode, doc, "VIEW", ct))) return NotFound();
+        if ((!queueAccess && !sourceView) || !await Can(db, tx, menuCode, doc, "VIEW", ct)) return NotFound();
         var policy = await ReadDocumentPolicy(db,tx,menuCode,documentId,ct);
         var (state, revision) = await ReadState(db, tx, CompanyId, menuCode, documentId, policy, doc.Responsible, ct);
         var names = await TaskNames(db,tx,menuCode,documentId,ct);
@@ -126,27 +127,29 @@ public sealed class DocumentWorkflowController(IConfiguration configuration) : C
             if(files[fileIndex].ValueKind != JsonValueKind.Object || !files[fileIndex].TryGetProperty("Content", out _)) return NotFound();
             return Ok(files[fileIndex].Deserialize<WorkFile>());
         }
-        canEdit = canEdit && (menuCode == "69002" ? queueAccess : await Can(db, tx, menuCode, doc, "EDIT", ct));
+        canEdit = canEdit && (menuCode != "69002" || queueAccess) && await Can(db, tx, menuCode, doc, "EDIT", ct);
+        var requesterProxy = menuCode=="69002" && sourceView && doc.Requester!=UserId && await Can(db,tx,menuCode,doc,"EDIT",ct) && sourceEdit;
         var actions = new List<string>();
         if (doc.Approval == "APPROVED")
             foreach (var action in policy.Concat(new[] { "SAVE_WORK", "EVALUATE", "RESUME", "REQUESTER_RETURN" }).Distinct())
             {
                 if (!canEdit && action is not ("REQUESTER_CLOSE" or "REQUESTER_RETURN" or "EVALUATE" or "ACKNOWLEDGED")) continue;
-                try { PostApprovalWorkflow.Apply(state, policy, action, doc.Requester, UserId, UserId, 5, teamAssignment: queueAccess); actions.Add(action); }
+                try { PostApprovalWorkflow.Apply(state, policy, action, doc.Requester, UserId, UserId, 5, teamAssignment: queueAccess, requesterProxy: requesterProxy, workerProxy: menuCode=="69002" && canEdit); actions.Add(action); }
                 catch (InvalidOperationException) { }
             }
-        if (doc.Approval == "APPROVED" && doc.Requester == UserId && policy.Contains("REQUESTER_CLOSE") &&
+        if (doc.Approval == "APPROVED" && (doc.Requester == UserId || requesterProxy) && policy.Contains("REQUESTER_CLOSE") &&
             policy.Contains("SEND_EVALUATION") && state.Done.Contains("FINISH_WORK") &&
             !state.EvaluationCompleted && state.Status != "COMPLETED" && !actions.Contains("REQUESTER_CLOSE"))
             actions.Add("REQUESTER_CLOSE");
-        if(doc.Approval=="APPROVED" && canEdit && CanNote(state,UserId)) actions.Add("PROGRESS");
-        if(doc.Approval=="APPROVED" && doc.Requester==UserId) actions.Add("REQUESTER_NOTE");
+        if(doc.Approval=="APPROVED" && canEdit && (menuCode=="69002" ? state.Status!="COMPLETED" : CanNote(state,UserId))) actions.Add("PROGRESS");
+        if(doc.Approval=="APPROVED" && (doc.Requester==UserId || requesterProxy)) actions.Add("REQUESTER_NOTE");
         var history=new List<object>();
         await using(var h=new SqlCommand("""
 SELECT H.Revision,H.EventCode,COALESCE(NULLIF(E.FullName,N''),NULLIF(U.DisplayName,N''),U.Username),H.CreatedAt,H.Remark,H.Score,F.[key],JSON_VALUE(F.value,'$.Name'),Assignee.Name,
  COALESCE(TRY_CONVERT(bigint,JSON_VALUE(F.value,'$.UploadedByUserId')),H.ActorUserID),
- JSON_VALUE(H.StateJson,'$.TaskId')
+ JSON_VALUE(H.StateJson,'$.TaskId'),H.ActorUserID,COALESCE(NULLIF(O.DisplayName,N''),O.Username)
 FROM dbo.TDSTDocumentWorkHistory H LEFT JOIN dbo.TDADUser U ON U.CompanyID=H.CompanyID AND U.UserID=H.ActorUserID
+LEFT JOIN dbo.TDADUser O ON O.CompanyID=H.CompanyID AND O.UserID=@owner
 OUTER APPLY (SELECT TOP(1) P.FullName FROM dbo.TDADUserEmployee UE
  JOIN dbo.TDADEmployee P ON P.CompanyID=UE.CompanyID AND P.EmployeeID=UE.EmployeeID
  WHERE UE.CompanyID=H.CompanyID AND UE.UserID=H.ActorUserID
@@ -161,12 +164,12 @@ OUTER APPLY (SELECT J.[key],J.value FROM OPENJSON(H.StateJson,'$.Files') J WHERE
 WHERE H.CompanyID=@company AND H.MenuCode=@menu AND H.DocumentID=@id AND (JSON_VALUE(H.StateJson,'$.TaskId') IS NULL OR TRY_CONVERT(bigint,JSON_VALUE(H.StateJson,'$.TaskId'))=@task)
 ORDER BY H.Revision DESC,TRY_CONVERT(int,F.[key])
 """,db,tx)){
-            Scope(h,CompanyId,menuCode,documentId); h.Parameters.AddWithValue("@task",selected);
+            h.Parameters.AddWithValue("@owner",doc.Requester); Scope(h,CompanyId,menuCode,documentId); h.Parameters.AddWithValue("@task",selected);
             await using var r=await h.ExecuteReaderAsync(ct);
             long last=-1; List<object> attachments=[];
             while(await r.ReadAsync(ct)){
                 var rev=r.GetInt64(0);
-                if(last!=rev){last=rev; attachments=[]; history.Add(new {revision=rev,action=r.GetString(1),actor=r.IsDBNull(2)?"โ€”":r.GetString(2),time=DateTime.SpecifyKind(r.GetDateTime(3),DateTimeKind.Utc),remark=r.IsDBNull(4)?null:r.GetString(4),score=r.IsDBNull(5)?(int?)null:r.GetInt32(5),assigneeName=r.IsDBNull(8)?null:r.GetString(8),files=attachments});}
+                if(last!=rev){last=rev; attachments=[]; history.Add(new {onBehalfOf=menuCode=="69002" && r.GetString(1) is not ("APPROVED" or "REJECTED" or "SKIPPED") && !r.IsDBNull(11) && r.GetInt64(11)!=doc.Requester ? (r.IsDBNull(12)?doc.Requester.ToString():r.GetString(12)):null,revision=rev,action=r.GetString(1),actor=r.IsDBNull(2)?"โ€”":r.GetString(2),time=DateTime.SpecifyKind(r.GetDateTime(3),DateTimeKind.Utc),remark=r.IsDBNull(4)?null:r.GetString(4),score=r.IsDBNull(5)?(int?)null:r.GetInt32(5),assigneeName=r.IsDBNull(8)?null:r.GetString(8),files=attachments});}
                 if(!r.IsDBNull(6)){
                     var uploader = r.IsDBNull(9) ? (long?)null : r.GetInt64(9);
                     attachments.Add(new {index=int.Parse(r.GetString(6)),name=r.GetString(7),uploadedByUserId=uploader,
@@ -234,6 +237,7 @@ WHERE U.CompanyID=@company AND U.UserID=@responsible
         var permission = action is "DELETE_ATTACHMENT" or "REQUESTER_CLOSE" or "REQUESTER_RETURN" or "EVALUATE" or "ACKNOWLEDGED" or "REQUESTER_NOTE" ? "VIEW" : "EDIT";
         var workerAction = menuCode == "69002" && permission == "EDIT";
         var permissionMenu = workerAction ? "69003" : menuCode;
+        var sourceEdit = menuCode=="69002" && await CompanyProjectPermission.IsAllowedAsync(db, User, menuCode, "EDIT", ct);
         var queueFileAccess = deletingFile && menuCode=="69002" && await CompanyProjectPermission.IsAllowedAsync(db, User, "69003", "VIEW", ct);
         var sourceAllowed = await CompanyProjectPermission.IsAllowedAsync(db, User, permissionMenu, "VIEW", ct);
         if (CompanyId <= 0 || UserId <= 0 || (!sourceAllowed && !queueFileAccess)) return Forbid();
@@ -243,9 +247,12 @@ WHERE U.CompanyID=@company AND U.UserID=@responsible
         var doc = await ReadDocument(db, tx, menuCode, documentId, ct);
         if (doc is null) return NotFound();
         var queueFileMember = queueFileAccess && await PurchasingOrganizationScope.IsMemberAsync(db, tx, CompanyId, UserId, ct);
-        if (!queueFileMember && (workerAction ? !await PurchasingOrganizationScope.IsMemberAsync(db, tx, CompanyId, UserId, ct)
-                         : !await Can(db, tx, menuCode, doc, permission, ct))) return Forbid();
-        if(action=="REQUESTER_NOTE" && doc.Requester!=UserId) return Forbid();
+        if (!sourceAllowed && !queueFileMember) return Forbid();
+        if (workerAction && !await PurchasingOrganizationScope.IsMemberAsync(db, tx, CompanyId, UserId, ct)) return Forbid();
+        if ((menuCode == "69002" || permission == "VIEW") && !await Can(db, tx, menuCode, doc, "VIEW", ct)) return Forbid();
+        if (permission == "EDIT" && !await Can(db, tx, menuCode, doc, "EDIT", ct)) return Forbid();
+        var requesterProxy = menuCode=="69002" && permission=="VIEW" && !deletingFile && doc.Requester!=UserId && sourceEdit && await Can(db,tx,menuCode,doc,"EDIT",ct);
+        if(action=="REQUESTER_NOTE" && doc.Requester!=UserId && !requesterProxy) return Forbid();
         if (doc.Approval != "APPROVED") return Conflict(new { message = "เน€เธญเธเธชเธฒเธฃเธ•เนเธญเธเธเนเธฒเธเธญเธเธธเธกเธฑเธ•เธดเธเนเธญเธเธ”เธณเน€เธเธดเธเธเธฒเธ" });
         var policy = await ReadDocumentPolicy(db,tx,menuCode,documentId,ct);
         if (action == "ASSIGN_RESPONSIBILITY" || (menuCode == "69002" && action == "RECEIVE_WORK" && !policy.Contains("ASSIGN_RESPONSIBILITY") && input.AssigneeUserId != null))
@@ -289,9 +296,9 @@ AND COALESCE(TRY_CONVERT(bigint,JSON_VALUE(StateJson,@ownerPath)),ActorUserID)=@
             remove.Parameters.AddWithValue("@single",names.Count==1);
             if(await remove.ExecuteNonQueryAsync(ct)!=1) return NotFound();
         }
-        if(action=="PROGRESS" && (!CanNote(current,UserId) || (string.IsNullOrWhiteSpace(input.Remark) && uploads.Length==0))) return BadRequest(new {message="เธ•เธฃเธงเธเธชเธญเธเธเธนเนเธฃเธฑเธเธเธดเธ”เธเธญเธเนเธฅเธฐเธฃเธฐเธเธธเธเธงเธฒเธกเธเธทเธเธซเธเนเธฒเธซเธฃเธทเธญเนเธเธเนเธเธฅเน"});
+        if(action=="PROGRESS" && ((workerAction ? current.Status=="COMPLETED" : !CanNote(current,UserId)) || (string.IsNullOrWhiteSpace(input.Remark) && uploads.Length==0))) return BadRequest(new {message="เธ•เธฃเธงเธเธชเธญเธเธเธนเนเธฃเธฑเธเธเธดเธ”เธเธญเธเนเธฅเธฐเธฃเธฐเธเธธเธเธงเธฒเธกเธเธทเธเธซเธเนเธฒเธซเธฃเธทเธญเนเธเธเนเธเธฅเน"});
         if(action=="REQUESTER_NOTE" && string.IsNullOrWhiteSpace(input.Remark) && uploads.Length==0) return BadRequest(new {message="เธเธฃเธธเธ“เธฒเธฃเธฐเธเธธเธเธฃเธฐเธงเธฑเธ•เธดเธซเธฃเธทเธญเนเธเธเนเธเธฅเน"});
-        try { next = deletingFile || action is "PROGRESS" or "REQUESTER_NOTE" ? current : PostApprovalWorkflow.Apply(current, policy, action, doc.Requester, UserId, action == "ASSIGN_RESPONSIBILITY" || (menuCode == "69002" && action == "RECEIVE_WORK" && !policy.Contains("ASSIGN_RESPONSIBILITY")) ? input.AssigneeUserId : null, input.Score, teamAssignment: workerAction); }
+        try { next = deletingFile || action is "PROGRESS" or "REQUESTER_NOTE" ? current : PostApprovalWorkflow.Apply(current, policy, action, doc.Requester, UserId, action == "ASSIGN_RESPONSIBILITY" || (menuCode == "69002" && action == "RECEIVE_WORK" && !policy.Contains("ASSIGN_RESPONSIBILITY")) ? input.AssigneeUserId : null, input.Score, teamAssignment: workerAction, requesterProxy: requesterProxy, workerProxy: workerAction); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         async Task SaveStep()
         {
@@ -330,7 +337,7 @@ VALUES(@company,@recipient,'LAOO_PURCHASING','PURCHASE_WORK_EVALUATION',@id,N'�
                 await notice.ExecuteNonQueryAsync(ct);
             }
             if(!policy.Contains("REQUESTER_CLOSE") && !policy.Contains("SEND_EVALUATION")){
-                next=PostApprovalWorkflow.Apply(next,policy,"COMPLETED",doc.Requester,UserId);
+                next=PostApprovalWorkflow.Apply(next,policy,"COMPLETED",doc.Requester,UserId,workerProxy: workerAction);
                 action="COMPLETED"; uploads=[]; input=input with {Remark=null};
                 await SaveStep();
             }

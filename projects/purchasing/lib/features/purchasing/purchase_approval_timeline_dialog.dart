@@ -1,3 +1,5 @@
+import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart'
+    show DelegatedActionLog;
 import 'package:flutter/material.dart';
 
 class PurchaseApprovalTimelineDialog extends StatelessWidget {
@@ -14,6 +16,10 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
   final bool embedded;
 
   String label(dynamic value) => switch (value) {
+    'EDIT' => 'แก้ไขเอกสาร',
+    'DELETE' => 'ลบเอกสาร',
+    'ADD_FILE' => 'เพิ่มไฟล์แนบ',
+    'REMOVE_FILE' => 'ลบไฟล์แนบ',
     'DRAFT' => 'แบบร่าง',
     'SUBMITTED' => 'รออนุมัติ',
     'APPROVED' => 'อนุมัติแล้ว',
@@ -43,6 +49,8 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
     String when,
     IconData icon, {
     bool last = false,
+    Widget? log,
+    String? note,
   }) {
     final color = Theme.of(context).colorScheme.primary;
     return IntrinsicHeight(
@@ -71,12 +79,21 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      if (log != null) log,
+                    ],
                   ),
                   if (detail.isNotEmpty) Text(detail),
                   if (when.isNotEmpty) Text(when),
+                  if (note != null && note.trim().isNotEmpty)
+                    Text('หมายเหตุ: $note'),
                 ],
               ),
             ),
@@ -128,10 +145,18 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
             history[i]['eventCode'] == 'SUBMITTED'
                 ? 'ส่งขออนุมัติ'
                 : label(history[i]['eventCode']),
-            '${history[i]['actorName'] ?? ''}${history[i]['reason'] == null ? '' : ' · ${history[i]['reason']}'}',
+            '${history[i]['actorName'] ?? ''}',
             date(history[i]['at']),
             Icons.history,
             last: i == history.length - 1,
+            note: history[i]['reason']?.toString(),
+            log: history[i]['onBehalfOf'] == null
+                ? null
+                : DelegatedActionLog(
+                    event: history[i],
+                    action: label(history[i]['eventCode']),
+                    time: date(history[i]['at']),
+                  ),
           ),
       ],
     );

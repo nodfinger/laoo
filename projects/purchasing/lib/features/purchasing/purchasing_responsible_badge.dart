@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 
 class PurchasingResponsibleBadge extends StatelessWidget {
-  const PurchasingResponsibleBadge({required this.future, super.key});
+  const PurchasingResponsibleBadge({
+    required this.future,
+    this.topPadding = 6,
+    this.alignment = WrapAlignment.start,
+    super.key,
+  });
   final Future<dynamic> future;
+  final double topPadding;
+  final WrapAlignment alignment;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<dynamic>(
@@ -15,8 +22,9 @@ class PurchasingResponsibleBadge extends StatelessWidget {
       if (people.isEmpty) return const SizedBox.shrink();
       final color = Theme.of(context).colorScheme.primary;
       return Padding(
-        padding: const EdgeInsets.only(top: 6),
+        padding: EdgeInsets.only(top: topPadding),
         child: Wrap(
+          alignment: alignment,
           spacing: 6,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
