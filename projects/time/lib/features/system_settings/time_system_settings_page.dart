@@ -58,7 +58,6 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
   Map<String, String> _selectedProfiles = {};
   Map<String, String> _selectedPolicies = {};
   List<Map<String, dynamic>> _periodSchemes = const [];
-  List<Map<String, dynamic>> _holidayCalendars = const [];
   int? _defaultPeriodSchemeId;
   int? _defaultHolidayCalendarId;
   bool _loading = true;
@@ -69,8 +68,7 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
   String? _loadError;
   bool _messageError = false;
 
-  bool get _canEdit =>
-      _actions?.canEdit == true && _actions?.canManageApprovalProfile == true;
+  bool get _canEdit => _actions?.canEdit == true;
 
   @override
   void initState() {
@@ -151,9 +149,6 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
       final schemeResponse = Map<String, dynamic>.from(
         await _api.get('/api/time/attendance-periods/schemes') as Map,
       );
-      final holidayResponse = Map<String, dynamic>.from(
-        await _api.get('/api/time/system-settings/holiday-calendars') as Map,
-      );
       if (!mounted) return;
       setState(() {
         _source = data;
@@ -171,10 +166,6 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
             .where((item) => item['isActive'] == true)
             .toList(growable: false);
         _defaultPeriodSchemeId = data.defaultAttendancePeriodSchemeId;
-        _holidayCalendars = (holidayResponse['items'] as List? ?? const [])
-            .map((item) => Map<String, dynamic>.from(item as Map))
-            .where((item) => item['isActive'] == true)
-            .toList(growable: false);
         _defaultHolidayCalendarId = data.defaultHolidayCalendarId;
         _reason.clear();
       });
@@ -273,6 +264,61 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
     }
   }
 
+  Future<void> _showHistory() async {
+    final history = _repository.history();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => TimeActionDialog(
+        icon: Icons.history,
+        title: 'ประวัติการแก้ไข',
+        maxWidth: 760,
+        content: FutureBuilder<List<Map<String, dynamic>>>(
+          future: history,
+          builder: (context, snapshot) {
+            if (!snapshot.hasData && !snapshot.hasError) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return Text(
+                'โหลดประวัติไม่สำเร็จ: ${timeErrorText(snapshot.error!)}',
+              );
+            }
+            final items = snapshot.data!;
+            if (items.isEmpty) return const Text('ยังไม่มีประวัติการแก้ไข');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      '${_historyDate(items[i]['occurredAt'])}  •  ${items[i]['actorName'] ?? '-'}  •  เหตุผล: ${items[i]['reason'] ?? '-'}',
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('ปิด'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _historyDate(dynamic value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    if (parsed == null) return '-';
+    final thai = parsed.toUtc().add(const Duration(hours: 7));
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(thai.day)}/${two(thai.month)}/${thai.year} ${two(thai.hour)}:${two(thai.minute)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final caption = _actions?.caption ?? 'กำหนดค่าระบบเวลา';
@@ -356,29 +402,37 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
             child: Row(
               children: [
-                Expanded(child: Text(caption, style: tokens.captionStyle)),
-                IconButton(
-                  tooltip: _isFavorite
-                      ? 'นำออกจากเมนูลัดของฉัน'
-                      : 'เพิ่มหน้านี้เป็นเมนูลัดของฉัน',
-                  onPressed: _favoriteSaving ? null : _toggleFavorite,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 40,
-                  ),
-                  icon: Icon(
-                    _isFavorite
-                        ? Icons.star_rounded
-                        : Icons.star_border_rounded,
-                    color: tokens.primaryColor,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(caption, style: tokens.captionStyle),
+                      ),
+                      IconButton(
+                        tooltip: _isFavorite
+                            ? 'นำออกจากเมนูลัดของฉัน'
+                            : 'เพิ่มหน้านี้เป็นเมนูลัดของฉัน',
+                        onPressed: _favoriteSaving ? null : _toggleFavorite,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          _isFavorite
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: tokens.primaryColor,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
                 FilledButton.icon(
                   onPressed: _canEdit && !_saving ? _save : null,
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(0, 60),
+                    maximumSize: const Size(double.infinity, 60),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     backgroundColor: colorScheme.primary,
                     foregroundColor: colorScheme.onPrimary,
@@ -458,35 +512,6 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
         ),
         const SizedBox(height: 6),
         _section(
-          title: 'ปฏิทินวันหยุดเริ่มต้น',
-          description:
-              'ใช้เมื่อสาขายังไม่มีปฏิทินของตนเอง การเปลี่ยนมีผลตามวันที่เริ่มใช้ และไม่แก้ผลลงเวลาที่คำนวณแล้ว',
-          children: [
-            DropdownButtonFormField<int?>(
-              initialValue: _defaultHolidayCalendarId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'ปฏิทินวันหยุด'),
-              items: _uniqueDropdownItems<int?>([
-                const DropdownMenuItem<int?>(
-                  value: null,
-                  child: Text('ยังไม่กำหนด'),
-                ),
-                for (final calendar in _holidayCalendars)
-                  DropdownMenuItem<int?>(
-                    value: (calendar['holidayCalendarId'] as num?)?.toInt(),
-                    child: Text(
-                      '${calendar['calendarCode']} — ${calendar['calendarName']}',
-                    ),
-                  ),
-              ]),
-              onChanged: _canEdit
-                  ? (value) => setState(() => _defaultHolidayCalendarId = value)
-                  : null,
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        _section(
           title: 'ผู้เริ่มคำขอ',
           description: 'กำหนดว่าพนักงานทำเอง ผู้ดูแลทำแทน หรือรองรับทั้งสองแบบ',
           children: [
@@ -533,21 +558,15 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
                 labelText: 'เหตุผลในการแก้ไข *',
               ),
             ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _showHistory,
+                icon: const Icon(Icons.history),
+                label: const Text('ดูประวัติการแก้ไข'),
+              ),
+            ),
           ],
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            onPressed: _canEdit && !_saving ? _save : null,
-            icon: _saving
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_outlined),
-            label: const Text('บันทึก'),
-          ),
         ),
       ],
     );
@@ -569,11 +588,11 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
           Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(description),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           LayoutBuilder(
             builder: (context, constraints) => Wrap(
               spacing: 12,
-              runSpacing: 12,
+              runSpacing: 24,
               children: children
                   .map(
                     (child) => SizedBox(

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบสรุปเวรตามกลุ่มตาราง</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f5f9; color: #26332d; font: 16px Tahoma, sans-serif; }
+    main { max-width: 1100px; margin: 32px auto; padding: 0 20px; }
+    h1 { font-size: 24px; }
+    .calendar { display: grid; grid-template-columns: repeat(7, minmax(90px, 1fr)); background: white; border: 1px solid #e3dced; overflow: auto; }
+    .heading, .day { border-right: 1px solid #e3dced; border-bottom: 1px solid #e3dced; padding: 12px; }
+    .heading { text-align: center; background: #eee8f6; color: #6338b7; font-weight: bold; }
+    .day { min-height: 100px; color: #6338b7; }
+    button, select { font: inherit; border-radius: 4px; cursor: pointer; }
+    button { min-height: 44px; padding: 8px 16px; border: 1px solid #6338b7; color: #6338b7; background: white; font-weight: 600; }
+    .count { min-height: 0; margin-top: 8px; padding: 5px 10px; border: 0; background: #eee8f6; }
+    .primary { background: #6338b7; color: white; }
+    dialog { width: min(880px, calc(100% - 32px)); max-height: 90vh; padding: 0; border: 0; border-radius: 4px; box-shadow: 0 12px 40px #0004; }
+    dialog::backdrop { background: #0008; }
+    .header, .body, .footer { padding: 18px 24px; }
+    .header { border-bottom: 1px solid #e3dced; display: flex; justify-content: space-between; align-items: center; }
+    h2 { margin: 0; font-size: 22px; }
+    .body { max-height: 65vh; overflow: auto; }
+    .summary { color: #6338b7; margin: 0 0 18px; }
+    details { border: 1px solid #e3dced; border-radius: 4px; margin-bottom: 12px; }
+    summary { cursor: pointer; padding: 14px; background: #f5f1fa; color: #6338b7; font-weight: 600; }
+    .row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(150px, 230px); align-items: center; gap: 16px; padding: 12px 14px; border-top: 1px solid #ebe6f0; }
+    .sub { color: #69736e; font-size: 13px; margin-top: 3px; }
+    select { width: 100%; min-height: 44px; border: 1px solid #aeb8b1; background: white; padding: 8px; color: #26332d; }
+    select:focus { outline: 2px solid #6338b7; }
+    .footer { border-top: 1px solid #e3dced; display: flex; justify-content: flex-end; gap: 8px; }
+    .notice { color: #186e52; font-size: 14px; margin-right: auto; align-self: center; }
+    @media (max-width: 600px) { .row { grid-template-columns: 1fr; gap: 8px; } .body, .header, .footer { padding: 14px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>จัดเวรรายสัปดาห์</h1>
+  <p>ปฏิทินรายเดือน · ธันวาคม 2026</p>
+  <div class="calendar">
+    <div class="heading">จ.</div><div class="heading">อ.</div><div class="heading">พ.</div><div class="heading">พฤ.</div><div class="heading">ศ.</div><div class="heading">ส.</div><div class="heading">อา.</div>
+    <div class="day"></div><div class="day">1<br><button class="count" id="openSummary" type="button">7 คน</button></div><div class="day">2</div><div class="day">3</div><div class="day">4</div><div class="day">5</div><div class="day">6</div>
+  </div>
+</main>
+<dialog id="summaryDialog" aria-labelledby="dialogTitle">
+  <div class="header"><h2 id="dialogTitle">สรุปเวรตามกลุ่มตาราง</h2><button type="button" id="closeTop" aria-label="ปิด">✕</button></div>
+  <div class="body">
+    <p class="summary">วันที่ 01/12/2026 · พนักงาน 7 คน</p>
+    <div id="groups"></div>
+  </div>
+  <div class="footer"><span id="notice" class="notice" role="status"></span><button type="button" id="closeDialog">ปิด</button><button type="button" id="save" class="primary">บันทึก</button></div>
+</dialog>
+<script>
+  const groups = [
+    { name: 'สำนักงานกรุงเทพฯ', people: ['น.ส.พรพิสุทธิ์ หอมาลย์กุล (เพรส)', 'นายภาคภูมิ วงศ์สุวรรณ (เอฟ)', 'น.ส.อริศรา สาระพร (ฝ้าย)', 'นายธนาธิป คำมี (บอล)'] },
+    { name: 'ผลิตกลุ่มที่ 1', people: ['โชคชัย วันดี (มนต์)', 'พี่อ้อย (อ้อย)'] },
+    { name: 'ยังไม่มีกลุ่ม', people: ['User-1 (u1)'] },
+  ];
+  const dialog = document.getElementById('summaryDialog');
+  const groupList = document.getElementById('groups');
+  const notice = document.getElementById('notice');
+  for (const group of groups) {
+    const section = document.createElement('details');
+    section.open = true;
+    const heading = document.createElement('summary');
+    heading.textContent = `${group.name} · ${group.people.length} คน`;
+    section.append(heading);
+    for (const name of group.people) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const person = document.createElement('div');
+      person.textContent = name;
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', `กะทำงานของ ${name}`);
+      for (const shift of ['กะเช้า', 'กะบ่าย', 'กะดึก', 'วันหยุด']) {
+        select.add(new Option(shift, shift));
+      }
+      select.addEventListener('change', () => { notice.textContent = 'มีรายการที่ยังไม่ได้บันทึก'; });
+      row.append(person, select);
+      section.append(row);
+    }
+    groupList.append(section);
+  }
+  document.getElementById('openSummary').addEventListener('click', () => dialog.showModal());
+  document.getElementById('closeTop').addEventListener('click', () => dialog.close());
+  document.getElementById('closeDialog').addEventListener('click', () => dialog.close());
+  document.getElementById('save').addEventListener('click', () => { notice.textContent = 'บันทึกตัวอย่างแล้ว'; });
+</script>
+</body>
+</html>

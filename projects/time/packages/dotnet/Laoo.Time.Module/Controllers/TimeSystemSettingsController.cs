@@ -119,6 +119,36 @@ ORDER BY CalendarCode,HolidayCalendarID;
         return Ok(new { items });
     }
 
+    [HttpGet("history")]
+    public async Task<IActionResult> History(CancellationToken token)
+    {
+        if (!TryScope(out var companyId, out _)) return Forbid();
+        await using var connection = await Open(token);
+        if (!await Can(connection, "VIEW", token)) return Forbid();
+        await using var command = new SqlCommand("""
+SELECT A.OccurredDate, COALESCE(NULLIF(E.FullName,N''),NULLIF(U.DisplayName,N''),U.Username,N'-'), A.Reason
+FROM dbo.TDTMAdministrativeOverride A
+LEFT JOIN dbo.TDADUser U ON U.UserID=A.ActorUserID AND U.CompanyID=A.CompanyID
+OUTER APPLY (SELECT TOP(1) EMP.FullName FROM dbo.TDADUserEmployee UE
+    JOIN dbo.TDADEmployee EMP ON EMP.EmployeeID=UE.EmployeeID AND EMP.CompanyID=UE.CompanyID
+    WHERE UE.CompanyID=A.CompanyID AND UE.UserID=A.ActorUserID AND UE.IsActive=1
+    ORDER BY UE.EmployeeID) E
+WHERE A.CompanyID=@CompanyID AND A.TargetTypeCode='TIME_SYSTEM_SETTINGS'
+  AND A.OverrideTypeCode='APPROVAL_PROFILE_CHANGE'
+ORDER BY A.OccurredDate DESC, A.AdministrativeOverrideID DESC;
+""", connection);
+        Add(command, "@CompanyID", SqlDbType.BigInt, companyId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var items = new List<object>();
+        while (await reader.ReadAsync(token)) items.Add(new
+        {
+            occurredAt = DateTime.SpecifyKind(reader.GetDateTime(0), DateTimeKind.Utc),
+            actorName = reader.GetString(1),
+            reason = reader.GetString(2),
+        });
+        return Ok(new { items });
+    }
+
     [HttpPut]
     public async Task<IActionResult> Update(
         TimeSystemSettingsUpdateRequest request,
@@ -137,9 +167,7 @@ ORDER BY CalendarCode,HolidayCalendarID;
             return BadRequest(new { message = "ค่ารูปแบบอนุมัติหรือนโยบายคำขอไม่ถูกต้อง" });
 
         await using var connection = await Open(token);
-        if (!await Can(connection, "EDIT", token) ||
-            !await Can(connection, "MANAGE_APPROVAL_PROFILE", token))
-            return Forbid();
+        if (!await Can(connection, "EDIT", token)) return Forbid();
 
         await using var transaction =
             (SqlTransaction)await connection.BeginTransactionAsync(
@@ -189,6 +217,12 @@ ORDER BY CalendarCode,HolidayCalendarID;
             }
             if (request.DefaultHolidayCalendarId != before.DefaultHolidayCalendarId)
             {
+                await using var cutover = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.TDTMBranchHoliday',N'U') IS NULL THEN 0 ELSE 1 END", connection, transaction);
+                if (Convert.ToInt32(await cutover.ExecuteScalarAsync(token)) == 1)
+                {
+                    await transaction.RollbackAsync(token);
+                    return Conflict(new { message = "โปรดจัดการวันหยุดที่เมนูปฏิทินวันหยุดสาขา" });
+                }
                 await SaveDefaultHolidayCalendar(connection, transaction, companyId,
                     request.DefaultHolidayCalendarId, request.EffectiveFrom,
                     userId, token);
@@ -520,7 +554,7 @@ ORDER BY EffectiveFrom DESC,DefaultAttendancePeriodSchemeVersionID DESC;
         long userId, CancellationToken token)
     {
         var current = await CurrentVersion(connection, transaction,
-            table, idColumn, companyId, process, token);
+            table, idColumn, companyId, process, effectiveFrom, token);
         if (current is { } row && row.Start == effectiveFrom)
         {
             await using var update = new SqlCommand($"""
@@ -543,16 +577,29 @@ WHERE {idColumn}=@ID AND CompanyID=@CompanyID;
                 companyId, existing.Id, effectiveFrom, userId, token);
         }
 
+        var futureWhere = process is null ? "" : " AND ProcessCode=@ProcessCode";
+        await using (var future = new SqlCommand($"""
+SELECT COUNT(*) FROM dbo.{table} WITH (UPDLOCK,HOLDLOCK)
+WHERE CompanyID=@CompanyID AND IsActive=1 AND EffectiveFrom>@EffectiveFrom{futureWhere};
+""", connection, transaction))
+        {
+            BindVersion(future, companyId, process, effectiveFrom, userId);
+            if (Convert.ToInt32(await future.ExecuteScalarAsync(token)) > 0)
+                throw new InvalidOperationException("มี Version ในอนาคตอยู่แล้ว กรุณาตรวจสอบวันที่เริ่มใช้");
+        }
+
         var processColumns = process is null ? "" : ",ProcessCode";
         var processValues = process is null ? "" : ",@ProcessCode";
         await using var insert = new SqlCommand($"""
 INSERT dbo.{table}
-    (CompanyID{processColumns},{valueColumn},EffectiveFrom,IsActive,CreateBy)
+    (CompanyID{processColumns},{valueColumn},EffectiveFrom,EffectiveTo,IsActive,CreateBy)
 VALUES
-    (@CompanyID{processValues},@Value,@EffectiveFrom,1,@UserID);
+    (@CompanyID{processValues},@Value,@EffectiveFrom,@EffectiveTo,1,@UserID);
 """, connection, transaction);
         BindVersion(insert, companyId, process, effectiveFrom, userId);
         Add(insert, "@Value", SqlDbType.VarChar, value, 30);
+        Add(insert, "@EffectiveTo", SqlDbType.Date,
+            current?.End?.ToDateTime(TimeOnly.MinValue));
         await insert.ExecuteNonQueryAsync(token);
     }
 
@@ -562,7 +609,7 @@ VALUES
         DateOnly effectiveFrom, long userId, CancellationToken token)
     {
         var current = await CurrentVersion(connection, transaction,
-            table, idColumn, companyId, process, token);
+            table, idColumn, companyId, process, effectiveFrom, token);
         if (current is null) return;
         if (current.Value.Start > effectiveFrom)
             throw new InvalidOperationException(
@@ -600,24 +647,27 @@ WHERE {idColumn}=@ID AND CompanyID=@CompanyID;
         await command.ExecuteNonQueryAsync(token);
     }
 
-    private static async Task<(long Id, DateOnly Start)?> CurrentVersion(
+    private static async Task<(long Id, DateOnly Start, DateOnly? End)?> CurrentVersion(
         SqlConnection connection, SqlTransaction transaction,
-        string table, string idColumn, long companyId, string? process,
+        string table, string idColumn, long companyId, string? process, DateOnly effectiveFrom,
         CancellationToken token)
     {
         var processWhere = process is null ? "" : " AND ProcessCode=@ProcessCode";
         await using var command = new SqlCommand($"""
-SELECT TOP (1) {idColumn},EffectiveFrom
+SELECT TOP (1) {idColumn},EffectiveFrom,EffectiveTo
 FROM dbo.{table} WITH (UPDLOCK,HOLDLOCK)
-WHERE CompanyID=@CompanyID AND IsActive=1 AND EffectiveTo IS NULL{processWhere}
+WHERE CompanyID=@CompanyID AND IsActive=1 AND EffectiveFrom<=@EffectiveFrom
+  AND (EffectiveTo IS NULL OR EffectiveTo>=@EffectiveFrom){processWhere}
 ORDER BY EffectiveFrom DESC,{idColumn} DESC;
 """, connection, transaction);
         Add(command, "@CompanyID", SqlDbType.BigInt, companyId);
+        Add(command, "@EffectiveFrom", SqlDbType.Date, effectiveFrom.ToDateTime(TimeOnly.MinValue));
         if (process is not null)
             Add(command, "@ProcessCode", SqlDbType.VarChar, process, 30);
         await using var reader = await command.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token)
-            ? (reader.GetInt64(0), DateOnly.FromDateTime(reader.GetDateTime(1)))
+            ? (reader.GetInt64(0), DateOnly.FromDateTime(reader.GetDateTime(1)),
+                reader.IsDBNull(2) ? null : DateOnly.FromDateTime(reader.GetDateTime(2)))
             : null;
     }
 

@@ -22,7 +22,7 @@ class _LeaveEntitlementPolicyPageState
   int? selectedType;
   bool? active = true;
   int total = 0, page = 1;
-  bool loading = true, error = false;
+  bool loading = true, error = false, cards = false;
   String? message;
   @override
   void initState() {
@@ -109,7 +109,7 @@ class _LeaveEntitlementPolicyPageState
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => TimeDeleteDialog(
-        itemLabel: "${item['leaveTypeCode']} — ${item['policyName']}",
+        itemLabel: "${item['leaveTypeName']} — ${item['policyName']}",
       ),
     );
     if (ok != true || !mounted) return;
@@ -140,14 +140,28 @@ class _LeaveEntitlementPolicyPageState
               api: api,
               menuCode: TimeMenuCodes.leaveEntitlementPolicies,
               caption: caption,
-              trailing:
-                  actions?['screenType'] == 1 && actions?['create'] == true
-                  ? FilledButton.icon(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LaooListCardToggle(
+                    tokens: timeUiTokens.workspace,
+                    cards: cards,
+                    onChanged: (value) => setState(() => cards = value),
+                  ),
+                  if (actions?['screenType'] == 1 &&
+                      actions?['create'] == true) ...[
+                    SizedBox(width: timeUiTokens.itemSpacing),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        fixedSize: const Size.fromHeight(48),
+                      ),
                       onPressed: () => edit(),
                       icon: const Icon(Icons.add),
                       label: const Text('เพิ่ม'),
-                    )
-                  : null,
+                    ),
+                  ],
+                ],
+              ),
             ),
             filter: Wrap(
               spacing: timeUiTokens.itemSpacing,
@@ -158,6 +172,8 @@ class _LeaveEntitlementPolicyPageState
                   width: 280,
                   child: DropdownButtonFormField<int?>(
                     initialValue: selectedType,
+                    isExpanded: true,
+                    style: timeUiTokens.inputStyle,
                     decoration: const InputDecoration(labelText: 'ประเภทการลา'),
                     items: [
                       const DropdownMenuItem(
@@ -167,7 +183,11 @@ class _LeaveEntitlementPolicyPageState
                       ...types.map(
                         (x) => DropdownMenuItem(
                           value: x['id'] as int,
-                          child: Text('${x['code']} - ${x['name']}'),
+                          child: Text(
+                            '${x['name']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],
@@ -178,6 +198,7 @@ class _LeaveEntitlementPolicyPageState
                   width: 180,
                   child: DropdownButtonFormField<bool?>(
                     initialValue: active,
+                    style: timeUiTokens.inputStyle,
                     decoration: const InputDecoration(labelText: 'สถานะ'),
                     items: const [
                       DropdownMenuItem(value: true, child: Text('ใช้งาน')),
@@ -188,11 +209,17 @@ class _LeaveEntitlementPolicyPageState
                   ),
                 ),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    fixedSize: const Size.fromHeight(48),
+                  ),
                   onPressed: loading ? null : () => load(),
                   icon: const Icon(Icons.search),
                   label: const Text('ค้นหา'),
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    fixedSize: const Size.fromHeight(48),
+                  ),
                   onPressed: () {
                     setState(() {
                       selectedType = null;
@@ -200,7 +227,8 @@ class _LeaveEntitlementPolicyPageState
                     });
                     load();
                   },
-                  child: const Text('ล้าง Filter'),
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                  label: const Text('ล้าง Filter'),
                 ),
               ],
             ),
@@ -210,11 +238,13 @@ class _LeaveEntitlementPolicyPageState
                 ? const Center(child: Text('ไม่พบข้อมูล'))
                 : LayoutBuilder(
                     builder: (context, c) =>
-                        c.maxWidth < timeUiTokens.workspace.compactBreakpoint
-                        ? Column(
-                            children: items.asMap().entries.map((entry) {
-                              return _mobileCard(entry.value, entry.key);
-                            }).toList(),
+                        cards ||
+                            c.maxWidth <
+                                timeUiTokens.workspace.compactBreakpoint
+                        ? ListView.builder(
+                            itemCount: items.length,
+                            itemBuilder: (context, index) =>
+                                _mobileCard(items[index], index),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
@@ -227,6 +257,20 @@ class _LeaveEntitlementPolicyPageState
                                       fontWeight: FontWeight.w700,
                                     ),
                                 dataTextStyle: timeUiTokens.tableStyle,
+                                dividerThickness: 0.6,
+                                headingRowColor: WidgetStatePropertyAll(
+                                  timeUiTokens.primaryColor.withValues(
+                                    alpha: 0.10,
+                                  ),
+                                ),
+                                border: TableBorder(
+                                  horizontalInside: BorderSide(
+                                    color: timeUiTokens.borderColor,
+                                  ),
+                                  bottom: BorderSide(
+                                    color: timeUiTokens.borderColor,
+                                  ),
+                                ),
                                 columns: [
                                   LaooWorkspaceTableColumns.id,
                                   if (showActions)
@@ -276,11 +320,7 @@ class _LeaveEntitlementPolicyPageState
                                             ],
                                           ),
                                         ),
-                                      DataCell(
-                                        Text(
-                                          '${x['leaveTypeCode']} - ${x['leaveTypeName']}',
-                                        ),
-                                      ),
+                                      DataCell(Text('${x['leaveTypeName']}')),
                                       DataCell(Text('${x['policyName']}')),
                                       DataCell(
                                         Text(
@@ -360,7 +400,7 @@ class _LeaveEntitlementPolicyPageState
               style: theme.textTheme.titleMedium,
             ),
             SizedBox(height: timeUiTokens.itemSpacing),
-            Text('${item['leaveTypeCode']} - ${item['leaveTypeName']}'),
+            Text('${item['leaveTypeName']}'),
             Text(
               '${item['entitlementQuantity']} ${item['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
             ),
@@ -483,7 +523,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 'ระบบจะเก็บ Version เดิมไว้จนถึงวันก่อนวันที่เริ่มใช้ใหม่',
               ),
             ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           Row(
             children: [
               const Text('สถานะ'),
@@ -494,39 +534,48 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               ),
             ],
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           DropdownButtonFormField<int>(
             initialValue: typeId,
+            isExpanded: true,
+            style: timeUiTokens.inputStyle,
             decoration: const InputDecoration(labelText: 'ประเภทการลา'),
             items: widget.types
                 .map(
                   (x) => DropdownMenuItem(
                     value: x['id'] as int,
-                    child: Text('${x['code']} - ${x['name']}'),
+                    child: Text(
+                      '${x['name']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 )
                 .toList(),
             onChanged: (v) => setState(() => typeId = v ?? typeId),
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           TextFormField(
             controller: name,
+            style: timeUiTokens.inputStyle,
             decoration: const InputDecoration(labelText: 'ชื่อเกณฑ์ *'),
             validator: (v) =>
                 v == null || v.trim().isEmpty ? 'กรุณาระบุข้อมูล' : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           TextFormField(
             controller: quantity,
+            style: timeUiTokens.inputStyle,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'จำนวนสิทธิ์ *'),
             validator: (v) => num.tryParse(v ?? '') == null || num.parse(v!) < 0
                 ? 'กรุณาระบุจำนวนที่ถูกต้อง'
                 : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           TextFormField(
             controller: minimumServiceDays,
+            style: timeUiTokens.inputStyle,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(
               labelText: 'อายุงานขั้นต่ำ (วัน)',
@@ -536,7 +585,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 ? 'กรุณาระบุจำนวนวันตั้งแต่ 0 ขึ้นไป'
                 : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing),
+          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
           Row(
             children: [
               Expanded(
@@ -565,10 +614,12 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     ),
     actions: [
       OutlinedButton(
+        style: OutlinedButton.styleFrom(fixedSize: const Size(124, 48)),
         onPressed: () => Navigator.pop(context),
         child: const Text('ยกเลิก'),
       ),
       FilledButton.icon(
+        style: FilledButton.styleFrom(fixedSize: const Size(124, 48)),
         onPressed: () {
           if (key.currentState?.validate() != true) return;
           Navigator.pop(context, {
