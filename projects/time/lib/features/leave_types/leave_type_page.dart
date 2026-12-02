@@ -92,7 +92,7 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _LeaveTypeDialog(
+      builder: (_) => LeaveTypeDialog(
         caption: actions?['caption'] as String? ?? '',
         item: item,
       ),
@@ -212,85 +212,88 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
                 ? const Center(child: CircularProgressIndicator())
                 : cards
                 ? _buildCards()
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: DataTable(
-                          headingTextStyle: timeUiTokens.tableStyle.copyWith(
-                            color: timeUiTokens.primaryColor,
-                            fontWeight: FontWeight.w700,
+                : Padding(
+                    padding: timeUiTokens.cardPadding,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          dataTextStyle: timeUiTokens.tableStyle,
-                          dividerThickness: 0.6,
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: 0.10),
-                          ),
-                          border: TableBorder(
-                            horizontalInside: BorderSide(
-                              color: timeUiTokens.borderColor,
+                          child: DataTable(
+                            headingTextStyle: timeUiTokens.tableStyle.copyWith(
+                              color: timeUiTokens.primaryColor,
+                              fontWeight: FontWeight.w700,
                             ),
-                            bottom: BorderSide(color: timeUiTokens.borderColor),
-                          ),
-                          columns: const [
-                            LaooWorkspaceTableColumns.id,
-                            DataColumn(label: Text('จัดการ')),
-                            DataColumn(label: Text('ประเภทการลา')),
-                            DataColumn(label: Text('หน่วย')),
-                            DataColumn(label: Text('ได้รับค่าจ้าง')),
-                            DataColumn(label: Text('สถานะ')),
-                          ],
-                          rows: items.asMap().entries.map((entry) {
-                            final x = entry.value;
-                            return DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    '${(page - 1) * timePageSize + entry.key + 1}',
+                            dataTextStyle: timeUiTokens.tableStyle,
+                            dividerThickness: 0.6,
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: 0.10),
+                            ),
+                            border: TableBorder(
+                              horizontalInside: BorderSide(
+                                color: timeUiTokens.borderColor,
+                              ),
+                              bottom: BorderSide(color: timeUiTokens.borderColor),
+                            ),
+                            columns: const [
+                              LaooWorkspaceTableColumns.id,
+                              DataColumn(label: Text('จัดการ')),
+                              DataColumn(label: Text('ประเภทการลา')),
+                              DataColumn(label: Text('หน่วย')),
+                              DataColumn(label: Text('ได้รับค่าจ้าง')),
+                              DataColumn(label: Text('สถานะ')),
+                            ],
+                            rows: items.asMap().entries.map((entry) {
+                              final x = entry.value;
+                              return DataRow(
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      '${(page - 1) * timePageSize + entry.key + 1}',
+                                    ),
                                   ),
-                                ),
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (canEdit)
-                                        IconButton(
-                                          onPressed: () => edit(x),
-                                          icon: const Icon(Icons.edit_outlined),
-                                        ),
-                                      if (canDelete)
-                                        IconButton(
-                                          onPressed: () => remove(x),
-                                          icon: Icon(
-                                            Icons.delete_outline,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.error,
+                                  DataCell(
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (canEdit)
+                                          IconButton(
+                                            onPressed: () => edit(x),
+                                            icon: const Icon(Icons.edit_outlined),
                                           ),
-                                        ),
-                                    ],
+                                        if (canDelete)
+                                          IconButton(
+                                            onPressed: () => remove(x),
+                                            icon: Icon(
+                                              Icons.delete_outline,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.error,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                DataCell(Text('${x['leaveTypeName']}')),
-                                DataCell(
-                                  Text(x['unitCode'] == 'DAY' ? 'วัน' : 'นาที'),
-                                ),
-                                DataCell(
-                                  Text(x['isPaid'] == true ? 'ใช่' : 'ไม่ใช่'),
-                                ),
-                                DataCell(
-                                  Text(
-                                    x['isActive'] == true
-                                        ? 'ใช้งาน'
-                                        : 'ไม่ใช้งาน',
+                                  DataCell(Text('${x['leaveTypeName']}')),
+                                  DataCell(
+                                    Text(x['unitCode'] == 'DAY' ? 'วัน' : 'นาที'),
                                   ),
-                                ),
-                              ],
-                            );
-                          }).toList(),
+                                  DataCell(
+                                    Text(x['isPaid'] == true ? 'ใช่' : 'ไม่ใช่'),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      x['isActive'] == true
+                                          ? 'ใช้งาน'
+                                          : 'ไม่ใช้งาน',
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
+                          ),
                         ),
                       ),
                     ),
@@ -367,15 +370,15 @@ class _LeaveTypePageState extends State<LeaveTypePage> {
   );
 }
 
-class _LeaveTypeDialog extends StatefulWidget {
-  const _LeaveTypeDialog({required this.caption, this.item});
+class LeaveTypeDialog extends StatefulWidget {
+  const LeaveTypeDialog({required this.caption, this.item, super.key});
   final String caption;
   final Map<String, dynamic>? item;
   @override
-  State<_LeaveTypeDialog> createState() => _LeaveTypeDialogState();
+  State<LeaveTypeDialog> createState() => _LeaveTypeDialogState();
 }
 
-class _LeaveTypeDialogState extends State<_LeaveTypeDialog> {
+class _LeaveTypeDialogState extends State<LeaveTypeDialog> {
   final key = GlobalKey<FormState>();
   late final TextEditingController name;
   late String unit;

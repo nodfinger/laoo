@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Laoo.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -63,10 +64,10 @@ public sealed partial class EmployeeSchedulesController
         => ReadRoster(from, to, t, false, DutyRosterMenu);
 
     [HttpGet("roster")]
-    public Task<IActionResult> Roster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly=false)
-        => ReadRoster(from, to, t, regularOnly, MenuCode);
+    public Task<IActionResult> Roster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly=false, bool includeAll=false)
+        => ReadRoster(from, to, t, regularOnly, MenuCode, includeAll);
 
-    private async Task<IActionResult> ReadRoster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly, string menu)
+    private async Task<IActionResult> ReadRoster(DateOnly from, DateOnly to, CancellationToken t, bool regularOnly, string menu, bool includeAll=false)
     {
         if (!Scope(out var company, out _)) return Forbid();
         if (from == default || to < from || to.DayNumber-from.DayNumber > 30) return BadRequest();
@@ -78,11 +79,27 @@ public sealed partial class EmployeeSchedulesController
             WITH Days AS (SELECT @From WorkDate UNION ALL SELECT DATEADD(day,1,WorkDate) FROM Days WHERE WorkDate<@To)
             SELECT E.EmployeeID,E.FullName,E.NickName,E.DepartmentOrgUnitID,D.WorkDate,
             S.WorkScheduleGroupID,G.GroupName,S.ShiftID,ST.ShiftName,S.DayOff,S.OverrideOff,S.VersionToken,
-            """ + "CASE WHEN " + ClosedPeriod + " THEN 1 ELSE 0 END, S.WeeklyRoster, COALESCE(G.IsOnDuty,CAST(0 AS bit)) " +
+            """ + "CASE WHEN " + ClosedPeriod + " THEN 1 ELSE 0 END, S.WeeklyRoster, COALESCE(G.IsOnDuty,CAST(0 AS bit)), SR.RuleName, SR.ScheduledInDayOffset, SR.ScheduledInTime, SR.ScheduledOutDayOffset, SR.ScheduledOutTime, SJ.Sessions " +
             "FROM dbo.TDADEmployee E CROSS JOIN Days D CROSS APPLY (" + effective + """
             ) S LEFT JOIN dbo.TDTMWorkScheduleGroup G ON G.CompanyID=E.CompanyID AND G.WorkScheduleGroupID=S.WorkScheduleGroupID
             LEFT JOIN dbo.TDTMShiftTemplate ST ON ST.CompanyID=E.CompanyID AND ST.ShiftTemplateID=S.ShiftID
-            WHERE E.CompanyID=@C AND E.IsActive=1 AND ((@Regular=1 AND COALESCE(G.IsOnDuty,0)=0) OR (@Regular=0 AND EXISTS (
+            OUTER APPLY (SELECT TOP (1) R.RuleName,R.ScheduledInDayOffset,R.ScheduledInTime,R.ScheduledOutDayOffset,R.ScheduledOutTime
+              FROM dbo.TDTMShiftTemplateVersion V
+              JOIN dbo.TDTMAttendanceSessionRule R ON R.CompanyID=V.CompanyID AND R.ShiftTemplateVersionID=V.ShiftTemplateVersionID
+              WHERE V.CompanyID=E.CompanyID AND V.ShiftTemplateID=S.ShiftID AND V.IsActive=1
+                AND V.EffectiveFrom<=D.WorkDate AND (V.EffectiveTo IS NULL OR V.EffectiveTo>=D.WorkDate)
+              ORDER BY V.EffectiveFrom DESC,V.ShiftTemplateVersionID DESC,R.SequenceNo) SR
+            OUTER APPLY (SELECT (SELECT R.RuleName AS [name], R.ScheduledInDayOffset AS [inOffset],
+                CONVERT(varchar(5),R.ScheduledInTime,108) AS [inTime], R.ScheduledOutDayOffset AS [outOffset],
+                CONVERT(varchar(5),R.ScheduledOutTime,108) AS [outTime]
+              FROM dbo.TDTMAttendanceSessionRule R
+              WHERE R.CompanyID=E.CompanyID AND R.ShiftTemplateVersionID=(
+                SELECT TOP (1) V.ShiftTemplateVersionID FROM dbo.TDTMShiftTemplateVersion V
+                WHERE V.CompanyID=E.CompanyID AND V.ShiftTemplateID=S.ShiftID AND V.IsActive=1
+                  AND V.EffectiveFrom<=D.WorkDate AND (V.EffectiveTo IS NULL OR V.EffectiveTo>=D.WorkDate)
+                ORDER BY V.EffectiveFrom DESC,V.ShiftTemplateVersionID DESC)
+              ORDER BY R.SequenceNo FOR JSON PATH) AS Sessions) SJ
+            WHERE E.CompanyID=@C AND E.IsActive=1 AND (@All=1 OR (@Regular=1 AND COALESCE(G.IsOnDuty,0)=0) OR (@Regular=0 AND EXISTS (
               SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment RA JOIN dbo.TDTMWorkScheduleGroup RG
               ON RG.CompanyID=RA.CompanyID AND RG.WorkScheduleGroupID=RA.WorkScheduleGroupID
               WHERE RA.CompanyID=E.CompanyID AND RA.EmployeeID=E.EmployeeID AND RA.IsActive=1 AND RG.IsOnDuty=1
@@ -91,12 +108,19 @@ public sealed partial class EmployeeSchedulesController
         await using var q = new SqlCommand(sql.Replace("@E","E.EmployeeID").Replace("@D","D.WorkDate"),c);
         Add(q,"@C",SqlDbType.BigInt,company);
         Add(q,"@Regular",SqlDbType.Bit,regularOnly);
+        Add(q,"@All",SqlDbType.Bit,includeAll);
         Add(q,"@From",SqlDbType.Date,from.ToDateTime(TimeOnly.MinValue));
         Add(q,"@To",SqlDbType.Date,to.ToDateTime(TimeOnly.MinValue));
         await using var r = await q.ExecuteReaderAsync(t);
         var rows = new List<object>();
         while(await r.ReadAsync(t)) {
             object? Value(int i) => r.IsDBNull(i) ? null : r.GetValue(i);
+            string? SessionTime(int offsetIndex, int timeIndex) {
+                if (r.IsDBNull(offsetIndex) || r.IsDBNull(timeIndex)) return null;
+                var offset = r.GetByte(offsetIndex);
+                var time = r.GetTimeSpan(timeIndex).ToString(@"hh\:mm");
+                return offset == 0 ? time : $"+{offset} {time}";
+            }
             if (menu == DutyRosterMenu && !r.GetBoolean(14)) {
                 rows.Add(new { employeeId=Value(0),name=Value(1),nick=Value(2),department=Value(3),
                     date=DateOnly.FromDateTime(r.GetDateTime(4)), isOnDuty=false, locked=true });
@@ -105,7 +129,9 @@ public sealed partial class EmployeeSchedulesController
             rows.Add(new { employeeId=Value(0),name=Value(1),nick=Value(2),department=Value(3),
                 date=DateOnly.FromDateTime(r.GetDateTime(4)),groupId=Value(5),groupName=Value(6),
                 shiftId=Value(7),shiftName=Value(8),dayOff=Value(9),overridden=!r.IsDBNull(10),
-                version=Value(11) ?? "",locked=r.GetInt32(12)==1,weeklyRoster=r.GetBoolean(13),isOnDuty=r.GetBoolean(14)});
+                version=Value(11) ?? "",locked=r.GetInt32(12)==1,weeklyRoster=r.GetBoolean(13),isOnDuty=r.GetBoolean(14),
+                sessionName=Value(15),sessionIn=SessionTime(16,17),sessionOut=SessionTime(18,19),
+                sessions=JsonSerializer.Deserialize<JsonElement>(r.IsDBNull(20) ? "[]" : r.GetString(20))});
         }
         return Ok(rows);
     }
@@ -117,6 +143,49 @@ public sealed partial class EmployeeSchedulesController
     [HttpPost("duty-roster")]
     public Task<IActionResult> SaveDutyRoster(List<OverrideRequest> changes,CancellationToken t)
         => WriteRoster(changes,t,DutyRosterMenu);
+
+    public sealed record CopyDutyRequest(long SourceEmployeeId, long TargetEmployeeId, DateOnly From, DateOnly To, Dictionary<string,string> TargetVersions);
+
+    [HttpPost("duty-roster/copy")]
+    public async Task<IActionResult> CopyDutyRoster(CopyDutyRequest request, CancellationToken t)
+    {
+        if (!Scope(out var company, out var user)) return Forbid();
+        if (request.SourceEmployeeId == request.TargetEmployeeId || request.From == default ||
+            request.To < request.From ||
+            request.To.DayNumber - request.From.DayNumber > 30 || request.TargetVersions == null)
+            return BadRequest(new { message = "กรุณาตรวจสอบพนักงานและช่วงวันที่ที่สามารถแก้ไขได้" });
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var effectiveFrom = request.From < today ? today : request.From;
+        if (effectiveFrom > request.To) return BadRequest(new { message = "ช่วงวันที่เลือกผ่านมาแล้วทั้งหมด ไม่มีวันที่สามารถคัดลอกได้" });
+        await using var c = await Open(t);
+        if (!await CompanyMenuAccess.IsAllowedAsync(c,User,DutyRosterMenu,"VIEW",t) ||
+            !await CompanyMenuAccess.IsAllowedAsync(c,User,DutyRosterMenu,"EDIT",t)) return Forbid();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,t);
+        if (!await Exists(c,tx,"TDADEmployee","EmployeeID",company,request.SourceEmployeeId,t) ||
+            !await Exists(c,tx,"TDADEmployee","EmployeeID",company,request.TargetEmployeeId,t))
+            return Conflict(new { message = "ไม่พบพนักงานในบริษัท" });
+        for (var date = effectiveFrom; date <= request.To; date = date.AddDays(1)) {
+            if (!await IsDutyDate(c,tx,company,request.SourceEmployeeId,date,t) ||
+                !await IsDutyDate(c,tx,company,request.TargetEmployeeId,date,t))
+                return Conflict(new { message = $"พนักงานต้นแบบหรือปลายทางไม่ได้อยู่ในกลุ่มเข้าเวรวันที่ {date:dd/MM/yyyy}" });
+            var dateKey = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            if (!request.TargetVersions.TryGetValue(dateKey,out var version) || version == null)
+                return Conflict(new { message = $"ข้อมูลปลายทางวันที่ {dateKey} ไม่ครบ กรุณาโหลดตารางใหม่" });
+            var sql = "SELECT " + EffectiveScheduleSql.Shift + ", CASE WHEN O.IsDayOff IS NOT NULL THEN O.IsDayOff WHEN HD.BranchHolidayID IS NOT NULL THEN CAST(1 AS bit) ELSE RD.IsDayOff END " + EffectiveScheduleSql.Source;
+            await using var q = new SqlCommand(sql,c,tx);
+            Add(q,"@C",SqlDbType.BigInt,company); Add(q,"@E",SqlDbType.BigInt,request.SourceEmployeeId);
+            Add(q,"@D",SqlDbType.Date,date.ToDateTime(TimeOnly.MinValue));
+            long? shift = null; bool off = false;
+            await using (var r = await q.ExecuteReaderAsync(t)) {
+                if (await r.ReadAsync(t)) { if (!r.IsDBNull(0)) shift = Convert.ToInt64(r.GetValue(0)); if (!r.IsDBNull(1)) off = r.GetBoolean(1); }
+            }
+            var change = new OverrideRequest(request.TargetEmployeeId,date,off,off ? null : shift,null,"คัดลอกตารางเวร",version);
+            var error = await WriteOverride(c,tx,company,user,change,t,isWeeklyRoster:true,allowUnassigned:true);
+            if (error != null) return error;
+        }
+        await tx.CommitAsync(t);
+        return NoContent();
+    }
 
     private async Task<IActionResult> WriteRoster(List<OverrideRequest> changes,CancellationToken t,string menu)
     {

@@ -26,11 +26,18 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   String search = '', error = '';
   String? successMessage;
   int department = 0, group = 0;
+  int? selectedEmployee;
+  bool individualView = false, onlyDayOff = false;
+  DateTime? individualFrom, individualTo;
   bool departmentInitialized = false;
   ScheduleLookups? options;
   List<_Cell> rows = [];
   final pending = <String, _Cell>{};
   static const weekdays = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+  static const thaiMonths = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+  ];
   String get path => widget.pageTitle == null
       ? '${EmployeeScheduleRepository.path}/roster'
       : '${EmployeeScheduleRepository.path}/duty-roster';
@@ -54,6 +61,8 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     final saved = DateTime.tryParse(preferences.getString(lastMonthKey) ?? '');
     if (!mounted) return;
     if (saved != null) start = DateTime(saved.year, saved.month);
+    individualFrom ??= DateTime(start.year, start.month);
+    individualTo ??= DateTime(start.year, start.month + 1, 0);
     await load();
   }
 
@@ -74,11 +83,18 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       } else {
         options ??= await widget.repository.lookups(dutyGroups: true);
       }
-      final end = month ? DateTime(start.year, start.month + 1, 0) : day(6);
+      final from = individualView && individualFrom != null
+          ? DateUtils.dateOnly(individualFrom!)
+          : start;
+      final end = individualView && individualTo != null
+          ? DateUtils.dateOnly(individualTo!)
+          : month
+          ? DateTime(start.year, start.month + 1, 0)
+          : day(6);
       final result =
           await widget.repository.api.get(
                 path,
-                query: {'from': scheduleDate(start), 'to': scheduleDate(end)},
+                query: {'from': scheduleDate(from), 'to': scheduleDate(end)},
               )
               as List;
       if (mounted) {
@@ -92,10 +108,15 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
             );
             departmentInitialized = department != 0;
           }
+          final people = individualPeople(rows);
+          if (selectedEmployee == null ||
+              !people.any((r) => r['employeeId'] == selectedEmployee)) {
+            selectedEmployee = people.isEmpty ? null : people.first['employeeId'] as int;
+          }
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = timeErrorText(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -106,6 +127,10 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     start = monthly
         ? DateTime(value.year, value.month)
         : DateUtils.dateOnly(value);
+    if (individualView && monthly) {
+      individualFrom = start;
+      individualTo = DateTime(start.year, start.month + 1, 0);
+    }
     if (monthly) {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString(lastMonthKey, scheduleDate(start));
@@ -227,6 +252,25 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   }
 
   Map<int, String> get departments => dutyDepartments(rows);
+  List<_Cell> individualPeople(List<_Cell> source) {
+    final result = <int, _Cell>{};
+    for (final row in source) {
+      if (row['isOnDuty'] == true &&
+          matches(row, department, search) &&
+          (group == 0 || row['groupId'] == group)) {
+        result[row['employeeId'] as int] = row;
+      }
+    }
+    return result.values.toList()
+      ..sort((a, b) => employeeName(a).compareTo(employeeName(b)));
+  }
+
+  void keepSelectedEmployee() {
+    final people = individualPeople(rows);
+    if (!people.any((r) => r['employeeId'] == selectedEmployee)) {
+      selectedEmployee = people.isEmpty ? null : people.first['employeeId'] as int;
+    }
+  }
   int? savedSelection(_Cell row) =>
       row['dayOff'] == true ? -1 : row['shiftId'] as int?;
   String employeeName(_Cell row) {
@@ -1190,6 +1234,493 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     );
   }
 
+  _Cell? individualRow(DateTime date) {
+    for (final row in rows) {
+      if (row['employeeId'] == selectedEmployee &&
+          row['date'] == scheduleDate(date) &&
+          (group == 0 || row['groupId'] == group || row['isOnDuty'] != true)) return row;
+    }
+    return null;
+  }
+
+  String shiftDetails(_Cell row) {
+    if (row['isOnDuty'] != true) return 'ไม่อยู่ในกลุ่มเข้าเวรตามวันที่เลือก';
+    final name = row['shiftName'] as String?;
+    if (name == null || name.isEmpty) return row['dayOff'] == true ? 'วันหยุด' : 'ยังไม่กำหนด';
+    final sessions = row['sessions'] as List?;
+    if (sessions != null && sessions.isNotEmpty) {
+      String time(Object? value, Object? offset) {
+        final days = (offset as num?)?.toInt() ?? 0;
+        return '${value ?? ''}${days > 0 ? ' (+$days วัน)' : ''}';
+      }
+      final details = <String>[];
+      for (final item in sessions.whereType<Map>()) {
+        var sessionName = (item['name'] as String? ?? '').trim();
+        if (sessionName.startsWith(name)) {
+          sessionName = sessionName.substring(name.length).replaceFirst(RegExp(r'^[\s\-–:]+'), '');
+        }
+        final prefix = sessionName.isEmpty ? '' : '$sessionName ';
+        details.add('$prefix${time(item['inTime'], item['inOffset'])}–${time(item['outTime'], item['outOffset'])}');
+      }
+      return [name, ...details].join('\n');
+    }
+    final session = row['sessionName'] as String?;
+    final inTime = row['sessionIn'] as String?;
+    final outTime = row['sessionOut'] as String?;
+    final timing = inTime == null || outTime == null
+        ? ''
+        : ' · ${session ?? 'รอบลงเวลา'} $inTime–$outTime';
+    return '$name$timing';
+  }
+
+  Future<void> showShiftReview() async {
+    final from = individualView ? (individualFrom ?? start) : start;
+    final to = individualView
+        ? (individualTo ?? DateTime(start.year, start.month + 1, 0))
+        : month ? DateTime(start.year, start.month + 1, 0) : day(6);
+    final grouped = <String, Map<int, List<_Cell>>>{};
+    for (final row in rows) {
+      final shiftId = row['shiftId'] as int?;
+      if (row['isOnDuty'] != true || row['dayOff'] == true || shiftId == null ||
+          !matches(row, department, search) || !groupMatches(row)) continue;
+      final date = row['date'] as String;
+      ((grouped[date] ??= {})[shiftId] ??= []).add(row);
+    }
+    final dates = grouped.keys.toList()..sort();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => TimeActionDialog(
+        icon: Icons.calendar_view_week,
+        title: 'ตรวจสอบตามรอบลงเวลา',
+        maxWidth: 900,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: timeUiTokens.primaryColor.withAlpha(20),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text('ช่วงวันที่ ${label(from)} – ${label(to)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            if (pending.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Text('แสดงข้อมูลที่บันทึกแล้ว กรุณาบันทึกเวรที่แก้ไขเพื่อดูข้อมูลล่าสุด'),
+              ),
+            if (dates.isEmpty)
+              const Padding(padding: EdgeInsets.only(top: 20), child: Text('ไม่พบกะทำงานในช่วงวันที่เลือก')),
+            for (final date in dates) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 20, bottom: 10),
+                child: Text(label(DateTime.parse(date)),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 900 ? 4 :
+                      constraints.maxWidth >= 550 ? 2 : 1;
+                  final cardWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final entries in grouped[date]!.values)
+                        SizedBox(
+                          width: cardWidth,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              border: Border.all(color: timeUiTokens.primaryColor.withAlpha(35)),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: ExpansionTile(
+                              initiallyExpanded: false,
+                              backgroundColor: timeUiTokens.primaryColor.withAlpha(10),
+                              collapsedBackgroundColor: timeUiTokens.primaryColor.withAlpha(20),
+                              title: Text(entries.first['shiftName'] ?? 'กะทำงาน',
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text('${entries.length} คน'),
+                              childrenPadding: const EdgeInsets.all(12),
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(shiftDetails(entries.first).replaceFirst(
+                                        RegExp(r'^[^\n?]+(?:\n| ? )?'), ''),
+                                        style: Theme.of(context).textTheme.bodySmall),
+                                      const SizedBox(height: 8),
+                                      for (final row in entries)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 4),
+                                          child: Text(employeeName(row)),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+        actions: [OutlinedButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('ปิด'))],
+      ),
+    );
+  }
+
+  Future<void> editIndividualDay(DateTime date, _Cell row) async {
+    if (!canEdit || row['isOnDuty'] != true || row['locked'] == true ||
+        DateTime.parse(row['date']).isBefore(DateUtils.dateOnly(DateTime.now()))) return;
+    final saved = savedSelection(row);
+    final choices = <int, String>{
+      -3: 'ยังไม่กำหนด',
+      -1: 'วันหยุด',
+      for (final shift in options!.shifts) shift.id: shift.name,
+    };
+    if (saved != null && !choices.containsKey(saved)) {
+      choices[saved] = row['shiftName'] as String? ?? 'กะเดิม';
+    }
+    final from = individualFrom ?? start;
+    final to = individualTo ?? DateTime(start.year, start.month + 1, 0);
+    final dates = [for (var d = from; !d.isAfter(to); d = DateTime(d.year, d.month, d.day + 1)) d];
+    bool editable(_Cell? r, DateTime d) => r != null && r['isOnDuty'] == true &&
+        r['locked'] != true && !d.isBefore(DateUtils.dateOnly(DateTime.now()));
+    final eligible = dates.where((d) => editable(individualRow(d), d)).map(scheduleDate).toSet();
+    final selectedDates = <String>{scheduleDate(date)};
+    String dayFilter = 'all';
+    int? dayValue(_Cell? r) => r == null ? null : (pending[key(r)]?['value'] as int? ?? savedSelection(r));
+    var selection = pending[key(row)]?['value'] as int? ?? saved ?? -3;
+    var saving = false;
+    String? saveError;
+    String? saveNotice;
+    final savedDates = <String>{};
+    final didSave = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => StatefulBuilder(builder: (c, update) => PopScope(canPop: !saving, child: TimeActionDialog(
+        icon: Icons.event,
+        title: 'กำหนดเวรรายบุคคล',
+        maxWidth: 800,
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Wrap(spacing: 24, runSpacing: 4, children: [
+            Text('พนักงาน: ${employeeName(row)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+            Text('ช่วงวันที่ ${label(from)} – ${label(to)}'),
+          ]),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int>(
+          key: ValueKey(selection),
+          value: selection,
+          decoration: const InputDecoration(labelText: 'กะทำงาน'),
+          items: [
+            for (final e in choices.entries)
+              DropdownMenuItem(value: e.key, child: Text(e.value)),
+          ],
+          onChanged: (v) { if (v != null) update(() => selection = v); },
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            FilterChip(selected: dayFilter == 'work', onSelected: (_) => update(() => dayFilter = dayFilter == 'work' ? 'all' : 'work'), backgroundColor: timeUiTokens.primaryColor.withAlpha(30), label: Text('วันทำงาน ${dates.where((d) => (dayValue(individualRow(d)) ?? -1) >= 0).length} วัน')),
+            FilterChip(selected: dayFilter == 'off', onSelected: (_) => update(() => dayFilter = dayFilter == 'off' ? 'all' : 'off'), backgroundColor: Theme.of(context).colorScheme.error.withAlpha(35), label: Text('วันหยุด ${dates.where((d) => dayValue(individualRow(d)) == -1).length} วัน')),
+          ]),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            const Text('เลือกวันที่ต้องการกำหนด'),
+            Checkbox(value: eligible.isNotEmpty && selectedDates.length == eligible.length,
+              onChanged: (v) => update(() { selectedDates.clear(); if (v == true) selectedDates.addAll(eligible); })),
+            const Text('เลือกทุกวันที่แก้ไขได้'),
+            const SizedBox(width: 16),
+            const Text('เลือกกะทำงาน → เลือกวันที่ทำงาน → กดปุ่มบันทึก'),
+          ]),
+          LayoutBuilder(builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 680 ? 4 : constraints.maxWidth >= 360 ? 2 : 1;
+            final blockWidth = (constraints.maxWidth - (columns - 1) * 8) / columns;
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final d in dates.where((d) { final v = dayValue(individualRow(d)); return dayFilter == 'all' || (dayFilter == 'off' ? v == -1 : v != null && v >= 0); })) Builder(builder: (context) {
+              final id = scheduleDate(d);
+              final current = individualRow(d);
+              final checked = selectedDates.contains(id);
+              final daySelection = checked && selection != -3 ? selection : dayValue(current);
+              final isOff = daySelection == -1;
+              final enabled = editable(current, d);
+              final shifts = options!.shifts.where((s) => s.id == daySelection);
+              final status = isOff ? 'วันหยุด' : daySelection == null ? 'ยังไม่กำหนด' : shifts.isNotEmpty ? shifts.first.name : current?['shiftName'] as String? ?? 'กะเดิม';
+              void toggle() {
+                update(() {
+                  if (checked) { selectedDates.remove(id); } else {
+                    selectedDates.add(id);
+                  }
+                });
+              }
+              return InkWell(
+                onTap: enabled ? toggle : null,
+                child: Container(width: blockWidth, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isOff ? Theme.of(context).colorScheme.error.withAlpha(35) : daySelection != null ? timeUiTokens.primaryColor.withAlpha(35) : enabled ? timeUiTokens.primaryColor.withAlpha(12) : Theme.of(context).disabledColor.withAlpha(20),
+                    border: Border.all(color: checked ? timeUiTokens.primaryColor : timeUiTokens.borderColor),
+                    borderRadius: BorderRadius.circular(4)),
+                  child: Row(children: [
+                    Checkbox(value: checked, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact, onChanged: enabled ? (_) => toggle() : null),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(weekdays[d.weekday - 1]), Text(label(d), maxLines: 1, style: Theme.of(context).textTheme.bodySmall), Align(alignment: Alignment.centerLeft, child: Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2), decoration: BoxDecoration(color: daySelection == null ? null : (isOff ? Theme.of(context).colorScheme.error : timeUiTokens.primaryColor).withAlpha(35), borderRadius: BorderRadius.circular(4)), child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)))])),
+                  ])),
+              );
+            }),
+            ]);
+          }),
+          if (saveError != null) Text(saveError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (error.isNotEmpty) OutlinedButton(onPressed: saving ? null : () async {
+            update(() => saving = true);
+            await load();
+            if (c.mounted) update(() { saving = false; saveError = error.isEmpty ? null : 'โหลดข้อมูลไม่สำเร็จ: $error'; });
+          }, child: const Text('โหลดข้อมูลใหม่')),
+          if (saveNotice != null) Text(saveNotice!, style: TextStyle(color: timeUiTokens.primaryColor)),
+        ]),
+        actions: [
+          OutlinedButton(onPressed: saving ? null : () => Navigator.pop(c), child: const Text('ปิด')),
+          FilledButton(onPressed: saving || error.isNotEmpty || selectedDates.isEmpty || selection == -3 ? null : () async {
+            update(() { saving = true; saveError = null; saveNotice = null; });
+            try {
+              final targets = dates.where((d) => selectedDates.contains(scheduleDate(d))).map(individualRow).whereType<_Cell>().toList();
+              await widget.repository.api.post(path, body: [
+                for (final target in targets) {
+                  'employeeId': target['employeeId'], 'workDate': target['date'],
+                  'isDayOff': selection == -1, 'restoreWeekly': false,
+                  'markUnassigned': false, 'shiftTemplateId': selection < 0 ? null : selection,
+                  'rowVersion': target['version'] ?? '', 'reason': 'จัดเวรรายสัปดาห์',
+                },
+              ]);
+              savedDates.addAll(targets.map(key));
+              for (final id in savedDates) { pending.remove(id); }
+              savedDates.clear();
+              await load();
+              if (c.mounted) update(() {
+                saving = false;
+                selectedDates.clear();
+                if (error.isNotEmpty) {
+                  saveError = 'บันทึกสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ: $error';
+                } else {
+                  saveNotice = 'บันทึกการจัดเวรสำเร็จ';
+                }
+              });
+            } catch (e) {
+              if (c.mounted) update(() { saving = false; saveError = 'บันทึกไม่สำเร็จ: ${timeErrorText(e)}'; });
+            }
+          }, child: Text(saving ? 'กำลังบันทึก...' : 'บันทึก')),
+        ],
+      ))),
+    );
+    if (didSave != true || !mounted) return;
+    for (final id in savedDates) { pending.remove(id); }
+    await load();
+    if (mounted) setState(() {
+      if (error.isNotEmpty) {
+        error = 'บันทึกสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ: $error';
+      } else {
+        successMessage = 'บันทึกการจัดเวรสำเร็จ';
+      }
+    });
+  }
+
+  Future<void> applyIndividualRange() async {
+    final from = individualFrom, to = individualTo;
+    if (from == null || to == null || to.isBefore(from) || to.difference(from).inDays > 30) {
+      setState(() => error = 'ช่วงวันที่ต้องไม่เกิน 31 วัน และวันที่เริ่มต้องไม่เกินวันที่สิ้นสุด');
+      return;
+    }
+    await load();
+  }
+
+  Future<void> copyIndividualRoster() async {
+    if (!canEdit || selectedEmployee == null) return;
+    final sourceId = selectedEmployee!;
+    final from = individualFrom ?? start;
+    final to = individualTo ?? DateTime(start.year, start.month + 1, 0);
+    final today = DateUtils.dateOnly(DateTime.now());
+    final copyFrom = from.isBefore(today) ? today : from;
+    final people = <int, _Cell>{};
+    for (final r in rows) {
+      if (r['isOnDuty'] == true && r['employeeId'] != sourceId) people[r['employeeId'] as int] = r;
+    }
+    var query = '';
+    int? targetId;
+    var copying = false;
+    String? problem;
+    String? copySuccess;
+    var refreshNeeded = false;
+    await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (c) => StatefulBuilder(builder: (c, update) => PopScope(canPop: !copying, child: TimeActionDialog(
+        icon: Icons.copy, title: 'คัดลอกตารางเวร', maxWidth: 650,
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: timeUiTokens.primaryColor.withAlpha(20), borderRadius: BorderRadius.circular(4)),
+            child: Wrap(spacing: 24, runSpacing: 4, children: [
+              Text('ต้นแบบ: ${employeeName(rows.firstWhere((r) => r['employeeId'] == sourceId))}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(copyFrom.isAfter(to) ? 'ช่วงวันที่เลือกผ่านมาแล้วทั้งหมด' : 'ช่วงวันที่ ${label(copyFrom)} – ${label(to)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          TextField(decoration: const InputDecoration(labelText: 'ค้นหาพนักงานปลายทาง', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
+            onChanged: (v) => update(() => query = v.trim().toLowerCase())),
+          SizedBox(height: 250, child: ListView(children: [
+            for (final entry in people.entries.where((e) => employeeName(e.value).toLowerCase().contains(query)))
+              ListTile(title: Text(employeeName(entry.value)), selected: targetId == entry.key,
+                trailing: targetId == entry.key ? const Icon(Icons.check) : null,
+                onTap: copying ? null : () => update(() => targetId = entry.key)),
+          ])),
+          if (problem != null) Text(problem!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (copySuccess != null) Text(copySuccess!, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+        ]),
+        actions: [
+          OutlinedButton(onPressed: copying ? null : () => Navigator.pop(c), child: const Text('ปิด')),
+          FilledButton(onPressed: copying || refreshNeeded || targetId == null || copyFrom.isAfter(to) ? null : () async {
+            final target = targetId!;
+            final versions = <String, String>{};
+            for (var d = copyFrom; !d.isAfter(to); d = DateTime(d.year,d.month,d.day + 1)) {
+              final matches = rows.where((r) => r['employeeId'] == target && r['date'] == scheduleDate(d) && r['isOnDuty'] == true);
+              if (matches.isEmpty) { update(() => problem = 'พนักงานปลายทางไม่ได้อยู่ในกลุ่มเข้าเวรตลอดช่วงวันที่เลือก'); return; }
+              versions[scheduleDate(d)] = matches.first['version'] as String? ?? '';
+            }
+            final confirmed = await showDialog<bool>(context: c, builder: (confirmContext) => TimeActionDialog(
+              icon: Icons.warning_amber, title: 'ยืนยันคัดลอกตารางเวร',
+              content: Text('คัดลอกเวรไปยัง ${employeeName(people[target]!)} ช่วง ${label(copyFrom)} – ${label(to)}\nรวมวันที่ยังไม่กำหนด และแทนที่ตารางเดิมหรือไม่?${copyFrom != from ? '\nวันที่ก่อนปัจจุบันจะไม่ถูกเปลี่ยนแปลง' : ''}'),
+              actions: [OutlinedButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('ยกเลิก')),
+                FilledButton(onPressed: () => Navigator.pop(confirmContext, true), child: const Text('ยืนยัน'))]));
+            if (confirmed != true || !c.mounted) return;
+            update(() { copying = true; problem = null; copySuccess = null; });
+            try {
+              await widget.repository.api.post('$path/copy', body: {'sourceEmployeeId': sourceId, 'targetEmployeeId': target,
+                'from': scheduleDate(copyFrom), 'to': scheduleDate(to), 'targetVersions': versions});
+              try {
+                final result = await widget.repository.api.get(path, query: {
+                  'from': scheduleDate(from), 'to': scheduleDate(to),
+                }) as List;
+                if (mounted) setState(() => rows = result.map((r) => _Cell.from(r as Map)).toList());
+                if (c.mounted) update(() { copying = false; copySuccess = 'คัดลอกตารางเวรสำเร็จ'; });
+              } catch (e) {
+                if (c.mounted) update(() {
+                  copying = false;
+                  refreshNeeded = true;
+                  problem = 'คัดลอกสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ ${timeErrorText(e)} กรุณาปิดและโหลดตารางใหม่';
+                });
+              }
+            } catch (e) { if (c.mounted) update(() { copying = false; problem = timeErrorText(e); }); }
+          }, child: Text(copying ? 'กำลังคัดลอก...' : 'คัดลอกตารางเวร')),
+        ],
+      ))));
+    if (refreshNeeded && mounted) await load();
+  }
+
+  Widget individualCalendar() {
+    final people = individualPeople(rows);
+    final person = people.firstWhere(
+      (r) => r['employeeId'] == selectedEmployee,
+      orElse: () => <String, dynamic>{},
+    );
+    final selectedPerson = person.isEmpty ? null : person;
+    final from = individualFrom ?? start;
+    final to = individualTo ?? DateTime(start.year, start.month + 1, 0);
+    final dates = [for (var d = from; !d.isAfter(to); d = d.add(const Duration(days: 1))) d];
+    var work = 0, off = 0;
+    for (final date in dates) {
+      final row = individualRow(date);
+      final draft = row == null ? null : pending[key(row)]?['value'] as int?;
+      if (draft == -1 || (draft == null && row?['dayOff'] == true)) {
+        off++;
+      } else if ((draft != null && draft >= 0) || (draft == null && row?['shiftId'] != null)) {
+        work++;
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(selectedPerson == null ? 'ยังไม่ได้เลือกพนักงาน' : employeeName(selectedPerson),
+                style: Theme.of(context).textTheme.titleMedium),
+            OutlinedButton.icon(onPressed: !canEdit || busy || selectedPerson == null ? null : copyIndividualRoster,
+              icon: const Icon(Icons.copy), label: const Text('คัดลอกตารางเวร')),
+            Text('ทำงาน $work วัน'),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.error.withAlpha(35),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text('วันหยุด $off วัน', style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontWeight: FontWeight.w700,
+              )),
+            ),
+            FilterChip(label: const Text('แสดงเฉพาะวันหยุด'), selected: onlyDayOff,
+              onSelected: (v) => setState(() => onlyDayOff = v)),
+            OutlinedButton(onPressed: () async {
+              final value = await showDatePicker(context: context, initialDate: from,
+                firstDate: DateTime(1900), lastDate: DateTime(2199));
+              if (value != null && mounted) setState(() => individualFrom = value);
+            }, child: Text('ตั้งแต่ ${label(from)}')),
+            OutlinedButton(onPressed: () async {
+              final value = await showDatePicker(context: context, initialDate: to,
+                firstDate: DateTime(1900), lastDate: DateTime(2199));
+              if (value != null && mounted) setState(() => individualTo = value);
+            }, child: Text('ถึง ${label(to)}')),
+            FilledButton(onPressed: busy ? null : applyIndividualRange, child: const Text('แสดงช่วงวันที่')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Table(
+              border: TableBorder.all(color: timeUiTokens.borderColor, width: .6),
+              children: [
+                TableRow(decoration: BoxDecoration(color: timeUiTokens.primaryColor.withAlpha(20)),
+                  children: [for (final w in weekdays) Padding(padding: const EdgeInsets.all(10), child: Center(child: Text(w))) ]),
+                for (var i = 0; i < (dates.length + (from.weekday - 1) + 6) ~/ 7; i++)
+                  TableRow(children: [for (var j = 0; j < 7; j++) (() {
+                    final index = i * 7 + j - from.weekday + 1;
+                    if (index < 0 || index >= dates.length) return const SizedBox(height: 92);
+                    final date = dates[index];
+                    final row = individualRow(date);
+                    final draft = row == null ? null : pending[key(row)]?['value'] as int?;
+                    final isOff = draft == -1 || (draft == null && row?['dayOff'] == true);
+                    final hidden = onlyDayOff && !isOff;
+                    final draftShifts = options!.shifts.where((s) => s.id == draft);
+                    final labelText = row == null
+                        ? 'ยังไม่กำหนด'
+                        : row['isOnDuty'] != true
+                        ? 'ไม่อยู่ในกลุ่ม'
+                        : isOff
+                        ? 'วันหยุด'
+                        : draft != null && draftShifts.isNotEmpty
+                        ? draftShifts.first.name
+                        : row['shiftName'] ?? 'ยังไม่กำหนด';
+                    return InkWell(onTap: row == null ? null : () => editIndividualDay(date, row),
+                      child: SizedBox(height: 92, child: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text('${date.day}', style: TextStyle(color: timeUiTokens.primaryColor, fontWeight: FontWeight.w600)),
+                          if (!hidden) Tooltip(message: draft != null ? '$labelText · ยังไม่บันทึก' : row == null ? 'ยังไม่กำหนด' : shiftDetails(row), child: Container(margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(color: isOff ? Theme.of(context).colorScheme.error.withAlpha(20) : timeUiTokens.primaryColor.withAlpha(20), borderRadius: BorderRadius.circular(4)), child: Text(draft == null ? labelText : '$labelText •', overflow: TextOverflow.ellipsis))) ]))));
+                  })()]),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> save() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1244,7 +1775,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
       if (mounted)
         setState(() {
           busy = false;
-          error = e.toString();
+          error = timeErrorText(e);
         });
     }
   }
@@ -1252,20 +1783,34 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
   Widget viewTabs() => Wrap(
     spacing: 4,
     children: [
-      for (final view in [(true, 'ปฏิทินรายเดือน'), (false, 'ตาราง')])
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 50),
+          maximumSize: const Size(double.infinity, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+        ),
+        onPressed: busy || error.isNotEmpty ? null : showShiftReview,
+        icon: const Icon(Icons.calendar_view_week),
+        label: const Text('ตรวจสอบตามรอบลงเวลา'),
+      ),
+      for (final view in [
+        (true, false, 'ปฏิทินรายเดือน'),
+        (false, false, 'ตาราง'),
+        (true, true, 'รายบุคคล'),
+      ])
         Semantics(
-          selected: month == view.$1,
+          selected: month == view.$1 && individualView == view.$2,
           child: OutlinedButton(
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 50),
               maximumSize: const Size(double.infinity, 50),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               foregroundColor: timeUiTokens.primaryColor,
-              backgroundColor: month == view.$1
+              backgroundColor: month == view.$1 && individualView == view.$2
                   ? timeUiTokens.primaryColor.withAlpha(23)
                   : Colors.white,
               side: BorderSide(
-                color: month == view.$1
+                color: month == view.$1 && individualView == view.$2
                     ? timeUiTokens.primaryColor
                     : timeUiTokens.borderColor,
               ),
@@ -1276,9 +1821,19 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
             onPressed: busy
                 ? null
                 : () {
-                    if (month != view.$1) move(start, view.$1);
+                    if (month != view.$1 || individualView != view.$2) {
+                      individualView = view.$2;
+                      if (individualView) {
+                        individualFrom ??= DateTime(start.year, start.month);
+                        individualTo ??= DateTime(start.year, start.month + 1, 0);
+                        month = true;
+                        load();
+                      } else {
+                        move(start, view.$1);
+                      }
+                    }
                   },
-            child: Text(view.$2),
+            child: Text(view.$3),
           ),
         ),
     ],
@@ -1319,7 +1874,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
             onPressed: busy
                 ? null
                 : () async {
-                    final date = await showDatePicker(
+                    final date = month ? await chooseMonth() : await showDatePicker(
                       context: context,
                       initialDate: start,
                       firstDate: DateTime(1900),
@@ -1331,7 +1886,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
               fit: BoxFit.scaleDown,
               child: Text(
                 month
-                    ? MaterialLocalizations.of(context).formatMonthYear(start)
+                    ? '${thaiMonths[start.month - 1]} ${start.year}'
                     : '${label(start)} – ${label(day(6))}',
               ),
             ),
@@ -1343,11 +1898,42 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
     );
   }
 
+  Future<DateTime?> chooseMonth() {
+    var year = start.year;
+    return showDialog<DateTime>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => TimeActionDialog(
+          icon: Icons.calendar_month,
+          title: 'เลือกเดือนและปี',
+          content: SizedBox(
+            width: 360,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(onPressed: year > 1900 ? () => update(() => year--) : null, icon: const Icon(Icons.chevron_left)),
+                Text('$year', style: Theme.of(context).textTheme.titleMedium),
+                IconButton(onPressed: year < 2199 ? () => update(() => year++) : null, icon: const Icon(Icons.chevron_right)),
+              ]),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (var i = 0; i < 12; i++)
+                  SizedBox(width: 110, child: OutlinedButton(
+                    onPressed: () => Navigator.pop(c, DateTime(year, i + 1)),
+                    child: Text(thaiMonths[i]),
+                  )),
+              ]),
+            ]),
+          ),
+          actions: [OutlinedButton(onPressed: () => Navigator.pop(c), child: const Text('ปิด'))],
+        ),
+      ),
+    );
+  }
+
   Widget rosterFilters() => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final columns = width > 900
-          ? 4
+      final columns = width > (individualView ? 1100 : 900)
+          ? (individualView ? 5 : 4)
           : width > 560
           ? 2
           : 1;
@@ -1378,6 +1964,7 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
               (v) => setState(() {
                 department = v;
                 departmentInitialized = true;
+                keepSelectedEmployee();
               }),
               externalLabel: true,
             ),
@@ -1393,27 +1980,55 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                 -1: 'ยังไม่มีกลุ่ม',
                 for (final g in options!.groups) g.id: g.name,
               },
-              (v) => setState(() => group = v),
+              (v) => setState(() {
+                group = v;
+                keepSelectedEmployee();
+              }),
               externalLabel: true,
             ),
           ),
+          if (individualView)
+            field(
+              'พนักงานที่เลือก',
+              1.3,
+              filter(
+                'พนักงาน',
+                selectedEmployee ?? 0,
+                {
+                  0: 'เลือกพนักงาน',
+                  for (final person in individualPeople(rows))
+                    person['employeeId'] as int: employeeName(person),
+                },
+                (v) => setState(() => selectedEmployee = v == 0 ? null : v),
+                externalLabel: true,
+              ),
+            ),
           field(
             'ค้นหาพนักงาน',
             1.3,
-            TextField(
-              expands: true,
-              minLines: null,
-              maxLines: null,
-              decoration: const InputDecoration(
-                hintText: 'ค้นหาชื่อหรือชื่อเล่น',
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+            Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                height: 40,
+                child: TextField(
+                  expands: true,
+                  minLines: null,
+                  maxLines: null,
+                  decoration: const InputDecoration(
+                    hintText: 'ค้นหาชื่อหรือชื่อเล่น',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => setState(() {
+                    search = v;
+                    keepSelectedEmployee();
+                  }),
                 ),
-                border: OutlineInputBorder(),
               ),
-              onChanged: (v) => setState(() => search = v),
             ),
           ),
         ],
@@ -1458,6 +2073,8 @@ class _WeeklyRosterState extends State<WeeklyRosterDialog> {
                             child: const Text('โหลดใหม่'),
                           ),
                         )
+                      : individualView
+                      ? individualCalendar()
                       : month
                       ? calendar()
                       : weekly(),

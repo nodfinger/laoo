@@ -19,6 +19,10 @@ class EmployeeTimeSettingsRepository {
     bool? requiresAttendance,
     int? divisionOrgUnitId,
     int? departmentOrgUnitId,
+    String? activeValues,
+    String? requirementValues,
+    String? divisionValues,
+    String? departmentValues,
     int page = 1,
     int pageSize = 30,
   }) async {
@@ -32,6 +36,10 @@ class EmployeeTimeSettingsRepository {
       if (divisionOrgUnitId != null) 'divisionOrgUnitId': '$divisionOrgUnitId',
       if (departmentOrgUnitId != null)
         'departmentOrgUnitId': '$departmentOrgUnitId',
+      if (activeValues != null) 'activeValues': activeValues,
+      if (requirementValues != null) 'requirementValues': requirementValues,
+      if (divisionValues != null) 'divisionValues': divisionValues,
+      if (departmentValues != null) 'departmentValues': departmentValues,
     };
     final json = await api.get(path, query: query);
     return EmployeeTimeSettingsResult.fromJson(

@@ -1,0 +1,61 @@
+﻿<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ต้นแบบตรวจสอบตามรอบลงเวลา</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7fa;color:#262630;font:16px Tahoma,sans-serif}button,input,select{font:inherit}button{cursor:pointer;color:#6537bd;background:white;border:1px solid #673ab7;border-radius:4px;padding:12px 16px}button.active{background:#ede6f9}main{padding:20px;max-width:1600px;margin:auto}.card{background:white;padding:20px;margin-bottom:12px}.header,.filters,.toolbar,.modal-head,.modal-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.header,.modal-head{justify-content:space-between}h1{font-size:22px;margin:0}.icon{color:#673ab7;margin-right:12px}.filters{align-items:end}.field{display:grid;gap:6px;flex:1;min-width:175px}.field label{font-size:14px;color:#56545e}input,select{width:100%;padding:12px;border:1px solid #e3ddef;border-radius:4px;background:white}.toolbar{margin-top:20px}.table{width:100%;border-collapse:collapse;margin-top:18px}.table th,.table td{text-align:left;padding:14px;border-bottom:1px solid #eee8f3}.table th{background:#f3eff8;color:#6537bd}.muted{color:#777084;font-size:14px}dialog{width:min(900px,calc(100vw - 32px));max-height:90vh;padding:0;border:0;border-radius:6px;box-shadow:0 14px 45px #0003}dialog::backdrop{background:#0008}.modal-head{padding:20px;border-bottom:1px solid #e8e0f1}.modal-head h2{font-size:21px;margin:0}.modal-body{padding:18px 22px;overflow:auto;max-height:65vh}.summary{background:#f3eff9;border-radius:5px;padding:15px;font-weight:bold;margin-bottom:18px}.date-title{font-size:17px;font-weight:bold;margin:22px 0 10px}.shift-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.shift{border:1px solid #e5ddec;border-radius:6px;background:#fff;overflow:hidden}.shift-head{display:flex;justify-content:space-between;align-items:center;padding:12px;background:#f2edf8;color:#5935a7;font-weight:bold}.count{background:#fff;border-radius:16px;padding:4px 10px;font-size:14px}.times{padding:10px 12px 0;color:#6c6475;font-size:14px}.names{margin:0;padding:10px 12px 12px;list-style:none}.names li{padding:7px 0;border-bottom:1px solid #f0edf3}.names li:last-child{border:0}.modal-foot{justify-content:flex-end;border-top:1px solid #e8e0f1;padding:14px 20px}.sample{font-size:13px;color:#777084}
+</style>
+</head>
+<body>
+<main>
+<section class="card header"><h1><span class="icon">▥</span>ลงเวลาแบบเข้าเวร</h1><div><button>ปฏิทินรายเดือน</button> <button class="active">ตาราง</button> <button>รายบุคคล</button></div></section>
+<section class="card">
+<div class="filters">
+<div class="field"><label for="from">ตั้งแต่วันที่</label><input type="date" id="from" value="2026-12-01"></div>
+<div class="field"><label for="to">ถึงวันที่</label><input type="date" id="to" value="2026-12-07"></div>
+<div class="field"><label>แผนก</label><select><option>พัฒนาระบบ</option></select></div>
+<div class="field"><label>กลุ่มตารางทำงาน</label><select><option>ทุกกลุ่ม</option></select></div>
+<div class="field"><label>ค้นหาพนักงาน</label><input placeholder="ค้นหาชื่อหรือชื่อเล่น"></div>
+</div>
+<div class="toolbar"><button id="open">▦ &nbsp; ตรวจสอบตามรอบลงเวลา</button><span class="sample">ข้อมูลตัวอย่าง</span></div>
+<table class="table"><thead><tr><th>พนักงาน</th><th>กลุ่มตาราง</th><th>01/12/2026</th><th>02/12/2026</th><th>03/12/2026</th></tr></thead><tbody><tr><td>User-1 (u1)</td><td>เข้าเวร</td><td>กะบ่าย</td><td>กะเช้า</td><td>กะเช้า</td></tr><tr><td>โชคชัย วันดี (มนต์)</td><td>เข้าเวร</td><td>กะเช้า</td><td>กะเช้า</td><td>กะบ่าย</td></tr></tbody></table>
+</section></main>
+<dialog id="dialog"><div class="modal-head"><h2><span class="icon">▦</span>ตรวจสอบตามรอบลงเวลา</h2></div><div class="modal-body"><div class="summary" id="period"></div><div id="results"></div></div><div class="modal-foot"><button id="close">ปิด</button></div></dialog>
+<script>
+const records=[
+{date:'2026-12-01',shift:'กะเช้า',times:'07:00 – 11:00, 12:00 – 16:00',names:['โชคชัย วันดี (มนต์)','สมชาย ใจดี (ชาย)']},
+{date:'2026-12-01',shift:'กะบ่าย',times:'15:00 – 00:00 (+1)',names:['User-1 (u1)']},
+{date:'2026-12-02',shift:'กะเช้า',times:'07:00 – 11:00, 12:00 – 16:00',names:['User-1 (u1)','โชคชัย วันดี (มนต์)']},
+{date:'2026-12-02',shift:'กะดึก',times:'23:00 – 07:00 (+1)',names:['สมชาย ใจดี (ชาย)']},
+{date:'2026-12-03',shift:'กะเช้า',times:'07:00 – 11:00, 12:00 – 16:00',names:['User-1 (u1)']},
+{date:'2026-12-03',shift:'กะบ่าย',times:'15:00 – 00:00 (+1)',names:['โชคชัย วันดี (มนต์)']}];
+const byId=id=>document.getElementById(id);
+const formatDate=value=>value.split('-').reverse().join('/');
+byId('open').onclick=()=>{
+ const from=byId('from').value,to=byId('to').value;
+ if(!from||!to||from>to){alert('กรุณาตรวจสอบช่วงวันที่');return}
+ byId('period').textContent='ช่วงวันที่ '+formatDate(from)+' – '+formatDate(to);
+ const results=byId('results');results.replaceChildren();
+ const dates=[...new Set(records.filter(r=>r.date>=from&&r.date<=to).map(r=>r.date))];
+ if(!dates.length){results.textContent='ไม่มีข้อมูลตัวอย่างในช่วงวันที่เลือก'}
+ for(const date of dates){
+  const title=document.createElement('div');title.className='date-title';title.textContent=formatDate(date);results.append(title);
+  const list=document.createElement('div');list.className='shift-list';
+  for(const record of records.filter(r=>r.date===date)){
+   const card=document.createElement('section');card.className='shift';
+   const head=document.createElement('div');head.className='shift-head';
+   const name=document.createElement('span');name.textContent=record.shift;
+   const count=document.createElement('span');count.className='count';count.textContent=record.names.length+' คน';head.append(name,count);
+   const times=document.createElement('div');times.className='times';times.textContent=record.times;
+   const names=document.createElement('ul');names.className='names';
+   for(const person of record.names){const item=document.createElement('li');item.textContent=person;names.append(item)}
+   card.append(head,times,names);list.append(card);
+  } results.append(list);
+ }
+ byId('dialog').showModal();
+};
+byId('close').onclick=()=>byId('dialog').close();
+</script>
+</body></html>

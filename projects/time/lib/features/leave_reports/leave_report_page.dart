@@ -217,53 +217,56 @@ class _LeaveReportPageState extends State<LeaveReportPage> {
                 ? const Center(child: CircularProgressIndicator())
                 : _items.isEmpty
                 ? const Center(child: Text('ไม่พบข้อมูลรายงาน'))
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: LaooWorkspaceDataTable(
-                          tokens: timeUiTokens.workspace,
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: .10),
+                : Padding(
+                    padding: timeUiTokens.cardPadding,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          columns: const [
-                            LaooWorkspaceTableColumns.id,
-                            DataColumn(label: Text('พนักงาน')),
-                            DataColumn(label: Text('ประเภทการลา')),
-                            DataColumn(label: Text('ได้รับ')),
-                            DataColumn(label: Text('ใช้ไป')),
-                            DataColumn(label: Text('รออนุมัติ')),
-                            DataColumn(label: Text('คงเหลือ')),
-                          ],
-                          rows: List.generate(_items.length, (index) {
-                            final x = _items[index];
-                            return DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    '${(_page - 1) * timePageSize + index + 1}',
+                          child: LaooWorkspaceDataTable(
+                            tokens: timeUiTokens.workspace,
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: .10),
+                            ),
+                            columns: const [
+                              LaooWorkspaceTableColumns.id,
+                              DataColumn(label: Text('พนักงาน')),
+                              DataColumn(label: Text('ประเภทการลา')),
+                              DataColumn(label: Text('ได้รับ')),
+                              DataColumn(label: Text('ใช้ไป')),
+                              DataColumn(label: Text('รออนุมัติ')),
+                              DataColumn(label: Text('คงเหลือ')),
+                            ],
+                            rows: List.generate(_items.length, (index) {
+                              final x = _items[index];
+                              return DataRow(
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      '${(_page - 1) * timePageSize + index + 1}',
+                                    ),
                                   ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${x['employeeCode']} — ${x['fullName']}',
+                                  DataCell(
+                                    Text(
+                                      '${x['employeeCode']} — ${x['fullName']}',
+                                    ),
                                   ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${x['leaveTypeCode']} — ${x['leaveTypeName']}',
+                                  DataCell(
+                                    Text(
+                                      '${x['leaveTypeCode']} — ${x['leaveTypeName']}',
+                                    ),
                                   ),
-                                ),
-                                DataCell(Text('${x['granted']}')),
-                                DataCell(Text('${x['used']}')),
-                                DataCell(Text('${x['pending']}')),
-                                DataCell(Text('${x['balance']}')),
-                              ],
-                            );
-                          }),
+                                  DataCell(Text('${x['granted']}')),
+                                  DataCell(Text('${x['used']}')),
+                                  DataCell(Text('${x['pending']}')),
+                                  DataCell(Text('${x['balance']}')),
+                                ],
+                              );
+                            }),
+                          ),
                         ),
                       ),
                     ),

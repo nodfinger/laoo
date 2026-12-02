@@ -7,13 +7,6 @@ import '../time/time_route_contract.dart';
 import 'employee_time_settings_models.dart';
 import 'employee_time_settings_repository.dart';
 
-List<DropdownMenuItem<T>> _uniqueDropdownItems<T>(
-  Iterable<DropdownMenuItem<T>> items,
-) {
-  final seen = <T?>{};
-  return items.where((item) => seen.add(item.value)).toList(growable: false);
-}
-
 class EmployeeTimeSettingsPage extends StatefulWidget {
   const EmployeeTimeSettingsPage({super.key});
 
@@ -35,13 +28,13 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
   );
   EmployeeOrganizationFilterOptions _organizationFilters =
       const EmployeeOrganizationFilterOptions(divisions: [], departments: []);
-  EmployeeTimeSettingRecord? _selected;
   bool _loading = true;
   bool _cards = false;
-  bool? _isActive = true;
-  bool? _requiresAttendance;
-  int? _divisionOrgUnitId;
-  int? _departmentOrgUnitId;
+  String _employeeNameDisplay = 'FULL';
+  final Set<String> _activeValues = {'1'};
+  final Set<String> _requirementValues = {'REQUIRED'};
+  final Set<String> _divisionValues = {};
+  final Set<String> _departmentValues = {};
   int _page = 1;
   String? _message;
   bool _messageError = false;
@@ -65,6 +58,8 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
     try {
       final actions = await _repository.actions();
       if (!actions.canView) throw StateError('ไม่มีสิทธิ์ดูข้อมูลหน้าจอนี้');
+      final setup = await _api.get('/api/system/company-setup/runtime') as Map;
+      _employeeNameDisplay = setup['employeeNameDisplay']?.toString() ?? 'FULL';
       if (!mounted) return;
       setState(() => _actions = actions);
       final organizationFilters = await _repository.organizationFilters();
@@ -83,10 +78,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
     try {
       final data = await _repository.list(
         search: _search.text.trim(),
-        isActive: _isActive,
-        requiresAttendance: _requiresAttendance,
-        divisionOrgUnitId: _divisionOrgUnitId,
-        departmentOrgUnitId: _departmentOrgUnitId,
+        activeValues: _activeValues.isEmpty ? null : _activeValues.join(','),
+        requirementValues: _requirementValues.isEmpty ? null : _requirementValues.join(','),
+        divisionValues: _divisionValues.isEmpty ? null : _divisionValues.join(','),
+        departmentValues: _departmentValues.isEmpty ? null : _departmentValues.join(','),
         page: page ?? _page,
         pageSize: timePageSize,
       );
@@ -94,7 +89,6 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
       setState(() {
         _data = data;
         _page = data.page;
-        _selected = data.items.isEmpty ? null : data.items.first;
       });
     } catch (error) {
       if (mounted) _show(timeErrorText(error), error: true);
@@ -113,18 +107,38 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
 
   void _select(EmployeeTimeSettingRecord employee) {
     if (_actions?.canEdit != true) return;
-    setState(() => _selected = employee);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        child: SizedBox(
+          width: 520,
+          height: 490,
+          child: _editorCard(employee, () => Navigator.pop(dialogContext)),
+        ),
+      ),
+    );
   }
 
-  Future<void> _save(EmployeeTimeSettingsUpdate request) async {
-    final employee = _selected;
-    if (employee == null) return;
+  Future<bool> _save(EmployeeTimeSettingRecord employee, EmployeeTimeSettingsUpdate request) async {
     try {
       await _repository.update(employee.employeeId, request);
       await _load();
       if (mounted) _show('บันทึกข้อมูลสำเร็จ', error: false);
+      return true;
     } catch (error) {
-      if (mounted) _show(timeErrorText(error), error: true);
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('บันทึกไม่สำเร็จ'),
+            content: Text(timeErrorText(error)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('ปิด')),
+            ],
+          ),
+        );
+      }
+      return false;
     }
   }
 
@@ -164,9 +178,16 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
           _card(
             Row(
               children: [
-                Flexible(child: Text(caption, style: tokens.captionStyle)),
-                const LaooPageFavoriteButton(),
-                const Spacer(),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Icon(Icons.badge_outlined, color: tokens.primaryColor),
+                      SizedBox(width: tokens.itemSpacing),
+                      Flexible(child: Text(caption, style: tokens.captionStyle)),
+                      const LaooPageFavoriteButton(),
+                    ],
+                  ),
+                ),
                 LaooListCardToggle(
                   tokens: tokens.workspace,
                   cards: _cards,
@@ -184,26 +205,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                 final list = _listCard(
                   constraints.maxWidth < tokens.compactBreakpoint || _cards,
                 );
-                final selected = _selected;
-                if (selected == null || constraints.maxWidth < 1100) {
-                  return Column(
-                    children: [
-                      Expanded(flex: selected == null ? 1 : 3, child: list),
-                      if (selected != null) ...[
-                        SizedBox(height: tokens.cardSpacing),
-                        Expanded(flex: 4, child: _editorCard(selected)),
-                      ],
-                    ],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: list),
-                    SizedBox(width: tokens.cardSpacing),
-                    SizedBox(width: 390, child: _editorCard(selected)),
-                  ],
-                );
+                return list;
               },
             ),
           ),
@@ -223,7 +225,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
         crossAxisAlignment: WrapCrossAlignment.end,
         children: [
           SizedBox(
-            width: 260,
+            width: 190,
             child: TextField(
               controller: _search,
               style: tokens.inputStyle,
@@ -234,38 +236,6 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
               ),
               onSubmitted: (_) => _load(page: 1),
             ),
-          ),
-          _filter<bool?>(
-            label: 'สถานะพนักงาน',
-            value: _isActive,
-            entries: const {
-              true: 'ใช้งาน',
-              false: 'ไม่ใช้งาน',
-              null: 'ทั้งหมด',
-            },
-            onChanged: (value) => setState(() => _isActive = value),
-          ),
-          _filter<bool?>(
-            label: 'การลงเวลา',
-            value: _requiresAttendance,
-            entries: const {
-              true: 'ต้องลงเวลา',
-              false: 'ยกเว้นลงเวลา',
-              null: 'ทั้งหมด',
-            },
-            onChanged: (value) => setState(() => _requiresAttendance = value),
-          ),
-          _organizationFilter(
-            label: 'ฝ่าย',
-            value: _divisionOrgUnitId,
-            entries: _organizationFilters.divisions,
-            onChanged: (value) => setState(() => _divisionOrgUnitId = value),
-          ),
-          _organizationFilter(
-            label: 'แผนก',
-            value: _departmentOrgUnitId,
-            entries: _organizationFilters.departments,
-            onChanged: (value) => setState(() => _departmentOrgUnitId = value),
           ),
           SizedBox(
             height: 40,
@@ -284,10 +254,12 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                   : () {
                       _search.clear();
                       setState(() {
-                        _isActive = null;
-                        _requiresAttendance = null;
-                        _divisionOrgUnitId = null;
-                        _departmentOrgUnitId = null;
+                        _activeValues.clear();
+                        _requirementValues
+                          ..clear()
+                          ..add('REQUIRED');
+                        _divisionValues.clear();
+                        _departmentValues.clear();
                       });
                       _load(page: 1);
                     },
@@ -295,6 +267,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
               child: const Text('ล้าง Filter'),
             ),
           ),
+          _multiFilter('สถานะพนักงาน', _activeValues, {'1': 'ใช้งาน', '0': 'ไม่ใช้งาน'}),
+          _multiFilter('การลงเวลา', _requirementValues, {'REQUIRED': 'ต้องลงเวลา', 'EXEMPT': 'ยกเว้นลงเวลา'}),
+          _multiFilter('ฝ่าย', _divisionValues, {for (final e in _organizationFilters.divisions) '${e.id}': e.name}, width: 240),
+          _multiFilter('แผนก', _departmentValues, {for (final e in _organizationFilters.departments) '${e.id}': e.name}, width: 240),
         ],
       ),
     );
@@ -332,6 +308,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                 DataColumn(label: Text('ชื่อพนักงาน')),
                 DataColumn(label: Text('ลงเวลา')),
                 DataColumn(label: Text('รหัสที่เครื่อง')),
+                DataColumn(label: Text('เลขที่บัตร')),
+                DataColumn(label: Text('นิ้วมือ')),
+                DataColumn(label: Text('ใบหน้า')),
+                DataColumn(label: Text('รหัสผ่าน')),
               ],
               rows: _data.items
                   .asMap()
@@ -360,7 +340,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                         ),
                         DataCell(Text(employee.departmentName ?? '-')),
                         DataCell(Text(employee.employeeCode)),
-                        DataCell(Text(employee.fullName)),
+                        DataCell(_employeeName(employee)),
                         DataCell(
                           employee.requiresAttendance
                               ? Icon(
@@ -371,6 +351,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                               : const SizedBox.shrink(),
                         ),
                         DataCell(Text(employee.deviceCode ?? '-')),
+                        DataCell(Text(employee.cardNumber ?? '-')),
+                        const DataCell(Text('-')),
+                        const DataCell(Text('-')),
+                        const DataCell(Text('-')),
                       ],
                     );
                   })
@@ -395,10 +379,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
             borderRadius: BorderRadius.circular(tokens.radius),
           ),
           child: ListTile(
-            title: Text(
-              '${employee.employeeCode} - ${employee.fullName}',
-              style: tokens.tableStyle,
-            ),
+            title: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${employee.employeeCode} - ', style: tokens.tableStyle),
+              _employeeName(employee),
+            ]),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -406,6 +390,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
                   '${employee.departmentName ?? '-'} • รหัสที่เครื่อง: ${employee.deviceCode ?? '-'}',
                   style: tokens.tableStyle,
                 ),
+                Text('เลขที่บัตร: ${employee.cardNumber ?? '-'}', style: tokens.tableStyle),
                 if (employee.requiresAttendance)
                   Icon(
                     Icons.check,
@@ -428,7 +413,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
     );
   }
 
-  Widget _editorCard(EmployeeTimeSettingRecord employee) {
+  Widget _editorCard(EmployeeTimeSettingRecord employee, VoidCallback close) {
     return _card(
       _EmployeeTimeSettingsEditor(
         key: ValueKey(
@@ -437,8 +422,10 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
         ),
         employee: employee,
         onHistory: () => _showHistory(employee),
-        onCancel: () => setState(() => _selected = null),
-        onSave: _save,
+        onCancel: close,
+        onSave: (request) async {
+          if (await _save(employee, request) && mounted) close();
+        },
       ),
     );
   }
@@ -524,6 +511,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
     required String label,
     String? hint,
     Widget? prefix,
+    Widget? suffix,
   }) {
     final tokens = timeUiTokens;
     OutlineInputBorder border(Color color) => OutlineInputBorder(
@@ -534,6 +522,7 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
       labelText: label,
       hintText: hint,
       prefixIcon: prefix,
+      suffixIcon: suffix,
       isDense: true,
       border: border(tokens.borderColor),
       enabledBorder: border(tokens.borderColor),
@@ -558,68 +547,103 @@ class _EmployeeTimeSettingsPageState extends State<EmployeeTimeSettingsPage> {
     );
   }
 
-  Widget _filter<T>({
-    required String label,
-    required T value,
-    required Map<T, String> entries,
-    required ValueChanged<T?> onChanged,
-  }) {
-    final tokens = timeUiTokens;
-    final items = _uniqueDropdownItems(
-      entries.entries.map(
-        (entry) => DropdownMenuItem<T>(
-          value: entry.key,
-          child: Text(entry.value, style: tokens.inputStyle),
-        ),
-      ),
+  Widget _employeeName(EmployeeTimeSettingRecord employee) {
+    final full = employee.fullName.trim();
+    final nick = (employee.nickName ?? '').trim();
+    final showFull = _employeeNameDisplay != 'NICK' || nick.isEmpty;
+    final showNick = nick.isNotEmpty && (_employeeNameDisplay != 'FULL' || full.isEmpty);
+    return Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (showFull && full.isNotEmpty) Text(full),
+        if (showNick)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: timeUiTokens.primaryColor.withAlpha(25),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(nick),
+          ),
+        if (full.isEmpty && nick.isEmpty) const Text('-'),
+      ],
     );
-    final selectedValue = items.any((item) => item.value == value)
-        ? value
-        : null;
+  }
+
+  Widget _multiFilter(String label, Set<String> selected, Map<String, String> entries, {double width = 180}) {
+    final summary = selected.isEmpty ? 'ทั้งหมด' :
+        selected.map((value) => entries[value] ?? value).join(', ');
     return SizedBox(
-      width: 180,
-      child: DropdownButtonFormField<T>(
-        isExpanded: true,
-        initialValue: selectedValue,
-        style: tokens.inputStyle,
-        decoration: _inputDecoration(label: label),
-        items: items,
-        onChanged: onChanged,
+      width: width,
+      child: InkWell(
+        onTap: () async {
+          final draft = Set<String>.from(selected);
+          var query = '';
+          final result = await showDialog<Set<String>>(
+            context: context,
+            builder: (dialogContext) => StatefulBuilder(
+              builder: (dialogContext, update) => TimeActionDialog(
+                icon: Icons.search,
+                title: 'ค้นหา$label',
+                maxWidth: 450,
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      decoration: const InputDecoration(labelText: 'ค้นหา', prefixIcon: Icon(Icons.search)),
+                      onChanged: (value) => update(() => query = value.trim().toLowerCase()),
+                    ),
+                    SizedBox(
+                      height: 260,
+                      child: ListView(
+                        children: [
+                          CheckboxListTile(
+                            controlAffinity: ListTileControlAffinity.leading,
+                            activeColor: timeUiTokens.primaryColor,
+                            value: draft.isEmpty,
+                            title: const Text('ล้างค่าและแสดงทั้งหมด'),
+                            onChanged: (_) => update(draft.clear),
+                          ),
+                          for (final entry in entries.entries.where((entry) => entry.value.toLowerCase().contains(query)))
+                            CheckboxListTile(
+                              controlAffinity: ListTileControlAffinity.leading,
+                              activeColor: timeUiTokens.primaryColor,
+                              value: draft.contains(entry.key),
+                              title: Text(entry.value),
+                              onChanged: (checked) => update(() {
+                                if (checked == true) {
+                                  draft.add(entry.key);
+                                } else {
+                                  draft.remove(entry.key);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  OutlinedButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('ยกเลิก')),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, draft), child: const Text('ตกลง')),
+                ],
+              ),
+            ),
+          );
+          if (result != null && mounted) {
+            setState(() { selected..clear()..addAll(result); });
+            await _load(page: 1);
+          }
+        },
+        child: InputDecorator(
+          decoration: _inputDecoration(label: label, suffix: const Icon(Icons.search)),
+          child: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
       ),
     );
   }
 
-  Widget _organizationFilter({
-    required String label,
-    required int? value,
-    required List<EmployeeOrganizationOption> entries,
-    required ValueChanged<int?> onChanged,
-  }) {
-    final tokens = timeUiTokens;
-    final items = _uniqueDropdownItems<int?>([
-      const DropdownMenuItem<int?>(value: null, child: Text('ทั้งหมด')),
-      ...entries.map(
-        (entry) => DropdownMenuItem<int?>(
-          value: entry.id,
-          child: Text(entry.name, style: tokens.inputStyle),
-        ),
-      ),
-    ]);
-    final selectedValue = items.any((item) => item.value == value)
-        ? value
-        : null;
-    return SizedBox(
-      width: 180,
-      child: DropdownButtonFormField<int?>(
-        isExpanded: true,
-        initialValue: selectedValue,
-        style: tokens.inputStyle,
-        decoration: _inputDecoration(label: label),
-        items: items,
-        onChanged: onChanged,
-      ),
-    );
-  }
 }
 
 class _EmployeeTimeSettingsEditor extends StatefulWidget {
@@ -645,6 +669,7 @@ class _EmployeeTimeSettingsEditorState
     extends State<_EmployeeTimeSettingsEditor> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _deviceCode;
+  late final TextEditingController _cardNumber;
   late final TextEditingController _reason;
   late final TextEditingController _effectiveFromText;
   late bool _requiresAttendance;
@@ -655,6 +680,7 @@ class _EmployeeTimeSettingsEditorState
     super.initState();
     _requiresAttendance = widget.employee.requiresAttendance;
     _deviceCode = TextEditingController(text: widget.employee.deviceCode);
+    _cardNumber = TextEditingController(text: widget.employee.cardNumber);
     _reason = TextEditingController();
     _effectiveFrom = DateUtils.dateOnly(timeUiTokens.businessDate);
     _effectiveFromText = TextEditingController(
@@ -665,6 +691,7 @@ class _EmployeeTimeSettingsEditorState
   @override
   void dispose() {
     _deviceCode.dispose();
+    _cardNumber.dispose();
     _reason.dispose();
     _effectiveFromText.dispose();
     super.dispose();
@@ -677,6 +704,15 @@ class _EmployeeTimeSettingsEditorState
       initialDate: _effectiveFrom,
       firstDate: businessDate,
       lastDate: DateTime(businessDate.year + 5, 12, 31),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          datePickerTheme: Theme.of(context).datePickerTheme.copyWith(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+          ),
+        ),
+        child: child!,
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -732,17 +768,19 @@ class _EmployeeTimeSettingsEditorState
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('ต้องลงเวลาทำงาน', style: tokens.inputStyle),
-                      SizedBox(width: tokens.itemSpacing),
                       Switch.adaptive(
                         value: _requiresAttendance,
+                        activeColor: tokens.primaryColor,
                         onChanged: (value) =>
                             setState(() => _requiresAttendance = value),
                       ),
+                      SizedBox(width: tokens.itemSpacing),
+                      Text('ต้องลงเวลาทำงาน', style: tokens.inputStyle),
                     ],
                   ),
                   SizedBox(height: tokens.cardSpacing),
-                  TextFormField(
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: TextFormField(
                     controller: _deviceCode,
                     style: tokens.inputStyle,
                     maxLength: 100,
@@ -757,7 +795,16 @@ class _EmployeeTimeSettingsEditorState
                       label: 'รหัสที่เครื่อง',
                       hint: 'รหัสในเครื่อง',
                     ),
-                  ),
+                  )),
+                  SizedBox(width: tokens.itemSpacing),
+                  Expanded(child: TextFormField(
+                    controller: _cardNumber,
+                    style: tokens.inputStyle,
+                    maxLength: 100,
+                    buildCounter: (context, {required currentLength, maxLength, required isFocused}) => null,
+                    decoration: _decoration(label: 'เลขที่บัตร'),
+                  )),
+                  ]),
                   SizedBox(height: tokens.cardSpacing + 8),
                   TextFormField(
                     controller: _effectiveFromText,
@@ -875,6 +922,8 @@ class _EmployeeTimeSettingsEditorState
       EmployeeTimeSettingsUpdate(
         requiresAttendance: _requiresAttendance,
         deviceCode: _deviceCode.text,
+        cardNumber: _cardNumber.text,
+        cardRowVersion: widget.employee.cardRowVersion,
         effectiveFrom: _effectiveFrom,
         reason: _reason.text,
         requirementRowVersion: widget.employee.requirementRowVersion,
