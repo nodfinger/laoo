@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>กำหนดเวลามาตรฐานงานจัดซื้อ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px Tahoma, Arial, sans-serif; background: #f6f8fa; color: #263238; }
+    header { padding: 16px 24px; background: white; border-bottom: 1px solid #dce6e8; color: #0095a5; }
+    .layout { display: flex; min-height: 100vh; }
+    aside { width: 235px; padding: 20px 12px; background: white; flex-shrink: 0; }
+    aside div { padding: 12px; }
+    aside .active { background: #e4f3f4; color: #008f9d; border-radius: 4px; }
+    main { min-width: 0; flex: 1; padding: 12px; }
+    .card { background: white; border-radius: 4px; padding: 20px; margin-bottom: 10px; }
+    h1 { font-size: 20px; margin: 0; } h2 { font-size: 17px; margin: 0; }
+    .tabs { display: flex; flex-wrap: wrap; background: white; margin-bottom: 10px; }
+    .tab { padding: 15px; color: #008e9e; border: 0; background: white; font: inherit; }
+    .tab.active { background: #e3f3f4; border-radius: 4px; }
+    .heading { padding-bottom: 12px; border-bottom: 1px solid #d6e0e1; }
+    .hint { color: #65767d; font-size: 14px; margin: 12px 0; }
+    .row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(90px, 150px) 130px; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid #e4ebec; }
+    .row:last-child { border-bottom: 0; }
+    input, select { width: 100%; height: 44px; border: 1px solid #cadadd; border-radius: 4px; background: white; padding: 8px; font: inherit; color: #263238; }
+    .actions { display: flex; justify-content: flex-end; padding-top: 16px; }
+    .save { border: 0; border-radius: 4px; background: #0097a7; color: white; font: inherit; padding: 12px 24px; cursor: pointer; }
+    .sample { color: #687b7e; font-size: 13px; float: right; }
+    .employee-select { max-width: 420px; margin: 12px 0; }
+    .secondary { border: 1px solid #9bb3b5; border-radius: 4px; background: white; color: #008e9e; font: inherit; padding: 10px 16px; cursor: pointer; }
+    @media(max-width: 700px) { aside { display: none; } .row { grid-template-columns: 1fr 1fr; } .row label { grid-column: 1 / -1; } }
+  </style>
+</head>
+<body>
+  <header><strong>▣ &nbsp; Royal plus</strong><span class="sample">แบบร่าง HTML · ไม่มีการบันทึกข้อมูลจริง</span></header>
+  <div class="layout">
+    <aside><div>ระบบจัดซื้อ</div><div class="active">กำหนดค่าระบบ</div><div>ใบแจ้งความต้องการสินค้า</div><div>งานจัดซื้อ / งานรับผิดชอบ</div></aside>
+    <main>
+      <section class="card"><h1>กำหนดค่าระบบ</h1></section>
+      <nav class="tabs"><button class="tab">กำหนดความรับผิดชอบ</button><button class="tab">การเข้าถึงข้อมูล</button><button class="tab">กำหนดการอนุมัติ</button><button class="tab active">เวลามาตรฐาน</button></nav>
+      <section class="card">
+        <h2 class="heading">เวลามาตรฐานรวมทั้งงาน</h2>
+        <p class="hint">กำหนดเวลาเป้าหมายของงานจัดซื้อทั้งรายการ ตั้งแต่ผ่านอนุมัติจนปิดงาน</p>
+        <div class="row"><label for="total">เวลามาตรฐานรวม</label><input id="total" type="number" min="0" step="any" placeholder="ระบุเวลา"><select id="total-unit" aria-label="หน่วยเวลารวม"><option>ชั่วโมง</option><option>วัน</option></select></div>
+      </section>
+      <section class="card">
+        <h2 class="heading">กำหนดเวลารายพนักงาน</h2>
+        <p class="hint">พนักงานในฝ่ายและแผนกที่รับผิดชอบหลัก ใช้เวลามาตรฐานรวมส่วนกลางเป็นค่าเริ่มต้น และปรับรายบุคคลได้</p>
+        <div id="employee-work"></div>
+      </section>
+      <section class="card">
+        <h2 class="heading">เวลามาตรฐานแต่ละสถานะ</h2>
+        <p class="hint">ค่าส่วนกลางสำหรับแต่ละสถานะหลังอนุมัติ เลือกหน่วยเป็นนาที ชั่วโมง หรือวัน</p>
+        <div id="work"></div>
+      </section>
+      <section class="card actions"><button class="save" onclick="alert('แบบร่างสำหรับตรวจหน้าจอ ยังไม่บันทึกข้อมูลจริง')">บันทึก</button></section>
+    </main>
+  </div>
+  <script>
+    function addRows(target, names, units = ['นาที', 'ชั่วโมง', 'วัน']) {
+      const container = document.getElementById(target);
+      names.forEach((name, index) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const label = document.createElement('label');
+        const id = target + '-' + index;
+        label.htmlFor = id;
+        label.textContent = name;
+        const input = document.createElement('input');
+        input.id = id;
+        input.type = 'number';
+        input.min = '0';
+        input.step = 'any';
+        input.placeholder = 'ระบุเวลา';
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', 'หน่วยเวลา ' + name);
+        units.forEach(value => select.add(new Option(value, value)));
+        row.append(label, input, select);
+        container.append(row);
+      });
+    }
+    addRows('work', ['รับงาน', 'กำหนดผู้รับผิดชอบ', 'เริ่มงาน', 'ปิดงาน']);
+    addRows('employee-work', ['จอย (ตัวอย่าง)', 'ไอซ์ (ตัวอย่าง)'], ['ชั่วโมง', 'วัน']);
+    const total = document.getElementById('total');
+    const totalUnit = document.getElementById('total-unit');
+    const employeeRows = document.querySelectorAll('#employee-work .row');
+    function syncCentral() {
+      employeeRows.forEach(row => {
+        if (row.dataset.custom !== 'true') {
+          row.querySelector('input').value = total.value;
+          row.querySelector('select').value = totalUnit.value;
+        }
+      });
+    }
+    employeeRows.forEach(row => {
+      row.querySelector('input').addEventListener('input', () => row.dataset.custom = 'true');
+      row.querySelector('select').addEventListener('change', () => row.dataset.custom = 'true');
+    });
+    total.addEventListener('input', syncCentral);
+    totalUnit.addEventListener('change', syncCentral);
+    syncCentral();
+  </script>
+</body>
+</html>

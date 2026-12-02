@@ -58,6 +58,12 @@ BEGIN
  INSERT dbo.TDSTDocumentWork(CompanyID,MenuCode,DocumentID,StateJson,Revision,UpdatedBy) VALUES(@company,@menu,@id,@state,0,@user);
  INSERT dbo.TDSTDocumentWorkHistory(CompanyID,MenuCode,DocumentID,Revision,EventCode,ActorUserID,StateJson,PolicyJson)
  VALUES(@company,@menu,@id,0,'APPROVED',@user,@state,@policy);
+ IF @menu='69002'
+ UPDATE dbo.TDSTDocumentWorkHistory
+ SET StateJson=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(StateJson,'$.TimingVersion',1),'$.StageStandards',
+   JSON_QUERY((SELECT JSON_QUERY(SettingsJson,'$.stages') FROM dbo.TDAPPurchaseStandardTime WHERE CompanyID=@company))),
+   '$.TimeSettings',JSON_QUERY((SELECT SettingsJson FROM dbo.TDAPPurchaseStandardTime WHERE CompanyID=@company)))
+ WHERE CompanyID=@company AND MenuCode=@menu AND DocumentID=@id AND Revision=0;
 END;
 """;
         Add(command, "@company", companyId); Add(command, "@menu", menuCode); Add(command, "@id", documentId);
@@ -67,10 +73,26 @@ END;
     }
 
     public static State Apply(State state, IReadOnlyCollection<string> policy, string action,
-        long requesterUserId, long actorUserId, long? assigneeUserId = null, int? score = null, bool teamAssignment = false, bool requesterProxy = false, bool workerProxy = false)
+        long requesterUserId, long actorUserId, long? assigneeUserId = null, int? score = null, bool teamAssignment = false, bool requesterProxy = false, bool workerProxy = false, bool evaluationAfterClose = false)
     {
         if (requesterUserId <= 0 || actorUserId <= 0) throw new InvalidOperationException("ไม่พบผู้ทำรายการ");
         action = action.Trim().ToUpperInvariant();
+        if (evaluationAfterClose && action == "EVALUATE")
+        {
+            if ((actorUserId != requesterUserId && !requesterProxy) || state.Status != "COMPLETED" ||
+                (!policy.Contains(SendEvaluation) && !policy.Contains("EVALUATE_LATER")) ||
+                (policy.Contains("ACKNOWLEDGED") && !state.Done.Contains("ACKNOWLEDGED")) ||
+                state.EvaluationCompleted || score is < 1 or > 5 or null)
+                throw new InvalidOperationException("ประเมินได้หลังปิดงานและรับทราบตามขั้นตอนที่กำหนด");
+            return state with { EvaluationCompleted = true, Done = [..state.Done, "EVALUATE"] };
+        }
+        if (evaluationAfterClose && action == "REQUESTER_RETURN" && state.Status == "COMPLETED" &&
+            policy.Contains("ACKNOWLEDGED") && !state.Done.Contains("ACKNOWLEDGED") &&
+            state.ResponsibleUserId is > 0 && (actorUserId == requesterUserId || requesterProxy))
+            return state with {
+                Status = "RETURNED", ResumeStatus = "IN_PROGRESS", EvaluationCompleted = false,
+                Done = state.Done.Where(step => step is not ("FINISH_WORK" or "COMPLETED" or "REQUESTER_CLOSE" or "ACKNOWLEDGED" or "EVALUATE" or "SAVE_WORK")).ToArray()
+            };
         if (policy.Contains("FINISH_WORK"))
         {
             bool ready = state.Done.Contains("FINISH_WORK");
@@ -82,18 +104,18 @@ END;
                     Done = state.Done.Where(step => step is not ("FINISH_WORK" or "EVALUATE")).ToArray() };
             if ((action == "REQUESTER_CLOSE" && requesterCloses && (actorUserId == requesterUserId || requesterProxy) ||
                  action == "COMPLETED" && !requesterCloses && (actorUserId == state.ResponsibleUserId || workerProxy)) &&
-                ready && !closed && policy.Contains(SendEvaluation) && !state.EvaluationCompleted)
+                ready && !closed && !evaluationAfterClose && policy.Contains(SendEvaluation) && !state.EvaluationCompleted)
                 throw new InvalidOperationException("กรุณาประเมินผลก่อนปิดงาน");
-            if (action=="EVALUATE" && evaluation && ready && (actorUserId==requesterUserId || requesterProxy) && !state.EvaluationCompleted && score is >=1 and <=5)
+            if (action=="EVALUATE" && evaluation && ready && (!evaluationAfterClose || (closed && (!policy.Contains("ACKNOWLEDGED") || state.Done.Contains("ACKNOWLEDGED")))) && (actorUserId==requesterUserId || requesterProxy) && !state.EvaluationCompleted && score is >=1 and <=5)
                 return state with {Status=closed?"COMPLETED":"EVALUATED",EvaluationCompleted=true,Done=[..state.Done,action]};
             if ((action=="REQUESTER_CLOSE" && requesterCloses && (actorUserId==requesterUserId || requesterProxy) ||
                  action=="COMPLETED" && !requesterCloses && (actorUserId==state.ResponsibleUserId || workerProxy)) &&
-                 ready && !closed && (!policy.Contains(SendEvaluation) || state.EvaluationCompleted))
+                 ready && !closed && (evaluationAfterClose || !policy.Contains(SendEvaluation) || state.EvaluationCompleted))
                 return state with {Status="COMPLETED",Done=[..state.Done,action]};
             if (action=="FINISH_WORK" && !ready && !closed && state.Status is not ("PAUSED" or "RETURNED") &&
                 (state.ResponsibleUserId==null || state.ResponsibleUserId==actorUserId || workerProxy) &&
                 new[]{"RECEIVE_WORK","ASSIGN_RESPONSIBILITY","START_WORK"}.All(step=>!policy.Contains(step)||state.Done.Contains(step)))
-                return state with {Status=evaluation?"WAITING_EVALUATION":"WORK_FINISHED",ResponsibleUserId=state.ResponsibleUserId??actorUserId,Done=[..state.Done,action]};
+                return state with {Status=evaluation && !evaluationAfterClose?"WAITING_EVALUATION":"WORK_FINISHED",ResponsibleUserId=state.ResponsibleUserId??actorUserId,Done=[..state.Done,action]};
             if (action is "FINISH_WORK" or "COMPLETED" or "REQUESTER_CLOSE" or "EVALUATE" or "SEND_EVALUATION" or "EVALUATE_LATER" || ready && action!="ACKNOWLEDGED")
                 throw new InvalidOperationException("ไม่สามารถดำเนินการในขั้นตอนนี้");
         }
@@ -107,7 +129,7 @@ END;
         }
         if (action == "ACKNOWLEDGED")
         {
-            if ((!requesterProxy && actorUserId != requesterUserId) || state.Status != "COMPLETED" || !policy.Contains(action) || state.Done.Contains(action))
+            if ((!requesterProxy && actorUserId != requesterUserId) || state.Status != "COMPLETED" || !policy.Contains(action) || policy.Contains("REQUESTER_CLOSE") || state.Done.Contains(action))
                 throw new InvalidOperationException("รับทราบได้โดยผู้ขอหลังปิดงานเท่านั้น");
             return state with { Done = [..state.Done, action] };
         }
@@ -128,7 +150,7 @@ END;
         if (action == "SAVE_WORK")
         {
             if (!policy.Contains(CloseOnSave)) throw new InvalidOperationException("ไม่ได้กำหนดบันทึกพร้อมปิดงาน");
-            return state with { Status = policy.Contains(SendEvaluation) ? "WAITING_EVALUATION" : "COMPLETED",
+            return state with { Status = policy.Contains(SendEvaluation) && !evaluationAfterClose ? "WAITING_EVALUATION" : "COMPLETED",
                 ResponsibleUserId = state.ResponsibleUserId ?? actorUserId,
                 EvaluationCompleted = false, Done = [..state.Done, action] };
         }

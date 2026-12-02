@@ -69,7 +69,7 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
       else if (evaluation == 'SEND_EVALUATION')
         'ผู้รับผิดชอบปิดงาน',
       if (closer != 'REQUESTER_CLOSE' && purchaseSteps.contains('ACKNOWLEDGED'))
-        'รับทราบ',
+        'รับทราบ (ผู้ขอ)',
     ];
     Widget choice(
       String title,
@@ -127,7 +127,11 @@ class PostApprovalEventsDialogState extends State<PostApprovalEventsDialog> {
                           !(code == 'ACKNOWLEDGED' &&
                               closer == 'REQUESTER_CLOSE') &&
                           purchaseSteps.contains(code),
-                      title: Text(labels[code]!),
+                      title: Text(
+                        code == 'ACKNOWLEDGED'
+                            ? 'รับทราบ (ผู้ขอ)'
+                            : labels[code]!,
+                      ),
                       controlAffinity: ListTileControlAffinity.leading,
                       activeColor: workspaceThemeController.value.primary,
                       onChanged:

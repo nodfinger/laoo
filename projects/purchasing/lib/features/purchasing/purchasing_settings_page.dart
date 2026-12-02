@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'purchasing_feature_host.dart';
 import 'purchasing_route_contract.dart';
+import 'purchasing_standard_time_page.dart';
 
 class PurchasingSettingsPage extends StatefulWidget {
   const PurchasingSettingsPage({super.key});
@@ -13,17 +14,29 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
   late final JsonApiClient api;
   List<Map<String, dynamic>> units = [], employees = [], assignments = [];
   int? selectedUnit, department;
+  int selectedTab = 0;
+  late final Future<dynamic> approvalAvailability;
+  Widget? accessPanel;
+  final pendingAssignments = <int, Set<int>>{};
+  late final caption = resolvePurchasingMenuTitle(
+    PurchasingMenuCodes.settings,
+    'กำหนดค่าระบบ',
+  );
+  bool primaryDirty = false;
   String search = '';
   bool loading = true, saving = false, canEdit = false;
   Set<int> selected = {};
   int? primaryDivision;
   Set<int> primaryDepartments = {};
-  bool primaryLoading = true, primarySaving = false, primaryLoaded = false;
+  bool primaryLoading = true, primaryLoaded = false;
 
   @override
   void initState() {
     super.initState();
     api = createPurchasingApiClient();
+    approvalAvailability = api.get(
+      '/api/company/approval-assignment/purchasing-availability',
+    );
     load();
     loadPrimary();
   }
@@ -50,31 +63,6 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
         message: 'โหลดหน่วยงานหลักไม่สำเร็จ',
         error: true,
       );
-    }
-  }
-
-  Future<void> savePrimary() async {
-    if (primaryDivision == null) return;
-    setState(() => primarySaving = true);
-    try {
-      await api.put(
-        '/api/purchasing/responsibility/primary-organization',
-        body: {
-          'divisionId': primaryDivision,
-          'departmentIds': primaryDepartments.toList(),
-        },
-      );
-      if (mounted)
-        showPurchasingMessage(context, message: 'บันทึกหน่วยงานหลักแล้ว');
-    } catch (_) {
-      if (mounted)
-        showPurchasingMessage(
-          context,
-          message: 'บันทึกหน่วยงานหลักไม่สำเร็จ',
-          error: true,
-        );
-    } finally {
-      if (mounted) setState(() => primarySaving = false);
     }
   }
 
@@ -163,6 +151,7 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
     );
     if (!mounted || result == null || result == primaryDivision) return;
     setState(() {
+      primaryDirty = true;
       primaryDivision = result;
       primaryDepartments.clear();
     });
@@ -221,23 +210,39 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
 
   void selectUnit(int? id) {
     selectedUnit = id;
-    selected = assignments
-        .where((a) => a['unitId'] == id)
-        .map((a) => (a['employeeId'] as num).toInt())
-        .toSet();
+    selected =
+        pendingAssignments[id] ??
+        assignments
+            .where((a) => a['unitId'] == id)
+            .map((a) => (a['employeeId'] as num).toInt())
+            .toSet();
   }
 
   int assignmentCount(int unitId) =>
+      pendingAssignments[unitId]?.length ??
       assignments.where((assignment) => assignment['unitId'] == unitId).length;
 
   Future<void> save() async {
     if (selectedUnit == null) return;
     setState(() => saving = true);
     try {
-      await api.put(
-        '/api/purchasing/responsibility/$selectedUnit',
-        body: selected.toList(),
-      );
+      if (primaryDirty) {
+        await api.put(
+          '/api/purchasing/responsibility/primary-organization',
+          body: {
+            'divisionId': primaryDivision,
+            'departmentIds': primaryDepartments.toList(),
+          },
+        );
+        primaryDirty = false;
+      }
+      for (final unit in pendingAssignments.keys.toList()) {
+        await api.put(
+          '/api/purchasing/responsibility/$unit',
+          body: pendingAssignments[unit]!.toList(),
+        );
+        pendingAssignments.remove(unit);
+      }
       if (!mounted) return;
       showPurchasingMessage(context, message: 'บันทึกผู้รับผิดชอบแล้ว');
       await load();
@@ -286,14 +291,109 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
             margin: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                'กำหนดความรับผิดชอบ',
-                style: purchasingUiTokens.captionStyle,
+              child: FutureBuilder<String>(
+                future: caption,
+                builder: (_, s) => Text(
+                  s.data ?? 'กำหนดค่าระบบ',
+                  style: purchasingUiTokens.captionStyle,
+                ),
               ),
             ),
           ),
           const SizedBox(height: 12),
-          if (loading)
+          Card(
+            child: Row(
+              children: [
+                for (final tab in [0, 1, 2, 3])
+                  TextButton(
+                    onPressed: () => setState(() => selectedTab = tab),
+                    style: TextButton.styleFrom(
+                      backgroundColor: selectedTab == tab
+                          ? primary.withValues(alpha: .12)
+                          : null,
+                    ),
+                    child: Text(
+                      [
+                        'กำหนดความรับผิดชอบ',
+                        'การเข้าถึงข้อมูล',
+                        'กำหนดการอนุมัติ',
+                        'เวลามาตรฐาน',
+                      ][tab],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (selectedTab == 1 || accessPanel != null)
+            Offstage(
+              offstage: selectedTab != 1,
+              child: accessPanel ??=
+                  (purchasingAccessBuilder == null
+                      ? null
+                      : Column(
+                          children: [
+                            for (final code in ['69002', '69003'])
+                              purchasingAccessBuilder!(code),
+                          ],
+                        )) ??
+                  const Text('ไม่สามารถเปิดการเข้าถึงข้อมูลได้'),
+            ),
+          if (selectedTab == 2)
+            FutureBuilder<dynamic>(
+              future: approvalAvailability,
+              builder: (context, snapshot) {
+                if (!snapshot.hasData && !snapshot.hasError)
+                  return const Center(child: CircularProgressIndicator());
+                if (snapshot.hasError)
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('????????????????????????????????????????'),
+                    ),
+                  );
+                if (snapshot.data is! Map || snapshot.data['enabled'] != true)
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('????????????????????????????????????'),
+                    ),
+                  );
+                return SizedBox(
+                  height: (MediaQuery.sizeOf(context).height - 220).clamp(
+                    300.0,
+                    double.infinity,
+                  ),
+                  child:
+                      purchasingApprovalBuilder?.call() ??
+                      const Text('???????????????????????????????????'),
+                );
+              },
+            )
+          else if (selectedTab == 3)
+            if (!primaryLoading && !primaryLoaded)
+              Card(
+                child: ListTile(
+                  title: const Text('โหลดหน่วยงานหลักไม่สำเร็จ'),
+                  trailing: TextButton(
+                    onPressed: () {
+                      setState(() => primaryLoading = true);
+                      loadPrimary();
+                    },
+                    child: const Text('ลองใหม่'),
+                  ),
+                ),
+              )
+            else
+              PurchasingStandardTimePage(
+                api: api,
+                employees: employees,
+                departmentIds: primaryDepartments,
+                canEdit: canEdit,
+                ready: !loading && primaryLoaded,
+              )
+          else if (selectedTab == 1)
+            const SizedBox.shrink()
+          else if (loading)
             const Center(child: CircularProgressIndicator())
           else
             LayoutBuilder(
@@ -387,7 +487,7 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                             initialValue:
                                 '${divisions.where((unit) => unit['id'] == primaryDivision).firstOrNull?['name'] ?? ''}',
                             readOnly: true,
-                            enabled: canEdit && !primarySaving,
+                            enabled: canEdit && !saving,
                             decoration: const InputDecoration(
                               labelText: 'ฝ่ายที่รับผิดชอบหลัก',
                               suffixIcon: Icon(Icons.search),
@@ -410,9 +510,10 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                                 contentPadding: EdgeInsets.zero,
                                 title: Text('${unit['name']}'),
                                 value: primaryDepartments.contains(unit['id']),
-                                onChanged: !canEdit || primarySaving
+                                onChanged: !canEdit || saving
                                     ? null
                                     : (value) => setState(() {
+                                        primaryDirty = true;
                                         final id = (unit['id'] as num).toInt();
                                         if (value == true) {
                                           primaryDepartments.add(id);
@@ -421,20 +522,6 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                                         }
                                       }),
                               ),
-                          const Divider(),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: FilledButton.icon(
-                              onPressed:
-                                  canEdit &&
-                                      !primarySaving &&
-                                      primaryDivision != null
-                                  ? savePrimary
-                                  : null,
-                              icon: const Icon(Icons.save_outlined),
-                              label: const Text('บันทึก'),
-                            ),
-                          ),
                         ],
                       ],
                     ),
@@ -511,13 +598,28 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                             controlAffinity: ListTileControlAffinity.leading,
                             title: Row(
                               children: [
-                                Expanded(child: Text('${e['name']}')),
-                                const SizedBox(width: 12),
                                 Flexible(
                                   child: Text(
-                                    '${e['department']}',
+                                    '${e['name']}',
                                     overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.right,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: primary.withValues(alpha: .12),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '${e['department']}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: primary),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -533,6 +635,8 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                                     } else {
                                       selected.remove(id);
                                     }
+                                    pendingAssignments[selectedUnit!] =
+                                        selected;
                                   }),
                           ),
                           const Divider(height: 1, thickness: .6),

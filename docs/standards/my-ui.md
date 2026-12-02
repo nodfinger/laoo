@@ -1,3 +1,7 @@
+Popup ??????????????????????????????????????????? ???????????? Caption ???????????????????????????????? ??????????????????????????????????????????????????????? Footer
+
+??????????????? (SLIDE) ?????????????????????????????? ?????????????????? ?????????????????????????????? User Style
+
 ﻿# my-ui — มาตรฐานหน้าจอ LAOO
 
 Card รอดำเนินการหน้าแรกหลัง Login แสดงกลุ่มเอกสารมีกรอบมุม 4px เปิดกลุ่มเริ่มต้น พร้อมป้ายจำนวนเอกสารสีตาม User Style และเส้นคั่นแต่ละเอกสาร; ค่าเดินทางแสดงวันที่จัดทำ วันที่เวลาส่งอนุมัติ ผู้รออนุมัติ หรือสถานะและเหตุผล พร้อมปุ่มรายละเอียดและดำเนินการฝั่งขวาตามสิทธิ์.
@@ -94,6 +98,7 @@ Card หัวข้อแบบย่อและขยายในหน้า
 ## 2. สี พื้นผิว ระยะ และตัวอักษร
 
 - พื้น Workspace ใช้ `LaooColors.background` (`#F8F9FB`); Card ทั่วไปพื้นขาว ไม่มีกรอบสีหรือเงา และมุม `LaooRadius.xs` (`4px`). Popup พื้นขาวเสมอ; Popup ลบมีกรอบ Error/Delete เป็นข้อยกเว้น. ไม่ hardcode `Colors.green`, `Colors.blue` หรือ Primary/Surface/Text/Border Hex ใน Feature Page.
+- ค่าเริ่มต้น User Style ใช้ Teal Blue (`STYLE32`) เมื่อผู้ใช้ยังไม่ได้กำหนดสีหรือรหัสสีไม่ถูกต้อง โดยใช้สีที่ผู้ใช้บันทึกไว้เมื่อมีค่า.
 - Primary, Icon, Focus, Selection, Cursor, Switch, Checkbox, Radio และปุ่ม Action อ่านจาก `workspaceThemeController.value`/User Profile Theme ผ่าน Semantic Token กลาง; เปลี่ยน Style แล้วต้องอัปเดตทันทีเฉพาะ User นั้น. Error/Delete/Warning/Disabled ใช้ Semantic Status Token ไม่ใช้ Primary แทน. ข้อความข้อมูลใช้ Semantic Text Color; เส้นคั่นทั่วไปใช้ `LaooColors.border` หรือ Semantic Border ตามชนิดหน้าจอ.
 - Content ทั่วไปเว้นขอบบน/ซ้าย/ขวา `LaooLayout.cardMargin` (`10px`); **หน้ารายการ** เว้น `24px` รอบ Content และลดบนจอเล็กเพื่อไม่ให้ Overflow. ห้ามซ้อน Padding ของ Shell กับหน้าจอจนระยะจริงเกินค่า. Card/Section ทั่วไปและ Card รายการห่างกัน `8px` โดยกำหนด margin ของ `Card` เป็นศูนย์เมื่อจำเป็น ไม่พึ่ง default margin. Padding ภายใน Card ทั่วไปใช้ `LaooLayout.cardPadding` (`10px`); ค่าเฉพาะ Caption, Filter, Result และ Pagination อยู่ในหัวข้อถัดไป.
 - Font หลัก `NotoSansThai` ที่ Bundle มากับแอป; fallback `Noto Sans Thai`, `Tahoma`, `Arial`. ใช้ `LaooTypography` และ Theme กลาง ไม่กระจาย `fontFamily`/`fontSize` ใน Feature. Caption หลักทุกขนาดจอ `18px`, `w700`, line height ประมาณ `1.3`, สี `LaooColors.pageCaption` (ดำ); ไอคอน Caption ใช้ Primary. หัวข้อย่อย `16px/w600–w700`; Label ทั่วไป `16px`; ข้อความทั่วไปใน Popup/Table/ComboBox `14px`; Hint/Validation/หมายเหตุ `12px`.
@@ -466,3 +471,11 @@ Card หัวข้อแบบย่อและขยายในหน้า
 Card สถานะก่อนและหลังอนุมัติในหน้าติดตามงานและงานจัดซื้อ ใช้สีแดงอ่อนกับชื่อ ไอคอน และจำนวนของสถานะตีกลับและพักหรือหยุดชั่วคราว
 คะแนนประเมิน 1–5 ในหน้าดำเนินงานแสดงเป็นปุ่มเรียงแนวนอน มีไอคอนดาวและคะแนนแต่ละระดับ ปุ่มที่เลือกใช้พื้นสีอ่อนและกรอบตาม User Style พร้อมข้อความคะแนนที่เลือก
 หน้ากำหนดเหตุการณ์หลังอนุมัติของงานจัดซื้อ เมื่อผู้ขอเป็นผู้ปิดงานให้ยกเลิกและปิดการเลือก รับทราบ
+## มาตรฐานพัฒนาหน้าจอจาก HTML Prototype
+
+- ให้ HTML Prototype ที่ผู้ใช้อนุมัติเป็นแหล่งอ้างอิงหลักสำหรับหน้าจอจริง ก่อนพัฒนาให้อ่าน HTML, CSS และ JavaScript ทั้งหมด และจัดทำ Design Specification จากต้นแบบก่อนเริ่มเขียนหน้าจอ
+- ตรวจ Layout ตำแหน่ง ขนาด สี พื้นหลัง Font และ Font Size, Padding และ Margin, Border, Radius และ Shadow, Icon และ Button, ตาราง เมนู Navigation, Responsive Behavior และสถานะ Hover, Active, Selected และ Disabled
+- ใช้ Design Specification กับหน้าจอจริงตามต้นแบบ รักษาองค์ประกอบ รายละเอียด ตำแหน่ง Responsive Behavior และ Interaction โดยใช้ Design Tokens ร่วมกันสำหรับสี ฟอนต์ ระยะห่างและขนาด ปรับโครงสร้างภายในตาม Framework ได้โดยรักษาผลลัพธ์ที่ผู้ใช้เห็น
+- ห้ามเปลี่ยนแบบ ตัดองค์ประกอบ ลดรายละเอียด หรือออกแบบใหม่โดยไม่ได้รับอนุญาต และห้ามพัฒนาจาก Screenshot เพียงอย่างเดียวเมื่อสามารถตรวจ HTML/CSS ต้นฉบับได้
+- หลังพัฒนาให้เปิดต้นแบบและหน้าจอจริง จับ Screenshot ที่ขนาดหน้าจอเดียวกัน เปรียบเทียบและแก้ความแตกต่างจนใกล้เคียงต้นแบบมากที่สุด ตรวจหน้าตา UI ก่อนรายงานงานสำเร็จ
+- หากข้อจำกัดทางเทคนิคทำให้ทำเหมือนต้นแบบไม่ได้ ให้รายงานข้อจำกัดและเสนอทางเลือกก่อนแก้ไข

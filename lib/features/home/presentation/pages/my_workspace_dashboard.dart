@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart'
+    show DocumentWorkflowDialog;
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -347,31 +349,28 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
   }
 
   Future<void> _loadPurchasePending() async {
-    try {
-      final data =
-          await _api.get('/api/company/purchase-approval/my-pending') as Map;
-      final items = (data['items'] as List? ?? const [])
-          .whereType<Map>()
-          .map((x) => Map<String, dynamic>.from(x))
-          .toList();
-      if (mounted)
-        setState(() {
-          _purchasePending = items;
-          _purchasePendingError = false;
-        });
-    } on ApiException catch (e) {
-      if (mounted)
-        setState(() {
-          _purchasePending = [];
-          _purchasePendingError = !e.isForbidden && !e.isNotFound;
-        });
-    } catch (_) {
-      if (mounted)
-        setState(() {
-          _purchasePending = [];
-          _purchasePendingError = true;
-        });
+    final items = <Map<String, dynamic>>[];
+    var hasError = false;
+    for (final endpoint in ['my-pending', 'my-returned-work']) {
+      try {
+        final data =
+            await _api.get('/api/company/purchase-approval/$endpoint') as Map;
+        items.addAll(
+          (data['items'] as List? ?? const []).whereType<Map>().map(
+            Map<String, dynamic>.from,
+          ),
+        );
+      } on ApiException catch (e) {
+        if (!e.isForbidden && !e.isNotFound) hasError = true;
+      } catch (_) {
+        hasError = true;
+      }
     }
+    if (mounted)
+      setState(() {
+        _purchasePending = items;
+        _purchasePendingError = hasError;
+      });
   }
 
   Future<void> _purchasePendingAction(
@@ -525,6 +524,38 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     );
   }
 
+  Future<void> _openPendingWork(
+    Map<String, dynamic> item,
+    String menuCode,
+  ) async {
+    final path = '/api/document-workflow/$menuCode/${item['id']}';
+    final task = item['taskId'];
+    final worker = item['status'] == 'WORK_RETURNED';
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => DocumentWorkflowDialog(
+        documentNumber: item['number']?.toString(),
+        load: () => _api.get(
+          path,
+          query: {
+            if (task != null) 'taskId': '$task',
+            if (worker) 'responsibleQueue': 'true',
+          },
+        ),
+        read: (query) => _api.get(
+          path,
+          query: {...query, if (worker) 'responsibleQueue': 'true'},
+        ),
+        perform: (body) => _api.post('$path/actions', body: body),
+        onSuccess: () => showTimedSnackBar(context, message: 'ทำรายการสำเร็จ'),
+        onMessage: (message, error) =>
+            showTimedSnackBar(context, message: message, error: error),
+      ),
+    );
+    if (mounted) await _loadPending();
+  }
+
   Widget _purchasePendingItem(Map<String, dynamic> item) {
     final status = item['status'];
     final label = switch (status) {
@@ -543,28 +574,49 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _documentHeading(item),
-                Text(
-                  'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
-                ),
-                if (status == 'PENDING')
-                  Text(
-                    'รออนุมัติ: ${item['approverName']?.toString().trim().isNotEmpty == true ? item['approverName'] : 'ไม่พบผู้อนุมัติ'}',
-                  )
-                else ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _pendingStatusBadge(label),
-                      Text(
-                        '${item['actionBy'] ?? '–'} · ${_approvalDate(item['actionAt'])}',
-                      ),
-                    ],
+                if (status == 'WAITING_ACKNOWLEDGEMENT' ||
+                    status == 'WORK_RETURNED') ...[
+                  Text('รายการ: ${item['taskName'] ?? '-'}'),
+                  _pendingStatusBadge(
+                    status == 'WORK_RETURNED' ? 'ตีกลับ' : 'รอรับทราบ',
+                    error: status == 'WORK_RETURNED',
                   ),
+                  if (status == 'WORK_RETURNED' && item['reason'] != null)
+                    Text('เหตุผล: ${item['reason']}'),
+                ] else ...[
                   Text(
-                    'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                    'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
                   ),
+                  if (status == 'PENDING')
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _pendingStatusBadge('รออนุมัติ'),
+                        Text(
+                          item['approverName']?.toString().trim().isNotEmpty ==
+                                  true
+                              ? '${item['approverName']}'
+                              : 'ไม่พบผู้อนุมัติ',
+                        ),
+                      ],
+                    )
+                  else ...[
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _pendingStatusBadge(label, error: true),
+                        Text(
+                          '${item['actionBy'] ?? '–'} · ${_approvalDate(item['actionAt'])}',
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -572,7 +624,14 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _detailLink(() => _viewPurchasePendingDetail(item)),
+              if (status == 'WAITING_ACKNOWLEDGEMENT' ||
+                  status == 'WORK_RETURNED')
+                _detailLink(
+                  () => _openPendingWork(item, '69002'),
+                  label: 'ดำเนินการ',
+                )
+              else
+                _detailLink(() => _viewPurchasePendingDetail(item)),
               if (item['canResume'] == true || item['canReopen'] == true)
                 _detailLink(
                   () => item['canResume'] == true
@@ -612,21 +671,39 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _documentHeading(item),
-                Text(
-                  'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
-                ),
-                if (status == 'PENDING')
-                  Text(detail)
+                if (status == 'WAITING_ACKNOWLEDGEMENT')
+                  _pendingStatusBadge('รอรับทราบ')
                 else ...[
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [_pendingStatusBadge(statusLabel), Text(detail)],
-                  ),
                   Text(
-                    'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                    'วันที่ส่งขออนุมัติ: ${_approvalDate(item['submittedAt'])}',
                   ),
+                  if (status == 'PENDING')
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _pendingStatusBadge('รออนุมัติ'),
+                        Text(
+                          item['approverName']?.toString().isNotEmpty == true
+                              ? '${item['approverName']}'
+                              : 'ไม่พบผู้อนุมัติ',
+                        ),
+                      ],
+                    )
+                  else ...[
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        _pendingStatusBadge(statusLabel, error: true),
+                        Text(detail),
+                      ],
+                    ),
+                    Text(
+                      'เหตุผล: ${item['reason']?.toString().trim().isNotEmpty == true ? item['reason'] : 'ไม่ได้ระบุ'}',
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -635,7 +712,13 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _detailLink(() => _viewPendingDetail(item)),
+              if (status == 'WAITING_ACKNOWLEDGEMENT')
+                _detailLink(
+                  () => _openPendingWork(item, '66001'),
+                  label: 'ดำเนินการ',
+                )
+              else
+                _detailLink(() => _viewPendingDetail(item)),
               if (returned)
                 _detailLink(
                   () => context.go(
@@ -657,15 +740,21 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     );
   }
 
-  Widget _pendingStatusBadge(String label) => Container(
+  Widget _pendingStatusBadge(String label, {bool error = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.error,
+      color: error
+          ? Theme.of(context).colorScheme.error
+          : Theme.of(context).colorScheme.primary.withValues(alpha: .12),
       borderRadius: BorderRadius.circular(4),
     ),
     child: Text(
       label,
-      style: TextStyle(color: Theme.of(context).colorScheme.onError),
+      style: TextStyle(
+        color: error
+            ? Theme.of(context).colorScheme.onError
+            : Theme.of(context).colorScheme.primary,
+      ),
     ),
   );
 
@@ -798,8 +887,15 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
                   const Divider(height: 1, thickness: .6),
                   ListTile(
                     title: _approvalDocumentHeading(item),
-                    subtitle: Text(
-                      '${_approvalOwner(item)}\nวันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                    subtitle: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_approvalOwner(item)}\nวันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                        ),
+                        _pendingStatusBadge('รออนุมัติ'),
+                      ],
                     ),
                     isThreeLine: true,
                     trailing: _detailLink(() => _reviewApproval(item)),
@@ -828,9 +924,15 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
                   const Divider(height: 1, thickness: .6),
                   ListTile(
                     title: _approvalDocumentHeading(item),
-                    subtitle: Text(
-                      '${_approvalOwner(item)}\n'
-                      'วันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                    subtitle: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_approvalOwner(item)}\nวันที่–เวลาส่งอนุมัติ: ${_approvalDate(item['submittedAt'])}${item['total'] == null ? '' : '   ·   รวมเงิน ${_approvalMoney(item['total'])} บาท'}',
+                        ),
+                        _pendingStatusBadge('รออนุมัติ'),
+                      ],
                     ),
                     isThreeLine: true,
                     trailing: _detailLink(() => _reviewPurchaseApproval(item)),
@@ -1465,7 +1567,7 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
                   : news
                   ? 'ประกาศจาก Intranet'
                   : id == 'pending'
-                  ? 'เอกสารของคุณที่ส่งขออนุมัติ'
+                  ? 'เอกสารและงานที่ต้องดำเนินการ'
                   : id == 'approval'
                   ? 'เอกสารที่ส่งถึงคุณ'
                   : 'งาน Project และงานส่วนตัว',
@@ -1503,10 +1605,13 @@ class _MyWorkspaceDashboardState extends State<MyWorkspaceDashboard> {
     };
     final summaries = <String>[];
     for (final entry in labels.entries) {
-      final count = [
-        ..._pending,
-        ..._purchasePending,
-      ].where((item) => item['status'] == entry.key).length;
+      final count = [..._pending, ..._purchasePending]
+          .where(
+            (item) =>
+                item['status'] == entry.key ||
+                (entry.key == 'RETURNED' && item['status'] == 'WORK_RETURNED'),
+          )
+          .length;
       if (count > 0) summaries.add('${entry.value} $count เอกสาร');
     }
     if (summaries.isEmpty) return null;

@@ -23,6 +23,15 @@ const _fields = <String, List<ListDisplayField>>{
   '43007': intranetBirthdayCardFields,
   '43008': intranetWelcomeCardFields,
   '69002': purchasingRequestDisplayFields,
+  '69005': [
+    ListDisplayField(key:'name',label:'เอกสาร / สินค้า',requiredVisible:true),
+    ListDisplayField(key:'requester',label:'ผู้ขอ'),
+    ListDisplayField(key:'owner',label:'ผู้รับผิดชอบ'),
+    ListDisplayField(key:'status',label:'สถานะเวลา'),
+    ListDisplayField(key:'time',label:'เวลาจริง / มาตรฐาน'),
+    ListDisplayField(key:'steps',label:'เวลาแต่ละขั้นตอน'),
+    ListDisplayField(key:'score',label:'คะแนน'),
+  ],
   '65004': availabilitySecurityDisplayFields,
 };
 

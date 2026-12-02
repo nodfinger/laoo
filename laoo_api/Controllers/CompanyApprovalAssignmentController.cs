@@ -21,6 +21,16 @@ public sealed class CompanyApprovalAssignmentController(IConfiguration configura
     public sealed record ImmediateEmployeesInput(List<long> EmployeeIds);
     public sealed record PostApprovalInput(List<string>? Events);
 
+    [HttpGet("purchasing-availability")]
+    public async Task<IActionResult> PurchasingAvailability(CancellationToken ct)
+    {
+        await using var db = await RegistryControllerSupport.Open(configuration, ct);
+        if (CompanyId <= 0 || UserId <= 0 || !await Can(db, "69001", "VIEW", ct)) return Forbid();
+        var enabled = await Laoo.Shared.Contracts.CompanyApprovalAvailability.IsEnabledAsync(
+            db, null, CompanyId, "69002", ct, includeDisabledMenu: true);
+        return Ok(new { enabled });
+    }
+
     [HttpGet("{menuCode}/post-approval")]
     public async Task<IActionResult> GetPostApproval(string menuCode,CancellationToken ct)
     {

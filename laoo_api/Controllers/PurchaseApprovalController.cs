@@ -288,7 +288,50 @@ AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VI
         var items=new List<object>(); await using var r=await q.ExecuteReaderAsync(ct);
         while(await r.ReadAsync(ct)) { var status=r.GetString(2);var editable=canEdit && Convert.ToBoolean(r.GetValue(7));
             items.Add(new { id=r.GetInt64(0),number=r.GetString(1),status=status=="SUBMITTED"?"PENDING":status,reason=r.IsDBNull(3)?null:r.GetString(3),actionAt=r.IsDBNull(4)?(DateTime?)null:DateTime.SpecifyKind(r.GetDateTime(4),DateTimeKind.Utc),actionBy=r.GetString(5),createdAt=DateTime.SpecifyKind(r.GetDateTime(8),DateTimeKind.Utc),submittedAt=r.IsDBNull(9)?(DateTime?)null:DateTime.SpecifyKind(r.GetDateTime(9),DateTimeKind.Utc),approverName=r.IsDBNull(10)?null:r.GetString(10),canResume=editable && status=="HOLD",canReopen=editable && status=="RETURNED",canCancel=editable && r.GetBoolean(6) && status=="HOLD" }); }
+        await r.CloseAsync();
+        await using var waiting = new SqlCommand("""
+SELECT R.RequestID,R.RequestNo,R.CreateDate,D.DetailID,D.ItemText
+FROM dbo.TDAPPurchaseRequest R
+JOIN dbo.TDAPPurchaseRequestDetail D ON D.RequestID=R.RequestID
+JOIN dbo.TDSTDocumentWork W ON W.CompanyID=R.CompanyID AND W.MenuCode='69002' AND W.DocumentID=R.RequestID
+OUTER APPLY (SELECT J.value FROM OPENJSON(W.StateJson,'$.Tasks') J WHERE TRY_CONVERT(bigint,J.[key])=D.DetailID) T
+CROSS APPLY (SELECT COALESCE(T.value,W.StateJson) StateJson) S
+WHERE R.CompanyID=@company AND R.RequesterUserID=@user AND R.StatusCode='APPROVED'
+AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1
+AND EXISTS(SELECT 1 FROM dbo.TDSTCompanyNotificationPostApprovalEvent E WHERE E.CompanyID=R.CompanyID AND E.MenuCode='69002' AND E.EventCode='ACKNOWLEDGED')
+AND NOT EXISTS(SELECT 1 FROM dbo.TDSTCompanyNotificationPostApprovalEvent E WHERE E.CompanyID=R.CompanyID AND E.MenuCode='69002' AND E.EventCode='REQUESTER_CLOSE')
+AND JSON_VALUE(S.StateJson,'$.Status')='COMPLETED'
+AND NOT EXISTS(SELECT 1 FROM OPENJSON(S.StateJson,'$.Done') J WHERE J.value='ACKNOWLEDGED')
+ORDER BY R.RequestID DESC,D.DetailID
+""",db);
+        waiting.Parameters.AddWithValue("@company",CompanyId);waiting.Parameters.AddWithValue("@user",UserId);
+        await using var pending=await waiting.ExecuteReaderAsync(ct);
+        while(await pending.ReadAsync(ct)) items.Add(new { id=pending.GetInt64(0), number=pending.GetString(1), status="WAITING_ACKNOWLEDGEMENT", createdAt=DateTime.SpecifyKind(pending.GetDateTime(2),DateTimeKind.Utc), taskId=pending.GetInt64(3), taskName=pending.GetString(4) });
         return Ok(new {items});
+    }
+
+    [HttpGet("my-returned-work")]
+    public async Task<IActionResult> MyReturnedWork(CancellationToken ct)
+    {
+        await using var db = await RegistryControllerSupport.Open(configuration, ct);
+        if (CompanyId <= 0 || UserId <= 0 || !await CompanyProjectPermission.IsAllowedAsync(db, User, "69003", "VIEW", ct)) return Forbid();
+        await using var q = new SqlCommand("""
+SELECT R.RequestID,R.RequestNo,R.CreateDate,D.DetailID,D.ItemText,H.Remark,H.CreatedAt
+FROM dbo.TDAPPurchaseRequest R
+JOIN dbo.TDAPPurchaseRequestDetail D ON D.RequestID=R.RequestID
+JOIN dbo.TDSTDocumentWork W ON W.CompanyID=R.CompanyID AND W.MenuCode='69002' AND W.DocumentID=R.RequestID
+CROSS APPLY dbo.PurchasingQueueItems(@company,@user,R.RequestID) Q
+OUTER APPLY (SELECT J.value FROM OPENJSON(W.StateJson,'$.Tasks') J WHERE TRY_CONVERT(bigint,J.[key])=D.DetailID) T
+CROSS APPLY (SELECT COALESCE(T.value,W.StateJson) StateJson) S
+OUTER APPLY (SELECT TOP(1) X.Remark,X.CreatedAt FROM dbo.TDSTDocumentWorkHistory X WHERE X.CompanyID=R.CompanyID AND X.MenuCode='69002' AND X.DocumentID=R.RequestID AND X.EventCode IN ('RETURNED','REQUESTER_RETURN') AND TRY_CONVERT(bigint,JSON_VALUE(X.StateJson,'$.TaskId'))=D.DetailID ORDER BY X.Revision DESC) H
+WHERE R.CompanyID=@company AND R.StatusCode='APPROVED' AND Q.DetailID=D.DetailID AND Q.OwnerID=@user
+AND JSON_VALUE(S.StateJson,'$.Status')='RETURNED'
+ORDER BY R.RequestID DESC,D.DetailID
+""", db);
+        q.Parameters.AddWithValue("@company", CompanyId); q.Parameters.AddWithValue("@user", UserId);
+        var items = new List<object>(); await using var r = await q.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) items.Add(new { id=r.GetInt64(0),number=r.GetString(1),createdAt=DateTime.SpecifyKind(r.GetDateTime(2),DateTimeKind.Utc),taskId=r.GetInt64(3),taskName=r.GetString(4),status="WORK_RETURNED",reason=r.IsDBNull(5)?null:r.GetString(5),actionAt=r.IsDBNull(6)?(DateTime?)null:DateTime.SpecifyKind(r.GetDateTime(6),DateTimeKind.Utc) });
+        return Ok(new { items });
     }
 
     [HttpGet("{id:long}/detail")]
@@ -392,12 +435,12 @@ WHERE R.CompanyID=@company AND R.RequestID=@id AND dbo.LaooMenuDataAccessAllowed
         await using var db=await RegistryControllerSupport.Open(configuration,ct);
         if(CompanyId<=0 || UserId<=0) return Forbid();
         var sourceView = await CompanyProjectPermission.IsAllowedAsync(db,User,"69002","VIEW",ct);
-        var queueView = await CompanyProjectPermission.IsAllowedAsync(db,User,"69003","VIEW",ct) && await Laoo.Shared.Contracts.PurchasingOrganizationScope.IsMemberAsync(db,null,CompanyId,UserId,ct);
+        var queueView = await CompanyProjectPermission.IsAllowedAsync(db,User,"69003","VIEW",ct);
         await using var tx=(SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var auth=new SqlCommand("""
 SELECT R.StatusCode FROM dbo.TDAPPurchaseRequest R WITH(UPDLOCK,HOLDLOCK)
 WHERE R.CompanyID=@company AND R.RequestID=@id AND
- ((@queue=1 AND R.StatusCode='APPROVED' AND dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1) OR (@source=1 AND ((dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1)
+ ((@queue=1 AND EXISTS (SELECT 1 FROM dbo.PurchasingQueueItems(@company,@user,R.RequestID))) OR (@source=1 AND ((dbo.LaooMenuDataAccessAllowed(@company,@user,R.RequesterUserID,N'69002',N'VIEW')=1)
  OR (R.StatusCode='SUBMITTED' AND EXISTS(SELECT 1 FROM dbo.TDSTPurchaseApprovalCandidate C
  JOIN dbo.TDADUserEmployee UE ON UE.CompanyID=C.CompanyID AND UE.EmployeeID=C.EmployeeID AND UE.UserID=@user AND UE.IsActive=1
  JOIN dbo.TDADEmployee E ON E.CompanyID=C.CompanyID AND E.EmployeeID=C.EmployeeID AND E.IsActive=1

@@ -1,3 +1,5 @@
+import 'features/my_system/approval_assignment_page.dart' as purchase_approval_settings;
+import 'features/my_system/menu_data_access_page.dart' as purchase_access;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'features/profile/pages/user_profile_dialog.dart'
@@ -560,6 +562,8 @@ void main() {
   );
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
+    approvalBuilder: () => const purchase_approval_settings.ApprovalAssignmentPage(embedded: true),
+    accessBuilder: (code) => purchase_access.MenuDataAccessPage(menuCode: code),
     detailBuilder: (client, row) => PurchaseApprovalDetailDialog(
       api: client as ApiClient,
       summary: row,

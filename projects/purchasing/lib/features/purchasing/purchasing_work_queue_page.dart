@@ -41,6 +41,8 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     'WORK_FINISHED': Icons.task_alt_outlined,
     'WAITING_EVALUATION': Icons.rate_review_outlined,
     'COMPLETED': Icons.task_alt_outlined,
+    'WAITING_ACKNOWLEDGEMENT': Icons.hourglass_empty,
+    'ACKNOWLEDGED': Icons.check_circle_outline,
   };
   final workStatuses = const <String, String>{
     'ALL': 'ทั้งหมด',
@@ -77,6 +79,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
   List<String> employeeOptions = const [];
   String _yearFormat = 'AD';
   bool loading = true;
+  bool acknowledgementEnabled = false;
   String? loadError;
   List<Map<String, dynamic>> rows = const [];
   final Map<int, Future<dynamic>> _details = {};
@@ -161,6 +164,13 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
       }
       if (!mounted) return;
       setState(() {
+        acknowledgementEnabled = result['acknowledgementEnabled'] == true;
+        if (!acknowledgementEnabled &&
+            [
+              'WAITING_ACKNOWLEDGEMENT',
+              'ACKNOWLEDGED',
+            ].contains(selectedStatus))
+          selectedStatus = 'ALL';
         _details.clear();
         _loadedDetails.clear();
         rows = [
@@ -172,7 +182,14 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                 _map({
                   ...doc,
                   'queueTaskId': task['id'],
-                  'workStatus': task['status'] ?? doc['workStatus'],
+                  'evaluated': task['evaluated'] == true,
+                  'workStatus':
+                      result['acknowledgementEnabled'] == true &&
+                          (task['status'] ?? doc['workStatus']) == 'COMPLETED'
+                      ? (task['acknowledged'] == true
+                            ? 'ACKNOWLEDGED'
+                            : 'WAITING_ACKNOWLEDGEMENT')
+                      : task['status'] ?? doc['workStatus'],
                 })
             else
               _map({
@@ -248,11 +265,14 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
           ),
           read: (query) => api.get(
             '/api/document-workflow/69002/${row['requestId']}',
-            query: query,
+            query: {...query, 'responsibleQueue': '${!widget.requesterView}'},
           ),
           load: () => api.get(
             '/api/document-workflow/69002/${row['requestId']}',
-            query: taskId == null ? null : {'taskId': '$taskId'},
+            query: {
+              if (taskId != null) 'taskId': '$taskId',
+              'responsibleQueue': '${!widget.requesterView}',
+            },
           ),
           perform: (body) => api.post(
             '/api/document-workflow/69002/${row['requestId']}/actions',
@@ -283,7 +303,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                         x['statusCode'] == selectedStatus)
               : _isApproved(x) &&
                     (selectedStatus == 'ALL' ||
-                        x['workStatus'] == selectedStatus),
+                        _matchesWorkStatus(x, selectedStatus)),
         )
         .toList();
     // Load the same per-item workflow data used by the cards.
@@ -307,7 +327,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                         '${x['statusCode']}' == selectedStatus)
               : _isApproved(x) &&
                     (selectedStatus == 'ALL' ||
-                        x['workStatus'] == selectedStatus)) &&
+                        _matchesWorkStatus(x, selectedStatus))) &&
           (selectedResponsible.isEmpty ||
               selectedResponsible.contains(
                 ((_loadedDetails[(x['requestId'] as num).toInt()]?['workflows']
@@ -334,87 +354,110 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     return buildPurchasingWorkspaceShell(
       pageTitle: title,
       activeMenu: menuCode,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
-        children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        widget.requesterView
-                            ? Icons.track_changes_outlined
-                            : Icons.assignment_ind_outlined,
-                        color: purchasingUiTokens.primaryColor,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: FutureBuilder<String>(
-                          future: resolvePurchasingMenuTitle(menuCode, title),
-                          builder: (_, snapshot) => Text(
-                            snapshot.data ?? title,
-                            style: purchasingUiTokens.captionStyle.copyWith(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      LaooPageFavoriteButton(menuKey: menuCode),
-                      const SizedBox(width: 8),
-                      if (!loading && loadError == null)
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: PurchasingResponsibleBadge(
-                              future: _responsible,
-                              topPadding: 0,
-                              alignment: WrapAlignment.end,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              textStyle: const TextStyle(fontWeight: FontWeight.w400),
             ),
           ),
-          const SizedBox(height: 10),
-          if (loadError != null)
+          textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+              textStyle: const TextStyle(fontWeight: FontWeight.w400),
+            ),
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              textStyle: const TextStyle(fontWeight: FontWeight.w400),
+            ),
+          ),
+        ),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
+          children: [
             Card(
+              margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(loadError!),
-              ),
-            )
-          else if (loading)
-            const LinearProgressIndicator()
-          else
-            LayoutBuilder(
-              builder: (_, c) => c.maxWidth < 850
-                  ? Column(
+                padding: const EdgeInsets.fromLTRB(16, 16, 4, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        _statusRail(),
-                        const SizedBox(height: 10),
-                        _content(visible, responsibleOptions),
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(width: 220, child: _statusRail()),
-                        const SizedBox(width: 12),
-                        Expanded(child: _content(visible, responsibleOptions)),
+                        Icon(
+                          widget.requesterView
+                              ? Icons.track_changes_outlined
+                              : Icons.assignment_ind_outlined,
+                          color: purchasingUiTokens.primaryColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: FutureBuilder<String>(
+                            future: resolvePurchasingMenuTitle(menuCode, title),
+                            builder: (_, snapshot) => Text(
+                              snapshot.data ?? title,
+                              style: purchasingUiTokens.captionStyle.copyWith(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w400,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        LaooPageFavoriteButton(menuKey: menuCode),
+                        const SizedBox(width: 8),
+                        if (!widget.requesterView &&
+                            !loading &&
+                            loadError == null)
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: PurchasingResponsibleBadge(
+                                future: _responsible,
+                                topPadding: 0,
+                                alignment: WrapAlignment.end,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
+                  ],
+                ),
+              ),
             ),
-        ],
+            const SizedBox(height: 10),
+            if (loadError != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(loadError!),
+                ),
+              )
+            else if (loading)
+              const LinearProgressIndicator()
+            else
+              LayoutBuilder(
+                builder: (_, c) => c.maxWidth < 850
+                    ? Column(
+                        children: [
+                          _statusRail(),
+                          const SizedBox(height: 10),
+                          _content(visible, responsibleOptions),
+                        ],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: 220, child: _statusRail()),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _content(visible, responsibleOptions),
+                          ),
+                        ],
+                      ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -431,7 +474,11 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
       ],
       _statusCard(
         title: 'สถานะงาน-หลังอนุมัติ',
-        statuses: workStatuses,
+        statuses: {
+          ...workStatuses,
+          if (acknowledgementEnabled) 'WAITING_ACKNOWLEDGEMENT': 'รอรับทราบ',
+          if (acknowledgementEnabled) 'ACKNOWLEDGED': 'รับทราบแล้ว',
+        },
         beforeApproval: false,
       ),
     ],
@@ -471,7 +518,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                       child: Text(
                         title,
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w400,
                           color: purchasingUiTokens.primaryColor,
                         ),
                       ),
@@ -502,8 +549,15 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                       }),
                       style: TextButton.styleFrom(
                         alignment: Alignment.centerLeft,
+                        textStyle: const TextStyle(fontWeight: FontWeight.w400),
                         foregroundColor:
-                            ['RETURNED', 'ON_HOLD', 'HOLD'].contains(entry.key)
+                            [
+                              'RETURNED',
+                              'ON_HOLD',
+                              'HOLD',
+                              'CANCELLED',
+                              'REJECTED',
+                            ].contains(entry.key)
                             ? Colors.red.shade400
                             : null,
                         minimumSize: const Size(0, 38),
@@ -545,6 +599,10 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
     ),
   );
 
+  bool _matchesWorkStatus(Map<String, dynamic> row, String status) =>
+      row['workStatus'] == status ||
+      (status == 'EVALUATED' && row['evaluated'] == true);
+
   int _statusCount(String value, bool beforeApproval) {
     final phaseRows = rows.where(
       (row) => beforeApproval ? !_isApproved(row) : _isApproved(row),
@@ -554,7 +612,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
         .where(
           (row) => beforeApproval
               ? '${row['statusCode']}' == value
-              : '${row['workStatus']}' == value,
+              : _matchesWorkStatus(row, value),
         )
         .length;
   }
@@ -600,9 +658,22 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                     child: TextField(
                       controller: search,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'ค้นหาเลขที่เอกสารหรือผู้ขอ',
-                        prefixIcon: Icon(Icons.search),
+                        prefixIcon: const Icon(Icons.search),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(4),
+                          borderSide: BorderSide(
+                            color: purchasingUiTokens.borderColor,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(4),
+                          borderSide: BorderSide(
+                            color: purchasingUiTokens.primaryColor,
+                            width: 1.5,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -754,7 +825,6 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Divider(height: 1),
                 ],
               ),
             ),
@@ -880,7 +950,10 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
               try {
                 return await api.get(
                   '/api/document-workflow/69002/$id',
-                  query: {'taskId': '${item['detailId']}'},
+                  query: {
+                    'taskId': '${item['detailId']}',
+                    'responsibleQueue': '${!widget.requesterView}',
+                  },
                 );
               } catch (_) {
                 return null;
@@ -979,13 +1052,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                         const SizedBox(width: 8),
                       ],
                       _statusBadge(row, detail, item),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '${item['itemText'] ?? '-'}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                      const Spacer(),
                       const SizedBox(width: 10),
                       Flexible(
                         child: Align(
@@ -1000,6 +1067,18 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
                     children: [
                       Text(
                         '${row['requestNo']} · ${row['requesterName'] ?? '-'}',
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('${item['itemText'] ?? '-'}'),
+                          _coloredBadge(
+                            'จำนวน ${item['quantity'] ?? '-'}',
+                            small: true,
+                          ),
+                        ],
                       ),
                       Text('วันที่–เวลาบันทึก ${_dateTime(row['createdAt'])}'),
                       if (row['statusCode'] == 'PENDING')
@@ -1183,7 +1262,7 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: color,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
           fontSize: small ? 14 : null,
         ),
       ),
@@ -1197,11 +1276,20 @@ class _PurchasingWorkQueuePageState extends State<PurchasingWorkQueuePage> {
   ) {
     final workflow =
         (detail['workflows'] as Map?)?['${item['detailId']}'] as Map?;
-    final workStatus = workflow?['workStatus'] == 'PAUSED'
+    final workStatus =
+        ['WAITING_ACKNOWLEDGEMENT', 'ACKNOWLEDGED'].contains(row['workStatus'])
+        ? (selectedStatus == 'EVALUATED' && row['evaluated'] == true
+              ? 'EVALUATED'
+              : row['workStatus'])
+        : workflow?['workStatus'] == 'PAUSED'
         ? 'ON_HOLD'
         : workflow?['workStatus'];
     final status = _isApproved(row)
-        ? (workStatuses['$workStatus'] ?? '-')
+        ? (workStatus == 'WAITING_ACKNOWLEDGEMENT'
+              ? 'รอรับทราบ'
+              : workStatus == 'ACKNOWLEDGED'
+              ? 'รับทราบแล้ว'
+              : (workStatuses['$workStatus'] ?? '-'))
         : (approvalStatuses['${row['statusCode']}'] ?? '-');
     return _coloredBadge(
       status,
@@ -1455,7 +1543,6 @@ class _MultiSelectDialogState extends State<_MultiSelectDialog> {
               ),
             ),
             const SizedBox(height: 12),
-            const Divider(height: 1),
           ],
         ),
       ),

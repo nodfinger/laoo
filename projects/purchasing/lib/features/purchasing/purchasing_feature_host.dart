@@ -25,6 +25,8 @@ void Function(BuildContext, {required String message, required bool error})?
 _message;
 late Widget Function(JsonApiClient, Map<String, dynamic>)
 purchasingDetailBuilder;
+Widget Function(String)? purchasingAccessBuilder;
+Widget Function()? purchasingApprovalBuilder;
 PurchasingUpload? _upload;
 Listenable? _listDisplayRevision;
 String Function(DateTime, String)? _dateFormatter;
@@ -38,10 +40,14 @@ void configurePurchasingFeatureHost(
   void Function(BuildContext, {required String message, required bool error})?
   messagePresenter,
   required Widget Function(JsonApiClient, Map<String, dynamic>) detailBuilder,
+  Widget Function(String)? accessBuilder,
+  Widget Function()? approvalBuilder,
   PurchasingUpload? upload,
   Listenable? listDisplayRevision,
   String Function(DateTime, String)? dateFormatter,
 }) {
+  purchasingAccessBuilder = accessBuilder;
+  purchasingApprovalBuilder = approvalBuilder;
   _shell = builder;
   _apiFactory = apiClientFactory;
   _apiDisposer = apiClientDisposer;

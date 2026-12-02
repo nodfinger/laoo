@@ -25,6 +25,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
         ["43002"] = ["isDisplayed", "status", "title", "type", "body", "approver", "publishAt", "updatedByName", "updatedAt"],
         ["38003"] = ["number", "documentDate", "documentTime", "exitDate", "purpose", "carrier", "department", "requester", "status"],
         ["69002"] = ["requestNo", "requestDate", "divisionName", "departmentName", "requesterName", "status", "responsibleName"],
+        ["69005"] = ["name","requester","owner","status","time","steps","score"],
         ["65004"] = ["status", "group", "type", "startAt", "endAt", "reporter", "details", "note", "closeNote"]
     };
 
