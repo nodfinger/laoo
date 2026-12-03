@@ -205,12 +205,17 @@ class _TimeCorrectionPageState extends State<TimeCorrectionPage> {
                     cards: cards,
                     onChanged: (value) => setState(() => cards = value),
                   ),
-                  if (!approval && actions?['create'] == true)
-                    FilledButton.icon(
-                      onPressed: create,
-                      icon: const Icon(Icons.add),
-                      label: const Text('สร้างคำขอ'),
+                  if (!approval && actions?['create'] == true) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton.icon(
+                        onPressed: create,
+                        icon: const Icon(Icons.add),
+                        label: const Text('สร้างคำขอ'),
+                      ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -257,86 +262,93 @@ class _TimeCorrectionPageState extends State<TimeCorrectionPage> {
                 ),
               ],
             ),
-            table: loading
-                ? const Center(child: CircularProgressIndicator())
-                : cards
-                ? _buildCards()
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: DataTable(
-                          headingTextStyle: timeUiTokens.tableStyle.copyWith(
-                            color: timeUiTokens.primaryColor,
-                            fontWeight: FontWeight.w700,
+            table: Padding(
+              padding: const EdgeInsets.all(10),
+              child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : cards
+                  ? _buildCards()
+                  : LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          dataTextStyle: timeUiTokens.tableStyle,
-                          dividerThickness: 1,
-                          border: TableBorder(
-                            horizontalInside: BorderSide(
-                              color: timeUiTokens.borderColor,
+                          child: DataTable(
+                            headingTextStyle: timeUiTokens.tableStyle.copyWith(
+                              color: timeUiTokens.primaryColor,
+                              fontWeight: FontWeight.w700,
                             ),
-                            bottom: BorderSide(color: timeUiTokens.borderColor),
-                          ),
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: 0.10),
-                          ),
-                          columns: const [
-                            LaooWorkspaceTableColumns.id,
-                            DataColumn(label: Text('ดู')),
-                            DataColumn(label: Text('วันที่ทำงาน')),
-                            DataColumn(label: Text('พนักงาน')),
-                            DataColumn(label: Text('เหตุผล')),
-                            DataColumn(label: Text('ผู้เริ่มคำขอ')),
-                            DataColumn(label: Text('สถานะ')),
-                          ],
-                          rows: items
-                              .map(
-                                (row) => DataRow(
-                                  cells: [
-                                    DataCell(
-                                      Text(
-                                        '${(page - 1) * timePageSize + items.indexOf(row) + 1}',
-                                      ),
-                                    ),
-                                    DataCell(
-                                      IconButton(
-                                        onPressed: () => open(row),
-                                        icon: const Icon(
-                                          Icons.visibility_outlined,
+                            dataTextStyle: timeUiTokens.tableStyle,
+                            dividerThickness: 1,
+                            border: TableBorder(
+                              horizontalInside: BorderSide(
+                                color: timeUiTokens.borderColor,
+                              ),
+                              bottom: BorderSide(
+                                color: timeUiTokens.borderColor,
+                              ),
+                            ),
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: 0.10),
+                            ),
+                            columns: const [
+                              LaooWorkspaceTableColumns.id,
+                              DataColumn(label: Text('ดู')),
+                              DataColumn(label: Text('วันที่ทำงาน')),
+                              DataColumn(label: Text('พนักงาน')),
+                              DataColumn(label: Text('เหตุผล')),
+                              DataColumn(label: Text('ผู้เริ่มคำขอ')),
+                              DataColumn(label: Text('สถานะ')),
+                            ],
+                            rows: items
+                                .map(
+                                  (row) => DataRow(
+                                    cells: [
+                                      DataCell(
+                                        Text(
+                                          '${(page - 1) * timePageSize + items.indexOf(row) + 1}',
                                         ),
                                       ),
-                                    ),
-                                    DataCell(
-                                      Text(displayDate('${row['workDate']}')),
-                                    ),
-                                    DataCell(
-                                      Text(
-                                        '${row['employeeCode']} — ${row['employeeName']}',
+                                      DataCell(
+                                        IconButton(
+                                          onPressed: () => open(row),
+                                          icon: const Icon(
+                                            Icons.visibility_outlined,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                    DataCell(Text('${row['reasonName']}')),
-                                    DataCell(
-                                      Text(
-                                        row['initiationModeCode'] == 'SELF'
-                                            ? 'พนักงาน'
-                                            : 'ผู้ดูแลทำแทน',
+                                      DataCell(
+                                        Text(displayDate('${row['workDate']}')),
                                       ),
-                                    ),
-                                    DataCell(
-                                      Text(statusText('${row['statusCode']}')),
-                                    ),
-                                  ],
-                                ),
-                              )
-                              .toList(),
+                                      DataCell(
+                                        Text(
+                                          '${row['employeeCode']} — ${row['employeeName']}',
+                                        ),
+                                      ),
+                                      DataCell(Text('${row['reasonName']}')),
+                                      DataCell(
+                                        Text(
+                                          row['initiationModeCode'] == 'SELF'
+                                              ? 'พนักงาน'
+                                              : 'ผู้ดูแลทำแทน',
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          statusText('${row['statusCode']}'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                                .toList(),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+            ),
             pagination: TimePaginationCard(
               tokens: timeUiTokens.workspace,
               page: page,

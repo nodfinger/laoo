@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบกำหนดค่าระบบเวลา</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f7f9; color: #202826; font: 16px Tahoma, sans-serif; }
+    main { max-width: 1200px; margin: auto; padding: 16px; }
+    .card { background: #fff; border-radius: 4px; margin-bottom: 8px; padding: 18px 16px; }
+    h1 { margin: 0; font-size: 20px; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    .caption { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+    .caption-icon { color: #673ab7; font-size: 24px; }
+    .field { max-width: 480px; position: relative; margin-top: 16px; }
+    label { position: absolute; left: 12px; top: -9px; background: #fff; padding: 0 5px; color: #673ab7; font-size: 14px; }
+    select { width: 100%; min-height: 50px; border: 1px solid #ddd6e8; border-radius: 4px; background: white; color: #202826; padding: 10px 12px; font: inherit; }
+    select:focus { outline: 2px solid #673ab7; outline-offset: -2px; }
+    .help { margin: 8px 0 0; color: #67716c; font-size: 13px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="card caption"><span class="caption-icon" aria-hidden="true">⚙</span><h1>กำหนดค่าระบบเวลา</h1></header>
+    <section class="card" aria-labelledby="approval-heading">
+      <h2 id="approval-heading">รูปแบบการอนุมัติ</h2>
+      <div class="field">
+        <label for="adjustment-policy">การปรับเวลา</label>
+        <select id="adjustment-policy" aria-describedby="history-help">
+          <option>เจ้าของดำเนินการเอง และส่งอนุมัติ</option>
+          <option>HR-ดำเนินการ และส่งอนุมัติ</option>
+          <option>HR-ดำเนินการ แต่ไม่ต้องส่งอนุมัติ</option>
+        </select>
+        <p id="history-help" class="help">ระบบเก็บประวัติดำเนินการไว้เสมอ</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

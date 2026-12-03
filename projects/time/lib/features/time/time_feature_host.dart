@@ -117,6 +117,7 @@ int Function()? _pageSizeProvider;
 TimeListLayout? _listLayout;
 TimeUiTokens? _uiTokens;
 TimeUiTokensProvider? _uiTokensProvider;
+WidgetBuilder? _responsibilitySettingsBuilder;
 
 void configureTimeFeatureHost(
   TimeWorkspaceShellBuilder builder, {
@@ -128,6 +129,7 @@ void configureTimeFeatureHost(
   TimeListLayout? listLayout,
   TimeUiTokens? uiTokens,
   TimeUiTokensProvider? uiTokensProvider,
+  WidgetBuilder? responsibilitySettingsBuilder,
 }) {
   _workspaceShellBuilder = builder;
   _apiClientFactory = apiClientFactory;
@@ -138,7 +140,11 @@ void configureTimeFeatureHost(
   _listLayout = listLayout;
   _uiTokens = uiTokens;
   _uiTokensProvider = uiTokensProvider;
+  _responsibilitySettingsBuilder = responsibilitySettingsBuilder;
 }
+
+Widget? buildTimeResponsibilitySettings(BuildContext context) =>
+    _responsibilitySettingsBuilder?.call(context);
 
 Widget buildTimeWorkspaceShell({
   required String pageTitle,
