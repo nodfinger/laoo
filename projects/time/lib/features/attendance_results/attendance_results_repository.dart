@@ -9,6 +9,11 @@ class AttendanceResultsRepository {
   Future<Map<String, dynamic>> actions() async =>
       Map<String, dynamic>.from(await api.get('$path/actions') as Map);
 
+  Future<Map<String, dynamic>> punches(int resultId) async =>
+      Map<String, dynamic>.from(
+        await api.get('$path/$resultId/punches') as Map,
+      );
+
   Future<Map<String, dynamic>> list({
     required DateTime fromWorkDate,
     required DateTime toWorkDate,
@@ -18,6 +23,8 @@ class AttendanceResultsRepository {
     Set<int> divisionIds = const {},
     Set<int> departmentIds = const {},
     Set<int> groupIds = const {},
+    Set<int> patternIds = const {},
+    String? periodRanges,
     int page = 1,
     int pageSize = 30,
   }) async => Map<String, dynamic>.from(
@@ -31,6 +38,8 @@ class AttendanceResultsRepository {
             if (departmentIds.isNotEmpty)
               'departmentIds': departmentIds.join(','),
             if (groupIds.isNotEmpty) 'groupIds': groupIds.join(','),
+            if (patternIds.isNotEmpty) 'patternIds': patternIds.join(','),
+            if (periodRanges != null) 'periodRanges': periodRanges,
             'page': '$page',
             'pageSize': '$pageSize',
             if (employee?.trim().isNotEmpty == true)

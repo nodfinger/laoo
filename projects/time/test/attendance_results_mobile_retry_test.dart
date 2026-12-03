@@ -41,7 +41,7 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(const AttendanceResultsPage());
+      await tester.pumpWidget(const MaterialApp(home: AttendanceResultsPage()));
       await tester.pumpAndSettle();
       expect(find.text('โหลดผลการลงเวลาไม่สำเร็จ'), findsOneWidget);
       expect(find.textContaining('ระบบขัดข้องชั่วคราว'), findsOneWidget);
@@ -53,6 +53,15 @@ void main() {
       expect(api.listCalls, 2);
       expect(find.text('โหลดผลการลงเวลาไม่สำเร็จ'), findsNothing);
       expect(find.textContaining('TEST-25002'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('เวลา'));
+      await tester.pumpAndSettle();
+      expect(find.text('เวลาที่บันทึก'), findsOneWidget);
+      expect(find.text('29/09/2026'), findsWidgets);
+      expect(find.text('30/09/2026'), findsOneWidget);
+      expect(find.text('วันถัดไป'), findsOneWidget);
+      expect(find.text('2 ครั้ง'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -85,6 +94,7 @@ class _RetryResultsApi implements JsonApiClient {
         'pageSize': 30,
         'items': [
           {
+            'attendanceResultId': 42,
             'workDate': '2026-09-29',
             'employeeCode': 'TEST-25002',
             'fullName': 'ผู้ทดสอบ',
@@ -95,6 +105,16 @@ class _RetryResultsApi implements JsonApiClient {
             'earlyMinutes': 0,
           },
         ],
+      };
+    }
+    if (path == '/api/time/attendance/results/42/punches') {
+      return {
+        'displayName': 'ผู้ทดสอบ',
+        'workDate': '2026-09-29',
+        'hasSchedule': true,
+        'rangeStart': '2026-09-29T20:00:00',
+        'rangeEnd': '2026-09-30T09:00:00',
+        'punches': ['2026-09-29T22:00:00', '2026-09-30T07:00:00'],
       };
     }
     throw StateError('Unexpected GET: $path');

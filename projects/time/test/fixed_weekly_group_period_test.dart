@@ -13,7 +13,7 @@ class PeriodApi implements JsonApiClient {
     String path, {
     Map<String, String>? query,
     bool authenticated = true,
-  }) async => {'configured': false};
+  }) async => {'configured': false, 'groups': [{'id': 7, 'name': 'สำนักงาน', 'selected': false}]};
   @override
   Future<dynamic> put(
     String path, {
@@ -94,7 +94,10 @@ void main() {
       await tester.tap(find.text('กำหนดกลุ่ม'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('เลือกกลุ่มตารางทำงาน'), findsNothing);
+      expect(find.text('เลือกกลุ่มตารางทำงาน'), findsOneWidget);
+      await tester.tap(find.text('สำนักงาน'));
+      await tester.pumpAndSettle();
+      expect(find.text('เลือกแล้ว 1 กลุ่ม'), findsOneWidget);
       await tester.tap(find.text('ตัดงวดรายเดือน').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('กำหนดวันที่เอง').last);
@@ -110,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('บันทึกรอบคำนวณ'));
       await tester.pumpAndSettle();
-      expect(api.saved?.containsKey('groupIds'), false);
+      expect(api.saved?['groupIds'], [7]);
       expect(api.saved?['period']['mode'], 'HALF_MONTH');
       expect(find.byType(FixedWeeklyGroupDialog), findsNothing);
       expect(tester.takeException(), isNull);

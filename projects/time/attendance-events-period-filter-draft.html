@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบตรวจสอบข้อมูลลงเวลา</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #202826; background: #f6f7f9; font: 16px Tahoma, sans-serif; }
+    main { padding: 16px; max-width: 1700px; margin: auto; }
+    .card { background: white; border-radius: 4px; padding: 14px; margin-bottom: 10px; }
+    .caption { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+    .caption h1 { margin: 0; font-size: 20px; }
+    .icon { color: #673ab7; font-size: 24px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+    .filter-card { padding: 24px 14px 18px; display: grid; gap: 16px; }
+    .filter-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+    .filter-field { position: relative; display: block; width: 240px; }
+    .filter-field > span:first-child { position: absolute; top: -10px; left: 12px; z-index: 1; padding: 0 5px; background: white; color: #673ab7; }
+    .filter-field input, .filter-field select, .filter-field button { width: 100%; min-height: 50px; }
+    .filter-field.search-select select { appearance: none; padding-right: 38px; }
+    .filter-field.search-select::after { content: '⌕'; position: absolute; right: 13px; top: 8px; color: #718096; font-size: 25px; pointer-events: none; }
+    .filter-row > button { min-height: 50px; }
+    label { display: grid; gap: 4px; font-size: 14px; color: #555e59; }
+    input, select, button { font: inherit; border: 1px solid #e1dce9; border-radius: 4px; background: white; min-height: 46px; padding: 8px 12px; color: #242a27; }
+    select { min-width: 150px; }
+    button { color: #673ab7; border-color: #673ab7; cursor: pointer; }
+    button.primary { background: #673ab7; color: white; }
+    .tab-row { display: flex; align-items: center; border-bottom: 1px solid #e1dce9; margin-bottom: 16px; }
+    .tabs { display: flex; flex: 1; min-width: 0; gap: 0; overflow-x: auto; }
+    .tab { flex: 0 0 auto; min-height: 60px; padding: 0 18px; border: 0; border-radius: 4px 4px 0 0; color: #4d5560; font-weight: normal; white-space: nowrap; }
+    .tab.active { color: #673ab7; background: #f1ecf9; font-weight: bold; box-shadow: inset 0 -3px #673ab7; }
+    .tab:focus-visible { outline: 2px solid #673ab7; outline-offset: -3px; }
+    .scroll { overflow: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 850px; }
+    th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid #e9e5ed; vertical-align: top; }
+    th { background: #efeaf7; color: #633ab1; white-space: nowrap; }
+    .sort-button { border: 0; background: transparent; min-height: 0; padding: 0; color: inherit; font-weight: bold; white-space: nowrap; }
+    .sort-button:focus-visible { outline: 2px solid #673ab7; }
+    .sort-order { color: #673ab7; margin-left: 4px; }
+    .sort-toolbar { flex: 0 0 auto; margin-left: 8px; display: flex; gap: 8px; }
+    .sort-toolbar button, .pager button { min-height: 36px; }
+    .pager { display: flex; align-items: center; gap: 10px; }
+    .pager button:disabled { opacity: .45; cursor: default; }
+    dialog { width: min(680px, calc(100vw - 32px)); max-height: 90vh; border: 0; border-radius: 6px; padding: 0; color: #202826; box-shadow: 0 12px 36px #0004; }
+    dialog::backdrop { background: #0008; }
+    .dialog-header { padding: 20px 24px; border-bottom: 1px solid #e9e5ed; font-size: 20px; font-weight: bold; }
+    .dialog-body { padding: 20px 24px; }
+    .dialog-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px; border-top: 1px solid #e9e5ed; }
+    .export-format { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .export-format label { display: flex; align-items: center; gap: 7px; padding: 10px 16px; border: 1px solid #e1dce9; border-radius: 4px; font-size: 16px; cursor: pointer; }
+    input[type=radio], input[type=checkbox] { min-height: 0; accent-color: #673ab7; width: 18px; height: 18px; }
+    .export-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .export-list { max-height: 340px; overflow-y: auto; border: 1px solid #e1dce9; border-radius: 4px; }
+    .export-item { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid #e9e5ed; min-height: 52px; background: white; }
+    .export-item:last-child { border-bottom: 0; }
+    .export-item.dragging { opacity: .45; }
+    .export-item.over { box-shadow: inset 0 3px #673ab7; }
+    .export-item label { display: flex; flex: 1; align-items: center; gap: 12px; font-size: 16px; color: #202826; cursor: pointer; }
+    .drag-handle { cursor: grab; color: #746c80; font-size: 22px; }
+    .move { min-height: 32px; padding: 3px 9px; border-color: #e1dce9; }
+    .export-error { color: #c62828; margin-top: 12px; }
+    .export-context { background: #f1ecf9; border-radius: 4px; padding: 12px; font-weight: bold; margin-bottom: 16px; }
+    .times { display: flex; flex-wrap: wrap; gap: 6px; }
+    .time { background: #f1ecf8; border-radius: 4px; padding: 5px 9px; color: #553095; white-space: nowrap; }
+    .muted { color: #6e7474; font-size: 13px; }
+    .footer { display: flex; justify-content: space-between; padding: 14px; color: #5d6260; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card caption"><span class="icon">▤</span><h1>ตรวจสอบข้อมูลลงเวลา</h1><span class="icon">☆</span></section>
+  <section class="card filter-card">
+    <div class="filter-row">
+      <label class="filter-field"><span>ชื่อรูปแบบ</span><button id="rotationPattern" type="button" style="text-align:left;border-color:#e1dce9"><span id="patternLabel">กำหนดวันที่อิสระ</span>　⌕</button></label>
+      <label class="filter-field" id="periodLabel" hidden><span>ช่วงวันที่รอบลงเวลา</span><button id="rotationPeriod" type="button" style="text-align:left;border-color:#e1dce9"><span id="periodSummary">เลือกช่วงวันที่</span>　⌕</button></label>
+      <label class="filter-field" id="fromLabel"><span>ตั้งแต่วันที่</span><input id="from" type="date" value="2026-12-02"></label>
+      <label class="filter-field" id="toLabel"><span>ถึงวันที่</span><input id="to" type="date" value="2026-12-06"></label>
+      <button class="primary" id="search">⌕　ค้นหา</button>
+    </div>
+    <div class="filter-row">
+      <label class="filter-field search-select"><span>กลุ่มตารางทำงาน</span><select><option>ทั้งหมด</option></select></label>
+      <label class="filter-field search-select"><span>ฝ่าย</span><select><option>ทั้งหมด</option></select></label>
+      <label class="filter-field search-select"><span>แผนก</span><select><option>ทั้งหมด</option></select></label>
+      <label class="filter-field search-select"><span>พนักงาน</span><select><option>ทั้งหมด</option><option>User-1 (u1)</option></select></label>
+    </div>
+    <button id="clear" hidden>ล้าง Filter</button>
+  </section>
+  <section class="card">
+    <div class="tab-row">
+    <nav class="tabs" role="tablist" aria-label="มุมมองข้อมูลลงเวลา">
+      <button class="tab active" role="tab" aria-selected="true" aria-controls="detail" data-view="detail">รายละเอียด</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="daily" data-view="daily">ตามวันที่ทำงาน</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="firstlast" data-view="firstlast">เวลาแรก-สุดท้าย</button>
+    </nav>
+    <div class="sort-toolbar"><button id="clearSort">ล้างการเรียง</button><button class="primary" id="openExport">ส่งออก</button></div>
+    </div>
+    <div class="scroll">
+      <table id="detail"><thead><tr></tr></thead><tbody></tbody></table>
+      <table id="daily" hidden><thead><tr></tr></thead><tbody></tbody></table>
+      <table id="firstlast" hidden><thead><tr></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+  <section class="card footer"><span id="total"></span><div class="pager"><button id="prev">ก่อนหน้า</button><span id="page"></span><button id="next">ถัดไป</button><span class="muted">ข้อมูลตัวอย่างสำหรับต้นแบบ</span></div></section>
+</main>
+<dialog id="periodDialog" aria-labelledby="periodTitle">
+  <div class="dialog-header" id="periodTitle">⌕　ค้นหาช่วงวันที่รอบลงเวลา</div>
+  <div class="dialog-body"><div class="filters"><label style="flex:1">ค้นหา<input id="periodSearch" type="search" placeholder="⌕　ค้นหาชื่อรูปแบบหรือช่วงวันที่" style="width:100%"></label><label>ปี<select id="periodYear"></select></label></div><p class="muted" id="periodCount"></p><div id="periodTree" class="export-list" style="margin-top:12px"></div></div>
+  <div class="dialog-footer"><button id="periodCancel">ยกเลิก</button><button class="primary" id="periodConfirm">ตกลง</button></div>
+</dialog>
+<dialog id="patternDialog" aria-labelledby="patternTitle">
+  <div class="dialog-header" id="patternTitle">⌕　ค้นหาชื่อรูปแบบ</div>
+  <div class="dialog-body"><input id="patternSearch" type="search" placeholder="⌕　ค้นหาชื่อรูปแบบ" style="width:100%"><div id="patternItems" class="export-list" style="margin-top:12px"></div></div>
+  <div class="dialog-footer"><button id="patternCancel">ยกเลิก</button><button class="primary" id="patternConfirm">ตกลง</button></div>
+</dialog>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <div class="dialog-header" id="exportTitle">ส่งออกข้อมูล</div>
+  <div class="dialog-body">
+    <div class="export-context" id="exportContext"></div>
+    <div>รูปแบบไฟล์</div>
+    <div class="export-format" role="radiogroup" aria-label="รูปแบบไฟล์">
+      <label><input type="radio" name="exportFormat" value="Excel" checked> Excel</label>
+      <label><input type="radio" name="exportFormat" value="Text file"> Text file</label>
+      <label><input type="radio" name="exportFormat" value="PDF"> PDF</label>
+    </div>
+    <div class="export-heading"><strong>เลือกคอลัมน์ที่ต้องการส่งออก</strong><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="selectAll"> เลือกทั้งหมด</label></div>
+    <p class="muted">ลากเพื่อเปลี่ยนลำดับคอลัมน์ หรือใช้ปุ่มลูกศร</p>
+    <div class="export-list" id="exportList"></div>
+    <div class="export-error" id="exportError" role="alert" hidden></div>
+  </div>
+  <div class="dialog-footer"><button id="closeExport">ปิด</button><button class="primary" id="confirmExport">ส่งออก</button></div>
+</dialog>
+<script>
+  const people = [
+    {code:'U1', name:'User-1 (u1)', group:'เข้าเวร', division:'Information', department:'พัฒนาระบบ',pattern:'interval'},
+    {code:'U2', name:'โชคชัย วันดี (มนต์)', group:'เข้าเวร', division:'Information', department:'พัฒนาระบบ',pattern:'weekly'},
+    {code:'U3', name:'สมใจ ใจดี', group:'สำนักงาน', division:'การเงิน', department:'บัญชี',pattern:'office'},
+    {code:'U4', name:'วารี มีสุข', group:'สำนักงาน', division:'การเงิน', department:'การเงิน',pattern:'monthly'}
+  ];
+  const days = [
+    { date:'2026-12-02', times:['07:00','11:00','12:00','16:00'] },
+    { date:'2026-12-03', times:['07:00','11:00','12:00','16:00'] },
+    { date:'2026-12-04', times:['07:00','11:00','12:00','16:00'] },
+    { date:'2026-12-05', times:['00:00 (+1 วัน)','07:00 (+1 วัน)'] },
+    { date:'2026-12-06', times:['12:00','16:00'] }
+  ];
+  const sample = people.flatMap(person => days.map(day => ({...person, ...day})));
+  const common = [
+    ['patternName','ชื่อรูปแบบ'], ['group','กลุ่มพนักงาน'], ['division','ฝ่าย'], ['department','แผนก'],
+    ['code','รหัสพนักงาน'], ['name','ชื่อพนักงาน']
+  ];
+  const columns = {
+    detail:[['event','วันเวลา'], ...common, ['imported','เวลานำเข้า']],
+    daily:[['date','วันที่ทำงาน'], ...common, ['times','เวลาลงเวลาทั้งหมด'], ['count','จำนวนครั้ง']],
+    firstlast:[['date','วันที่ทำงาน'], ...common, ['first','เวลาแรก'], ['last','เวลาสุดท้าย'], ['count','จำนวนครั้ง']]
+  };
+  const states = Object.fromEntries(Object.keys(columns).map(view => [view, {sort:[], page:1}]));
+  const exportDrafts = {};
+  let exportView = '';
+  let draggedKey = null;
+  const pageSize = 10;
+  const byId = id => document.getElementById(id);
+  const rotationPeriods = {
+    weekly: [['2026-11-30','2026-12-06'], ['2026-11-23','2026-11-29'], ['2025-12-01','2025-12-07']],
+    interval: [['2026-12-01','2026-12-15'], ['2026-11-16','2026-11-30'], ['2026-11-01','2026-11-15'], ['2025-12-01','2025-12-15']],
+    office: [['2026-11-26','2026-12-25'], ['2026-10-26','2026-11-25'], ['2026-09-26','2026-10-25'], ['2025-11-26','2025-12-25']],
+    monthly: [['2026-11-21','2026-12-04'], ['2026-11-05','2026-11-20'], ['2025-11-21','2025-12-04']]
+  };
+  const patternNames = {weekly:'รอบอาทิตย์ตัดทุก 7 วัน 2026',interval:'สลับกะทุก 15 วัน',office:'คงที่รายสัปดาห์-สำนักงาน',monthly:'สลับทุกวันที่ 5,21'};
+  let selectedPatterns = new Set(), draftPatterns = new Set(), selectedPeriods = new Set(), draftPeriods = new Set();
+  function renderPatternChoices() {
+    const term = byId('patternSearch').value.trim().toLowerCase();
+    byId('patternItems').replaceChildren();
+    const clear = document.createElement('label');
+    clear.className = 'export-item';
+    const clearBox = document.createElement('input'); clearBox.type = 'checkbox'; clearBox.checked = draftPatterns.size === 0;
+    clearBox.onchange = () => { draftPatterns.clear(); renderPatternChoices(); };
+    clear.append(clearBox, document.createTextNode('ล้างค่าและแสดงทั้งหมด')); byId('patternItems').append(clear);
+    for (const [id, name] of Object.entries(patternNames)) {
+      if (!name.toLowerCase().includes(term)) continue;
+      const label = document.createElement('label'); label.className = 'export-item';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = draftPatterns.has(id);
+      box.onchange = () => { if (box.checked) draftPatterns.add(id); else draftPatterns.delete(id); renderPatternChoices(); };
+      label.append(box, document.createTextNode(name)); byId('patternItems').append(label);
+    }
+  }
+  byId('rotationPattern').onclick = () => { draftPatterns = new Set(selectedPatterns); byId('patternSearch').value = ''; renderPatternChoices(); byId('patternDialog').showModal(); };
+  byId('patternSearch').oninput = renderPatternChoices;
+  byId('patternCancel').onclick = () => byId('patternDialog').close();
+  const formatPeriodDate = value => value.split('-').reverse().join('/');
+  const prototypeToday = '2026-12-03';
+  const prototypeYear = Number(prototypeToday.slice(0, 4));
+  for (let year = prototypeYear; year >= prototypeYear - 5; year--) byId('periodYear').add(new Option(year, year));
+  const periodKey = (id, from, to) => `${id}|${from}|${to}`;
+  function renderPeriodTree() {
+    const term = byId('periodSearch').value.trim().toLowerCase();
+    const tree = byId('periodTree'); tree.replaceChildren();
+    for (const id of selectedPatterns) {
+      const year = Number(byId('periodYear').value);
+      const rows = rotationPeriods[id].filter(([from, to]) => Number(from.slice(0, 4)) === year && from <= prototypeToday && `${patternNames[id]} ${formatPeriodDate(from)} ${formatPeriodDate(to)}`.toLowerCase().includes(term)).sort((a, b) => {
+        const aCurrent = a[0] <= prototypeToday && a[1] >= prototypeToday;
+        const bCurrent = b[0] <= prototypeToday && b[1] >= prototypeToday;
+        return Number(bCurrent) - Number(aCurrent) || b[0].localeCompare(a[0]);
+      });
+      if (!rows.length) continue;
+      const group = document.createElement('details'); group.open = true;
+      const head = document.createElement('summary'); head.className = 'export-item'; head.style.fontWeight = 'bold'; head.textContent = patternNames[id]; group.append(head);
+      for (const [from, to] of rows) {
+        const key = periodKey(id, from, to), label = document.createElement('label'), checkbox = document.createElement('input');
+        label.className = 'export-item'; label.style.paddingLeft = '36px'; checkbox.type = 'checkbox'; checkbox.checked = draftPeriods.has(key);
+        checkbox.onchange = () => { if (checkbox.checked) draftPeriods.add(key); else draftPeriods.delete(key); byId('periodCount').textContent = `เลือกแล้ว ${draftPeriods.size} ช่วงวันที่`; };
+        label.append(checkbox, document.createTextNode(`${formatPeriodDate(from)} – ${formatPeriodDate(to)}`));
+        if (from <= prototypeToday && to >= prototypeToday) { const badge = document.createElement('span'); badge.className = 'time'; badge.textContent = 'ช่วงปัจจุบัน'; label.append(badge); }
+        group.append(label);
+      }
+      tree.append(group);
+    }
+    if (!tree.children.length) tree.textContent = 'ไม่พบช่วงวันที่';
+    byId('periodCount').textContent = `เลือกแล้ว ${draftPeriods.size} ช่วงวันที่`;
+  }
+  byId('rotationPeriod').onclick = () => { draftPeriods = new Set(selectedPeriods); byId('periodSearch').value = ''; byId('periodYear').value = String(prototypeYear); renderPeriodTree(); byId('periodDialog').showModal(); };
+  byId('periodSearch').oninput = renderPeriodTree;
+  byId('periodYear').onchange = renderPeriodTree;
+  byId('periodCancel').onclick = () => byId('periodDialog').close();
+  byId('periodConfirm').onclick = () => {
+    selectedPeriods = new Set(draftPeriods);
+    const ranges = [...selectedPeriods].map(key => key.split('|'));
+    byId('periodSummary').textContent = ranges.length === 1 ? `${formatPeriodDate(ranges[0][1])} – ${formatPeriodDate(ranges[0][2])}` : ranges.length ? `เลือกแล้ว ${ranges.length} ช่วงวันที่` : 'เลือกช่วงวันที่';
+    if (ranges.length) { byId('from').value = ranges.map(r => r[1]).sort()[0]; byId('to').value = ranges.map(r => r[2]).sort().at(-1); }
+    byId('periodDialog').close();
+  };
+  byId('patternConfirm').onclick = () => {
+    selectedPatterns = new Set(draftPatterns);
+    const free = selectedPatterns.size === 0;
+    byId('patternLabel').textContent = free ? 'กำหนดวันที่อิสระ' : selectedPatterns.size === 1 ? patternNames[[...selectedPatterns][0]] : `เลือกแล้ว ${selectedPatterns.size} รูปแบบ`;
+    byId('periodLabel').hidden = free;
+    byId('fromLabel').hidden = byId('toLabel').hidden = !free;
+    byId('from').readOnly = byId('to').readOnly = !free;
+    byId('patternDialog').close();
+    selectedPeriods = new Set([...selectedPeriods].filter(key => selectedPatterns.has(key.split('|')[0])));
+    if (!free && !selectedPeriods.size) {
+      const id = [...selectedPatterns][0], [from, to] = rotationPeriods[id][0];
+      selectedPeriods.add(periodKey(id, from, to));
+    }
+    draftPeriods = new Set(selectedPeriods); byId('periodConfirm').onclick();
+  };
+  const formatDate = value => value.split('-').reverse().join('/');
+  const collator = new Intl.Collator('th', {numeric:true});
+  let activeView = 'detail';
+
+  function rowsFor(view) {
+    const from = byId('from').value;
+    const to = byId('to').value;
+    const rows = [];
+    for (const day of sample) {
+      if (selectedPatterns.size && !selectedPatterns.has(day.pattern)) continue;
+      day.patternName = patternNames[day.pattern];
+      if (view === 'detail') {
+        for (const time of day.times) {
+          const eventDate = new Date(day.date + 'T00:00:00Z');
+          if (time.includes('(+1 วัน)')) eventDate.setUTCDate(eventDate.getUTCDate() + 1);
+          const date = eventDate.toISOString().slice(0, 10);
+          const matches = selectedPatterns.size ? [...selectedPeriods].some(key => { const [id, start, end] = key.split('|'); return id === day.pattern && date >= start && date <= end; }) : date >= from && date <= to;
+          if (matches) rows.push({...day, event:date + ' ' + time.slice(0, 5), imported:'2026-12-02 14:12'});
+        }
+      } else if (selectedPatterns.size ? [...selectedPeriods].some(key => { const [id, start, end] = key.split('|'); return id === day.pattern && day.date >= start && day.date <= end; }) : day.date >= from && day.date <= to) {
+        rows.push({...day, count:day.times.length, first:day.times[0], last:day.times.length > 1 ? day.times[day.times.length - 1] : ''});
+      }
+    }
+    const defaults = view === 'detail' ? [{key:'event', direction:-1}] : [{key:'date', direction:1}, {key:'code', direction:1}];
+    const order = states[view].sort.length ? states[view].sort : defaults;
+    rows.sort((a, b) => {
+      for (const item of order) {
+        const left = item.key === 'times' ? a.times.join(' ') : a[item.key] ?? '';
+        const right = item.key === 'times' ? b.times.join(' ') : b[item.key] ?? '';
+        const result = typeof left === 'number' && typeof right === 'number' ? left - right : collator.compare(String(left), String(right));
+        if (result) return result * item.direction;
+      }
+      return collator.compare(a.code, b.code);
+    });
+    return rows;
+  }
+
+  function render() {
+    const state = states[activeView];
+    const table = byId(activeView);
+    const rows = rowsFor(activeView);
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    state.page = Math.min(state.page, pages);
+    table.querySelector('thead tr').innerHTML = '<th>ID</th>' + columns[activeView].map(([key, label]) => {
+      const index = state.sort.findIndex(item => item.key === key);
+      const mark = index < 0 ? '' : '<span class="sort-order">' + (index + 1) + (state.sort[index].direction === 1 ? ' ↑' : ' ↓') + '</span>';
+      return '<th><button class="sort-button" data-sort="' + key + '">' + label + mark + '</button></th>';
+    }).join('');
+    const start = (state.page - 1) * pageSize;
+    table.querySelector('tbody').innerHTML = rows.slice(start, start + pageSize).map((row, index) => {
+      const cells = columns[activeView].map(([key]) => {
+        let value = row[key] ?? '—';
+        if (key === 'date') value = formatDate(value);
+        if (key === 'event' || key === 'imported') value = formatDate(value.slice(0, 10)) + value.slice(10);
+        if (key === 'times') value = '<div class="times">' + row.times.map(time => '<span class="time">' + time + '</span>').join('') + '</div>';
+        if (key === 'count') value += ' ครั้ง';
+        return '<td>' + (value || '—') + '</td>';
+      }).join('');
+      return '<tr><td>' + (start + index + 1) + '</td>' + cells + '</tr>';
+    }).join('');
+    for (const view of Object.keys(columns)) byId(view).hidden = view !== activeView;
+    byId('total').textContent = 'ทั้งหมด ' + rows.length + ' รายการ';
+    byId('page').textContent = 'หน้า ' + state.page + ' / ' + pages;
+    byId('prev').disabled = state.page === 1;
+    byId('next').disabled = state.page === pages;
+  }
+
+  document.querySelectorAll('table').forEach(table => table.addEventListener('click', event => {
+    const button = event.target.closest('[data-sort]');
+    if (!button) return;
+    const state = states[activeView];
+    const current = state.sort.find(item => item.key === button.dataset.sort);
+    if (current) current.direction *= -1;
+    else state.sort.push({key:button.dataset.sort, direction:1});
+    state.page = 1;
+    render();
+  }));
+  document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+    activeView = button.dataset.view;
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.classList.toggle('active', tab === button);
+      tab.setAttribute('aria-selected', String(tab === button));
+    });
+    render();
+  }));
+  function renderExport() {
+    const draft = exportDrafts[exportView];
+    const list = byId('exportList');
+    list.innerHTML = '';
+    for (const [index, item] of draft.entries()) {
+      const row = document.createElement('div');
+      row.className = 'export-item';
+      row.draggable = true;
+      row.dataset.key = item.key;
+      const handle = document.createElement('span');
+      handle.className = 'drag-handle';
+      handle.textContent = '⋮⋮';
+      handle.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = item.selected;
+      checkbox.onchange = () => { item.selected = checkbox.checked; updateSelectAll(); byId('exportError').hidden = true; };
+      const name = document.createElement('span');
+      name.textContent = item.label;
+      label.append(checkbox, name);
+      row.append(handle, label);
+      for (const [symbol, offset, description] of [['↑', -1, 'เลื่อนขึ้น'], ['↓', 1, 'เลื่อนลง']]) {
+        const move = document.createElement('button');
+        move.className = 'move';
+        move.textContent = symbol;
+        move.setAttribute('aria-label', description + ' ' + item.label);
+        move.disabled = index + offset < 0 || index + offset >= draft.length;
+        move.onclick = () => {
+          const target = index + offset;
+          [draft[index], draft[target]] = [draft[target], draft[index]];
+          renderExport();
+        };
+        row.append(move);
+      }
+      row.ondragstart = event => { draggedKey = item.key; row.classList.add('dragging'); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.key); };
+      row.ondragend = () => { draggedKey = null; row.classList.remove('dragging'); list.querySelectorAll('.over').forEach(element => element.classList.remove('over')); };
+      row.ondragover = event => { event.preventDefault(); row.classList.add('over'); };
+      row.ondragleave = () => row.classList.remove('over');
+      row.ondrop = event => {
+        event.preventDefault();
+        const source = draft.findIndex(entry => entry.key === draggedKey);
+        const target = draft.findIndex(entry => entry.key === item.key);
+        if (source >= 0 && target >= 0 && source !== target) draft.splice(target, 0, draft.splice(source, 1)[0]);
+        draggedKey = null;
+        renderExport();
+      };
+      list.append(row);
+    }
+    updateSelectAll();
+  }
+  function updateSelectAll() {
+    const selected = exportDrafts[exportView].filter(item => item.selected).length;
+    byId('selectAll').checked = selected === exportDrafts[exportView].length;
+    byId('selectAll').indeterminate = selected > 0 && selected < exportDrafts[exportView].length;
+  }
+  byId('openExport').onclick = () => {
+    exportView = activeView;
+    if (!exportDrafts[exportView]) exportDrafts[exportView] = [['id','ID'], ...columns[exportView]].map(([key, label]) => ({key, label, selected:true}));
+    const tabName = document.querySelector('.tab[data-view="' + exportView + '"]').textContent;
+    byId('exportContext').textContent = tabName + ' · ' + formatDate(byId('from').value) + ' – ' + formatDate(byId('to').value);
+    byId('exportError').hidden = true;
+    renderExport();
+    byId('exportDialog').showModal();
+  };
+  byId('selectAll').onchange = event => { exportDrafts[exportView].forEach(item => item.selected = event.target.checked); renderExport(); };
+  byId('closeExport').onclick = () => byId('exportDialog').close();
+  byId('confirmExport').onclick = () => {
+    const selected = exportDrafts[exportView].filter(item => item.selected);
+    const message = byId('exportError');
+    if (!selected.length) { message.textContent = 'กรุณาเลือกอย่างน้อย 1 คอลัมน์'; message.hidden = false; return; }
+    const format = document.querySelector('input[name="exportFormat"]:checked').value;
+    alert('ต้นแบบการส่งออก ' + format + '\nคอลัมน์: ' + selected.map(item => item.label).join(' → '));
+  };
+  byId('prev').onclick = () => { states[activeView].page--; render(); };
+  byId('next').onclick = () => { states[activeView].page++; render(); };
+  byId('clearSort').onclick = () => { states[activeView].sort = []; states[activeView].page = 1; render(); };
+  byId('search').onclick = () => {
+    if (!byId('from').value || !byId('to').value || byId('from').value > byId('to').value) {
+      alert('กรุณาตรวจสอบช่วงวันที่');
+      return;
+    }
+    Object.values(states).forEach(state => state.page = 1);
+    render();
+  };
+  byId('clear').onclick = () => { byId('from').value = '2026-12-02'; byId('to').value = '2026-12-06'; Object.values(states).forEach(state => state.page = 1); render(); };
+  render();
+</script>
+</body>
+</html>
