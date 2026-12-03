@@ -27,6 +27,7 @@ late Widget Function(JsonApiClient, Map<String, dynamic>)
 purchasingDetailBuilder;
 Widget Function(String)? purchasingAccessBuilder;
 Widget Function()? purchasingApprovalBuilder;
+Widget Function()? purchasingNumberFormatBuilder;
 PurchasingUpload? _upload;
 Listenable? _listDisplayRevision;
 String Function(DateTime, String)? _dateFormatter;
@@ -42,12 +43,14 @@ void configurePurchasingFeatureHost(
   required Widget Function(JsonApiClient, Map<String, dynamic>) detailBuilder,
   Widget Function(String)? accessBuilder,
   Widget Function()? approvalBuilder,
+  Widget Function()? numberFormatBuilder,
   PurchasingUpload? upload,
   Listenable? listDisplayRevision,
   String Function(DateTime, String)? dateFormatter,
 }) {
   purchasingAccessBuilder = accessBuilder;
   purchasingApprovalBuilder = approvalBuilder;
+  purchasingNumberFormatBuilder = numberFormatBuilder;
   _shell = builder;
   _apiFactory = apiClientFactory;
   _apiDisposer = apiClientDisposer;
