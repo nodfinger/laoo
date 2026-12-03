@@ -84,7 +84,9 @@ public sealed class AttendanceController(IConfiguration configuration) : Control
         [FromQuery] string? statusCode,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 30,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        [FromQuery] string? employeeIds = null, [FromQuery] string? divisionIds = null,
+        [FromQuery] string? departmentIds = null, [FromQuery] string? groupIds = null)
     {
         if (!Scope(out var companyId, out var userId)) return Forbid();
         await using var connection = await Open(token);
@@ -132,7 +134,17 @@ WHERE R.CompanyID=@CompanyID AND R.IsCurrent=1
     )
   )
 """;
-        var total = await CountResults(connection, where, companyId, userId, from, to, employeeId, employee, statusCode, token);
+        var filteredWhere = where + """
+ AND (@EmployeeIds IS NULL OR E.EmployeeID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@EmployeeIds,',')))
+ AND (@DivisionIds IS NULL OR E.DivisionOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DivisionIds,',')))
+ AND (@DepartmentIds IS NULL OR E.DepartmentOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DepartmentIds,',')))
+ AND (@GroupIds IS NULL OR (SELECT TOP(1) GA.WorkScheduleGroupID FROM dbo.TDTMWorkScheduleGroupAssignment GA
+     WHERE GA.CompanyID=R.CompanyID AND GA.EmployeeID=R.EmployeeID AND GA.IsActive=1
+       AND GA.EffectiveFrom<=R.WorkDate AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=R.WorkDate)
+     ORDER BY GA.EffectiveFrom DESC,GA.WorkScheduleGroupAssignmentID DESC)
+     IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@GroupIds,',')))
+""";
+        var total = await CountResults(connection, filteredWhere, companyId, userId, from, to, employeeId, employee, statusCode, token, employeeIds, divisionIds, departmentIds, groupIds);
         await using var command = new SqlCommand($"""
 SELECT R.AttendanceResultID,R.EmployeeID,E.EmployeeCode,E.FullName,R.WorkDate,R.StatusCode,
        R.ScheduledWorkMinutes,R.ActualWorkMinutes,R.LateMinutes,R.EarlyMinutes,R.UnresolvedReason,R.ResultVersion,
@@ -140,11 +152,12 @@ SELECT R.AttendanceResultID,R.EmployeeID,E.EmployeeCode,E.FullName,R.WorkDate,R.
 FROM dbo.TDTMAttendanceResult R
 JOIN dbo.TDADEmployee E ON E.EmployeeID=R.EmployeeID AND E.CompanyID=R.CompanyID
 OUTER APPLY(SELECT SUM(A.AppliedLeaveMinutes) LeaveMinutes,STRING_AGG(T.LeaveTypeName,N', ') LeaveTypeNames FROM dbo.TDTMAttendanceLeaveApplication A JOIN dbo.TDTMLeaveRequest L ON L.RequestID=A.LeaveRequestID JOIN dbo.TDTMLeaveType T ON T.LeaveTypeID=L.LeaveTypeID WHERE A.AttendanceResultID=R.AttendanceResultID AND A.IsActive=1)LA
-{where}
+{filteredWhere}
 ORDER BY R.WorkDate DESC,E.EmployeeCode,R.AttendanceResultID DESC
 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
 """, connection);
         BindResultFilters(command, companyId, userId, from, to, employeeId, employee, statusCode, page, pageSize);
+        BindEventMultiFilters(command, employeeIds, divisionIds, departmentIds, groupIds);
         await using var reader = await command.ExecuteReaderAsync(token);
         var items = new List<object>();
         while (await reader.ReadAsync(token))
@@ -166,12 +179,41 @@ OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
                 resultVersion = reader.GetInt32(11), leaveMinutes = reader.IsDBNull(12)?0:reader.GetInt32(12), leaveTypeNames = reader.IsDBNull(13)?null:reader.GetString(13),
             });
         }
-        return Ok(new { total, page, pageSize, items });
+        await reader.CloseAsync();
+        var scopeIndex = where.IndexOf("EXISTS(SELECT 1 FROM dbo.TDADUser U", StringComparison.Ordinal);
+        if (scopeIndex < 0) throw new InvalidOperationException("ไม่สามารถตรวจสอบขอบเขตข้อมูลพนักงาน");
+        var scopeWhere = "WHERE E.CompanyID=@CompanyID AND (" + where[scopeIndex..];
+        await using var lookup = new SqlCommand($"""
+SELECT DISTINCT E.EmployeeID,E.EmployeeCode,E.FullName,E.NickName,E.DivisionOrgUnitID,DV.NameTH,
+ E.DepartmentOrgUnitID,DP.NameTH,WG.WorkScheduleGroupID,WG.GroupName
+FROM dbo.TDADEmployee E
+LEFT JOIN dbo.TDADOrganizationUnit DV ON DV.OrgUnitID=E.DivisionOrgUnitID AND DV.CompanyID=E.CompanyID
+LEFT JOIN dbo.TDADOrganizationUnit DP ON DP.OrgUnitID=E.DepartmentOrgUnitID AND DP.CompanyID=E.CompanyID
+LEFT JOIN dbo.TDTMWorkScheduleGroupAssignment GA ON GA.CompanyID=E.CompanyID AND GA.EmployeeID=E.EmployeeID AND GA.IsActive=1
+ AND GA.EffectiveFrom<=@ToWorkDate AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=@FromWorkDate)
+LEFT JOIN dbo.TDTMWorkScheduleGroup WG ON WG.WorkScheduleGroupID=GA.WorkScheduleGroupID AND WG.CompanyID=E.CompanyID
+{scopeWhere}
+""", connection);
+        BindResultFilters(lookup, companyId, userId, from, to, null, null, null, 1, 30);
+        var employees=new Dictionary<long,object>();
+        var divisions=new Dictionary<long,string>(); var departments=new Dictionary<long,string>(); var groups=new Dictionary<long,string>();
+        await using (var r=await lookup.ExecuteReaderAsync(token)) {
+            while(await r.ReadAsync(token)) {
+                employees[r.GetInt64(0)]=new {id=r.GetInt64(0),code=r.GetString(1),name=r.GetString(2),nickName=r.IsDBNull(3)?null:r.GetString(3)};
+                if(!r.IsDBNull(4)&&!r.IsDBNull(5)) divisions[r.GetInt64(4)]=r.GetString(5);
+                if(!r.IsDBNull(6)&&!r.IsDBNull(7)) departments[r.GetInt64(6)]=r.GetString(7);
+                if(!r.IsDBNull(8)&&!r.IsDBNull(9)) groups[r.GetInt64(8)]=r.GetString(9);
+            }
+        }
+        return Ok(new { total, page, pageSize, items, employees=employees.Values,
+            divisions=divisions.Select(x=>new {id=x.Key,name=x.Value}),
+            departments=departments.Select(x=>new {id=x.Key,name=x.Value}),
+            groups=groups.Select(x=>new {id=x.Key,name=x.Value}) });
     }
 
     private static async Task<long> CountResults(SqlConnection connection, string where,
         long companyId, long userId, DateOnly from, DateOnly to, long? employeeId, string? employee,
-        string? statusCode, CancellationToken token)
+        string? statusCode, CancellationToken token, string? employeeIds, string? divisionIds, string? departmentIds, string? groupIds)
     {
         await using var command = new SqlCommand($"""
 SELECT COUNT_BIG(1)
@@ -180,6 +222,7 @@ JOIN dbo.TDADEmployee E ON E.EmployeeID=R.EmployeeID AND E.CompanyID=R.CompanyID
 {where}
 """, connection);
         BindResultFilters(command, companyId, userId, from, to, employeeId, employee, statusCode, 1, 30);
+        BindEventMultiFilters(command, employeeIds, divisionIds, departmentIds, groupIds);
         return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }
 
@@ -251,7 +294,7 @@ SELECT E.EmployeeID,E.EmployeeCode,E.FullName,
        COUNT_BIG(1) OVER() TotalCount
 FROM dbo.TDTMAttendanceResult R
 JOIN dbo.TDADEmployee E ON E.EmployeeID=R.EmployeeID AND E.CompanyID=R.CompanyID
-JOIN dbo.TDTMEmployeeAttendancePeriodAssignment A ON A.CompanyID=R.CompanyID AND A.EmployeeID=R.EmployeeID
+JOIN dbo.VWTMEffectivePeriodAssignment A ON A.CompanyID=R.CompanyID AND A.EmployeeID=R.EmployeeID
   AND A.EffectiveFrom<=R.WorkDate AND(A.EffectiveTo IS NULL OR A.EffectiveTo>=R.WorkDate)
 JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=R.CompanyID AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
   AND R.WorkDate BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED'
@@ -369,6 +412,25 @@ ORDER BY BranchCode,BranchID;
         return await cmd.ExecuteScalarAsync(token) is true && await Can(connection, RawEventsMenuCode, "EXPORT", token);
     }
 
+    [HttpGet("events/payroll-profiles")]
+    public async Task<IActionResult> EventPayrollProfiles(CancellationToken token)
+    {
+        if (!Scope(out var company, out _)) return Forbid();
+        await using var c = await Open(token);
+        if (!await Can(c, RawEventsMenuCode, "VIEW", token) || !await CanExportEvents(c, token)) return Forbid();
+        await using var q = new SqlCommand("""
+            SELECT PayrollExportProfileID, ProfileName FROM dbo.TDTMPayrollExportProfile
+            WHERE CompanyID=@C AND IsActive=1 AND FormatCode IN ('TEXT','EXCEL')
+              AND JSON_VALUE(CASE WHEN ISJSON(ColumnMapJson)=1 THEN ColumnMapJson END,'$.source')='events'
+            ORDER BY ProfileName, PayrollExportProfileID
+            """, c);
+        Add(q,"@C",SqlDbType.BigInt,company);
+        await using var r = await q.ExecuteReaderAsync(token);
+        var items = new List<object>();
+        while(await r.ReadAsync(token)) items.Add(new { id=r.GetInt64(0), name=r.GetString(1) });
+        return Ok(new { items });
+    }
+
     [HttpGet("events/actions")]
     public async Task<IActionResult> EventActions(CancellationToken token)
     {
@@ -403,12 +465,13 @@ ORDER BY BranchCode,BranchID;
         [FromQuery] string? groupIds = null,
         [FromQuery] string view = "detail",
         [FromQuery] string? sort = null,
-        [FromQuery] bool forExport = false)
+        [FromQuery] bool forExport = false, [FromQuery] long? payrollProfileId = null)
     {
         if (!Scope(out var companyId, out var userId)) return Forbid();
         await using var connection = await Open(token);
         if (!await Can(connection, RawEventsMenuCode, "VIEW", token)) return Forbid();
 
+        if (payrollProfileId.HasValue && (!forExport || view != "detail")) return BadRequest();
         if (forExport && !await CanExportEvents(connection, token)) return Forbid();
 
         var businessToday = ThailandToday();
@@ -568,9 +631,11 @@ FROM #EmployeeDays ORDER BY {ordering} OFFSET @Offset ROWS FETCH NEXT @PageSize 
         await reader.ReadAsync(token);
         var total = reader.GetInt64(0);
         await reader.NextResultAsync(token);
+        var punches = new List<(string Employee,string Device,string Name,DateTime Time)>();
         var items = new List<object>();
         while (await reader.ReadAsync(token))
         {
+            if (payrollProfileId.HasValue) { punches.Add((reader.GetString(3),reader.GetString(2),reader.GetString(4),reader.GetDateTime(1))); continue; }
             string? OptionalText(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
             if (grouped)
             {
@@ -597,6 +662,11 @@ FROM #EmployeeDays ORDER BY {ordering} OFFSET @Offset ROWS FETCH NEXT @PageSize 
             });
         }
         await reader.CloseAsync();
+        if (payrollProfileId is long id) {
+            var file = await PayrollExportsController.EventFile(connection, companyId, id, punches, token);
+            if (file is null) return BadRequest(new { message="กรุณาเลือกรูปแบบส่งออกเวลาที่ลงจริงที่เปิดใช้งาน" });
+            return Ok(file);
+        }
         if (forExport) return Ok(new { items });
         var scopeStart = where.IndexOf("EXISTS(SELECT 1 FROM dbo.TDADUser U", StringComparison.Ordinal);
         if (scopeStart < 0) throw new InvalidOperationException("ไม่สามารถตรวจสอบขอบเขตข้อมูลพนักงาน");

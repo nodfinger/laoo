@@ -131,7 +131,7 @@ class _FakePayrollWidgetApi extends _FakePayrollApi {
     if (path.endsWith('/actions')) {
       return {
         'menuCode': '28013',
-        'caption': 'รูปแบบ Export Payroll',
+        'caption': 'รูปแบบส่งออกข้อมูล',
         'screenType': 1,
         'view': true,
         'create': false,

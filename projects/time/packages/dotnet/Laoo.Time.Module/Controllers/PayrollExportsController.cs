@@ -141,10 +141,10 @@ public sealed partial class PayrollExportsController(IConfiguration configuratio
         if (profile is null) return NotFound(new { message = "ไม่พบรูปแบบ Export" });
         var period = await LoadPeriod(c, companyId, request.AttendancePeriodId, token);
         if (period is null || period.Status != "FINALIZED") return Conflict(new { message = "ส่งออกได้เฉพาะงวดที่ปิดแล้ว" });
-        const string unresolvedSql = "SELECT COUNT_BIG(1) FROM dbo.TDTMAttendanceResult WHERE CompanyID=@C AND WorkDate BETWEEN @F AND @T AND IsCurrent=1 AND StatusCode='UNRESOLVED'";
-        await using var unresolved = new SqlCommand(unresolvedSql, c); Add(unresolved, "@C", SqlDbType.BigInt, companyId); Add(unresolved, "@F", SqlDbType.Date, period.Start.ToDateTime(TimeOnly.MinValue)); Add(unresolved, "@T", SqlDbType.Date, period.End.ToDateTime(TimeOnly.MinValue));
+        const string unresolvedSql = "SELECT COUNT_BIG(1) FROM dbo.TDTMAttendanceResult R WHERE EXISTS(SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment G WHERE G.CompanyID=R.CompanyID AND G.EmployeeID=R.EmployeeID AND G.AttendancePeriodSchemeID=@Scheme AND G.EffectiveFrom<=R.WorkDate AND (G.EffectiveTo IS NULL OR G.EffectiveTo>=R.WorkDate)) AND R.CompanyID=@C AND R.WorkDate BETWEEN @F AND @T AND R.IsCurrent=1 AND R.StatusCode='UNRESOLVED'";
+        await using var unresolved = new SqlCommand(unresolvedSql, c); Add(unresolved, "@Scheme", SqlDbType.BigInt, period.Scheme); Add(unresolved, "@C", SqlDbType.BigInt, companyId); Add(unresolved, "@F", SqlDbType.Date, period.Start.ToDateTime(TimeOnly.MinValue)); Add(unresolved, "@T", SqlDbType.Date, period.End.ToDateTime(TimeOnly.MinValue));
         if (Convert.ToInt64(await unresolved.ExecuteScalarAsync(token)) > 0) return Conflict(new { message = "ยังมีผลลงเวลาที่รอตรวจสอบ ไม่สามารถส่งออกได้" });
-        var rows = await SummaryRows(c, companyId, period.Start, period.End, token);
+        var rows = await SummaryRows(c, companyId, period.Scheme, period.Start, period.End, token);
         var layout = ReadLayout(profile.Columns);
         var lines = layout is null ? null : await AttendanceLines(c, companyId, period, layout, profile.Date, token);
         var totalRows = lines?.Count ?? rows.Count;
@@ -196,7 +196,7 @@ public sealed partial class PayrollExportsController(IConfiguration configuratio
     }
 
     private sealed record ProfileData(string Format, string Delimiter, string Encoding, bool IncludeHeader,string Date,string Columns);
-    private sealed record PeriodData(DateOnly Start, DateOnly End, string Status, int FinalVersion);
+    private sealed record PeriodData(DateOnly Start, DateOnly End, string Status, int FinalVersion, long Scheme);
     private sealed record SummaryRow(long EmployeeId, string EmployeeCode, string FullName, int WorkDays, int CompleteDays, int UnresolvedDays, int LeaveDays, int ScheduledMinutes, int ActualMinutes, int LateMinutes, int EarlyMinutes);
 
     private async Task<IActionResult> SaveProfile(long? id, PayrollExportProfileRequest request, CancellationToken token)
@@ -226,10 +226,10 @@ public sealed partial class PayrollExportsController(IConfiguration configuratio
 
     private static async Task<PeriodData?> LoadPeriod(SqlConnection c, long company, long id, CancellationToken token)
     {
-        await using var q = new SqlCommand("SELECT PeriodStartDate,PeriodEndDate,PeriodStatusCode,FinalResultVersion FROM dbo.TDTMAttendancePeriod WHERE CompanyID=@C AND AttendancePeriodID=@ID", c); Add(q, "@C", SqlDbType.BigInt, company); Add(q, "@ID", SqlDbType.BigInt, id); await using var r = await q.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? new PeriodData(DateOnly.FromDateTime(r.GetDateTime(0)), DateOnly.FromDateTime(r.GetDateTime(1)), r.GetString(2), r.GetInt32(3)) : null;
+        await using var q = new SqlCommand("SELECT PeriodStartDate,PeriodEndDate,PeriodStatusCode,FinalResultVersion,AttendancePeriodSchemeID FROM dbo.TDTMAttendancePeriod WHERE CompanyID=@C AND AttendancePeriodID=@ID", c); Add(q, "@C", SqlDbType.BigInt, company); Add(q, "@ID", SqlDbType.BigInt, id); await using var r = await q.ExecuteReaderAsync(token); return await r.ReadAsync(token) ? new PeriodData(DateOnly.FromDateTime(r.GetDateTime(0)), DateOnly.FromDateTime(r.GetDateTime(1)), r.GetString(2), r.GetInt32(3), r.GetInt64(4)) : null;
     }
 
-    private static async Task<List<SummaryRow>> SummaryRows(SqlConnection c, long company, DateOnly from, DateOnly to, CancellationToken token)
+    private static async Task<List<SummaryRow>> SummaryRows(SqlConnection c, long company, long scheme, DateOnly from, DateOnly to, CancellationToken token)
     {
         const string sql = """
 SELECT E.EmployeeID,E.EmployeeCode,E.FullName,COUNT_BIG(1),
@@ -238,10 +238,10 @@ SELECT E.EmployeeID,E.EmployeeCode,E.FullName,COUNT_BIG(1),
        SUM(CASE WHEN R.StatusCode IN('LEAVE','LEAVE_PARTIAL') THEN 1 ELSE 0 END),
        SUM(R.ScheduledWorkMinutes),SUM(R.ActualWorkMinutes),SUM(R.LateMinutes),SUM(R.EarlyMinutes)
 FROM dbo.TDTMAttendanceResult R JOIN dbo.TDADEmployee E ON E.CompanyID=R.CompanyID AND E.EmployeeID=R.EmployeeID
-WHERE R.CompanyID=@C AND R.WorkDate BETWEEN @F AND @T AND R.IsCurrent=1
+WHERE EXISTS(SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment G WHERE G.CompanyID=R.CompanyID AND G.EmployeeID=R.EmployeeID AND G.AttendancePeriodSchemeID=@Scheme AND G.EffectiveFrom<=R.WorkDate AND (G.EffectiveTo IS NULL OR G.EffectiveTo>=R.WorkDate)) AND R.CompanyID=@C AND R.WorkDate BETWEEN @F AND @T AND R.IsCurrent=1
 GROUP BY E.EmployeeID,E.EmployeeCode,E.FullName ORDER BY E.EmployeeCode,E.EmployeeID;
 """;
-        await using var q = new SqlCommand(sql, c); Add(q, "@C", SqlDbType.BigInt, company); Add(q, "@F", SqlDbType.Date, from.ToDateTime(TimeOnly.MinValue)); Add(q, "@T", SqlDbType.Date, to.ToDateTime(TimeOnly.MinValue)); await using var r = await q.ExecuteReaderAsync(token); var rows = new List<SummaryRow>(); while (await r.ReadAsync(token)) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetString(2), Convert.ToInt32(r.GetInt64(3)), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9), r.GetInt32(10))); return rows;
+        await using var q = new SqlCommand(sql, c); Add(q, "@C", SqlDbType.BigInt, company); Add(q,"@Scheme",SqlDbType.BigInt,scheme); Add(q, "@F", SqlDbType.Date, from.ToDateTime(TimeOnly.MinValue)); Add(q, "@T", SqlDbType.Date, to.ToDateTime(TimeOnly.MinValue)); await using var r = await q.ExecuteReaderAsync(token); var rows = new List<SummaryRow>(); while (await r.ReadAsync(token)) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetString(2), Convert.ToInt32(r.GetInt64(3)), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9), r.GetInt32(10))); return rows;
     }
 
     private static string TextFile(IReadOnlyList<SummaryRow> rows, string delimiter, bool header)

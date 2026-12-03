@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'attendance_export_file.dart';
+import 'attendance_export_open_stub.dart'
+    if (dart.library.html) 'attendance_export_open_web.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
@@ -361,6 +364,18 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                             icon: const Icon(Icons.file_download_outlined),
                             label: const Text('ส่งออก'),
                           ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed:
+                                _view == 'detail' &&
+                                    !_loading &&
+                                    !_exporting &&
+                                    _items.isNotEmpty
+                                ? _payrollExport
+                                : null,
+                            icon: const Icon(Icons.file_download_outlined),
+                            label: const Text('ส่งออกไประบบเงินเดือน'),
+                          ),
                         ],
                       ],
                     ),
@@ -628,6 +643,111 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         ? _allTimes(item)
         : 'เวลาแรก ${_punchTime(item, item['firstTime'])}  เวลาสุดท้าย ${_punchTime(item, item['lastTime'])}';
     return '$times\nจำนวน ${item['punchCount']} ครั้ง';
+  }
+
+  Future<void> _payrollExport() async {
+    final query = {..._loadedQuery, 'forExport': 'true'};
+    setState(() => _exporting = true);
+    try {
+      final response =
+          await _api.get('${AttendanceEventsRepository.path}/payroll-profiles')
+              as Map;
+      final profiles = response['items'] as List;
+      if (!mounted || _view != 'detail') return;
+      int? selected = profiles.length == 1 ? profiles.first['id'] as int : null;
+      final id = await showDialog<int>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => TimeActionDialog(
+            title: 'ส่งออกไประบบเงินเดือน',
+            icon: Icons.file_download_outlined,
+            content: SizedBox(
+              width: 380,
+              child: profiles.isEmpty
+                  ? const Text('ไม่มีรูปแบบส่งออกสำหรับเวลาที่ลงจริงแต่ละครั้ง')
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final p in profiles)
+                          Column(
+                            children: [
+                              ListTile(
+                                title: Text(p['name']),
+                                selected: selected == p['id'],
+                                trailing: selected == p['id']
+                                    ? const Icon(Icons.check)
+                                    : null,
+                                onTap: () =>
+                                    update(() => selected = p['id'] as int),
+                              ),
+                              Divider(
+                                height: 1,
+                                thickness: .6,
+                                color: timeUiTokens.workspace.borderColor,
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(ctx, selected),
+                child: const Text('ส่งออก'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (id == null || !mounted) return;
+      final file = await _repository.fetch({
+        ...query,
+        'payrollProfileId': '$id',
+      });
+      final bytes = base64Decode(file['bytes']);
+      await FilePicker.platform.saveFile(
+        fileName:
+            'Payroll-${query['fromDateTime']!.substring(0, 10)}.${file['extension']}',
+        bytes: bytes,
+      );
+      if (!mounted || !supportsAttendanceExportPreview) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => TimeActionDialog(
+          title: 'ส่งออกข้อมูลสำเร็จ',
+          icon: Icons.file_download_outlined,
+          content: const Text('ต้องการเปิดข้อมูลที่ส่งออกหรือไม่'),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('ไม่'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (supportsAttendanceExportPreview) {
+                  openAttendanceExportPreview(
+                    bytes,
+                    file['charset']?.toString() ?? 'utf-8',
+                  );
+                }
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('เปิดข้อมูล'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) _show(timeErrorText(e), true);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Future<void> _export() async {

@@ -5,7 +5,6 @@ import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
 import '../employee_schedules/employee_schedule_models.dart';
 import '../employee_schedules/employee_schedule_repository.dart';
-import '../schedule_groups/schedule_group_repository.dart';
 import 'annual_plan_dialog.dart';
 import 'rotation_pattern_models.dart';
 import 'rotation_pattern_repository.dart';
@@ -52,7 +51,6 @@ class _State extends State<RotationPatternPage> {
   bool cards = false;
   bool canPlan = false;
   bool canChangeEmployeeShift = false;
-  bool canAssignGroups = false;
   String? message;
   bool error = false;
   bool get canCreate => actions?.screenType == 1 && actions?.create == true;
@@ -101,16 +99,6 @@ class _State extends State<RotationPatternPage> {
                 scheduleActions.view &&
                 scheduleActions.edit &&
                 scheduleActions.screenType == 1;
-          });
-        }
-        final groupActions = await ScheduleGroupRepository(api).actions();
-        if (mounted) {
-          setState(() {
-            canAssignGroups =
-                canChangeEmployeeShift &&
-                groupActions.view &&
-                groupActions.edit &&
-                groupActions.screenType == 1;
           });
         }
       } catch (_) {
@@ -840,23 +828,18 @@ class _State extends State<RotationPatternPage> {
   bool hasPeriods(RotationPattern x) =>
       x.ruleCode == 'INTERVAL' || x.ruleCode == 'MONTHLY';
 
-  Future<void> assignFixedGroups(RotationPattern item) async {
+  Future<void> editWeeklyCalculation(RotationPattern item) async {
     try {
       final repository = EmployeeScheduleRepository(api);
-      final results = await Future.wait([
-        repo.get(item.id!),
-        repository.lookups(),
-      ]);
       if (!mounted) return;
       final saved = await showDialog<bool>(
         context: context,
         builder: (_) => FixedWeeklyGroupDialog(
-          pattern: results[0] as RotationPattern,
-          options: results[1] as ScheduleLookups,
+          pattern: item,
           repository: repository,
         ),
       );
-      if (saved == true && mounted) notice('กำหนดรอบให้กลุ่มสำเร็จ', false);
+      if (saved == true && mounted) notice('บันทึกรอบคำนวณแล้ว', false);
     } catch (e) {
       notice(timeErrorText(e), true);
     }
@@ -1000,12 +983,11 @@ class _State extends State<RotationPatternPage> {
                       icon: const Icon(Icons.calendar_month_outlined),
                     ),
                   if (data.items[index].ruleCode == 'WEEKLY' &&
-                      canEdit &&
-                      canAssignGroups)
+                      canEdit)
                     IconButton(
-                      tooltip: 'กำหนดกลุ่ม',
-                      onPressed: () => assignFixedGroups(data.items[index]),
-                      icon: const Icon(Icons.group_add_outlined),
+                      tooltip: 'กำหนดรอบคำนวณเวลาทำงาน',
+                      onPressed: () => editWeeklyCalculation(data.items[index]),
+                      icon: const Icon(Icons.calendar_month_outlined),
                     ),
                 ],
               ),
@@ -1381,14 +1363,13 @@ class _State extends State<RotationPatternPage> {
                                                 ),
                                               ),
                                             if (x.ruleCode == 'WEEKLY' &&
-                                                canEdit &&
-                                                canAssignGroups)
+                                                canEdit)
                                               IconButton(
-                                                tooltip: 'กำหนดกลุ่ม',
+                                                tooltip: 'กำหนดรอบคำนวณเวลาทำงาน',
                                                 onPressed: () =>
-                                                    assignFixedGroups(x),
+                                                    editWeeklyCalculation(x),
                                                 icon: const Icon(
-                                                  Icons.group_add_outlined,
+                                                  Icons.calendar_month_outlined,
                                                 ),
                                               ),
                                           ],
