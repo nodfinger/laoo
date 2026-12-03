@@ -43,6 +43,8 @@ class EmployeeTimeSettingRecord {
     required this.deviceCodeEffectiveFrom,
     required this.deviceCodeRowVersion,
     required this.hasActiveLogin,
+    this.cardNumber,
+    this.cardRowVersion,
   });
 
   final int employeeId;
@@ -63,6 +65,8 @@ class EmployeeTimeSettingRecord {
   final DateTime? deviceCodeEffectiveFrom;
   final String? deviceCodeRowVersion;
   final bool hasActiveLogin;
+  final String? cardNumber;
+  final String? cardRowVersion;
 
   factory EmployeeTimeSettingRecord.fromJson(Map<String, dynamic> json) =>
       EmployeeTimeSettingRecord(
@@ -84,6 +88,8 @@ class EmployeeTimeSettingRecord {
         deviceCodeEffectiveFrom: _date(json['deviceCodeEffectiveFrom']),
         deviceCodeRowVersion: _text(json['deviceCodeRowVersion']),
         hasActiveLogin: json['hasActiveLogin'] == true,
+        cardNumber: _text(json['cardNumber']),
+        cardRowVersion: _text(json['cardRowVersion']),
       );
 }
 
@@ -157,6 +163,8 @@ class EmployeeTimeSettingsUpdate {
     required this.reason,
     required this.requirementRowVersion,
     required this.deviceCodeRowVersion,
+    this.cardNumber,
+    this.cardRowVersion,
   });
 
   final bool requiresAttendance;
@@ -165,6 +173,8 @@ class EmployeeTimeSettingsUpdate {
   final String reason;
   final String? requirementRowVersion;
   final String? deviceCodeRowVersion;
+  final String? cardNumber;
+  final String? cardRowVersion;
 
   Map<String, dynamic> toJson() => {
     'requiresAttendance': requiresAttendance,
@@ -173,6 +183,9 @@ class EmployeeTimeSettingsUpdate {
     'reason': reason.trim(),
     'requirementRowVersion': requirementRowVersion,
     'deviceCodeRowVersion': deviceCodeRowVersion,
+    'updateCard': true,
+    'cardNumber': _text(cardNumber),
+    'cardRowVersion': cardRowVersion,
   };
 }
 

@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
+import '../leave_types/leave_type_page.dart';
+import '../leave_types/leave_type_repository.dart';
 import 'leave_entitlement_policy_repository.dart';
 
 class LeaveEntitlementPolicyPage extends StatefulWidget {
@@ -81,10 +84,6 @@ class _LeaveEntitlementPolicyPageState
         actions?[item == null ? 'create' : 'edit'] != true) {
       return;
     }
-    if (types.isEmpty) {
-      notice('ยังไม่มีประเภทการลา กรุณาเพิ่มประเภทลาก่อน', true);
-      return;
-    }
     final value = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
@@ -92,10 +91,16 @@ class _LeaveEntitlementPolicyPageState
         caption: actions?['caption'] as String? ?? '',
         types: types,
         item: item,
+        api: api,
+        reloadTypes: repo.leaveTypes,
       ),
     );
-    if (value == null) return;
     try {
+      types = await repo.leaveTypes();
+      if (value == null) {
+        if (mounted) setState(() {});
+        return;
+      }
       await repo.save(value);
       await load(target: page);
       notice('บันทึกเกณฑ์สิทธิ์สำเร็จ', false);
@@ -122,6 +127,95 @@ class _LeaveEntitlementPolicyPageState
     }
   }
 
+  Future<void> adjustEmployee() async {
+    if (actions?['screenType'] != 1 || actions?['edit'] != true) return;
+    List<Map<String, dynamic>> employees;
+    try {
+      final result = await api.get('/api/time/leave-balances/adjustment-employees') as List;
+      employees = result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (e) {
+      notice(timeErrorText(e), true);
+      return;
+    }
+    if (!mounted) return;
+    if (employees.isEmpty || types.isEmpty) {
+      notice('ไม่พบพนักงานหรือประเภทลาที่สามารถปรับสิทธิ์', true);
+      return;
+    }
+    int employeeId = employees.first['id'] as int;
+    int leaveTypeId = types.first['id'] as int;
+    String amount = '', reason = '', problem = '';
+    bool saving = false;
+    final random = Random.secure();
+    String newCorrelation() {
+      final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+      bytes[6] = (bytes[6] & 15) | 64;
+      bytes[8] = (bytes[8] & 63) | 128;
+      final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      return '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+    }
+    var correlation = newCorrelation();
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, update) => TimeActionDialog(
+          icon: Icons.person_outline,
+          title: 'ปรับสิทธิ์การลารายบุคคล',
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(height: timeUiTokens.popupFieldSpacing),
+            DropdownButtonFormField<int>(
+              initialValue: employeeId, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'พนักงาน'),
+              items: [for (final e in employees) DropdownMenuItem(value: e['id'] as int, child: Text("${e['code']} - ${e['name']}"))],
+              onChanged: saving ? null : (value) => update(() { employeeId = value!; correlation = newCorrelation(); }),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: leaveTypeId, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'ประเภทการลา'),
+              items: [for (final t in types) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']}'))],
+              onChanged: saving ? null : (value) => update(() { leaveTypeId = value!; correlation = newCorrelation(); }),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              enabled: !saving,
+              decoration: const InputDecoration(labelText: 'จำนวนปรับเพิ่มหรือลด', helperText: 'ใช้เครื่องหมายลบเมื่อลดสิทธิ์'),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              onChanged: (value) { amount = value; correlation = newCorrelation(); },
+            ),
+            const SizedBox(height: 12),
+            TextField(enabled: !saving, maxLength: 1000,
+              decoration: const InputDecoration(labelText: 'เหตุผล'),
+              onChanged: (value) { reason = value; correlation = newCorrelation(); }),
+            if (problem.isNotEmpty) Text(problem, style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+          ]),
+          actions: [
+            OutlinedButton(onPressed: saving ? null : () => Navigator.pop(dialogContext, false), child: const Text('ยกเลิก')),
+            FilledButton(onPressed: saving ? null : () async {
+              final number = num.tryParse(amount);
+              if (number == null || number == 0 || reason.trim().isEmpty) {
+                update(() => problem = 'กรุณาระบุจำนวนและเหตุผล');
+                return;
+              }
+              update(() { saving = true; problem = ''; });
+              try {
+                await api.post('/api/time/leave-balances/adjustment', body: {
+                  'employeeId': employeeId, 'leaveTypeId': leaveTypeId,
+                  'quantity': number, 'reason': reason.trim(), 'correlationId': correlation,
+                });
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+              } catch (e) {
+                if (dialogContext.mounted) update(() { saving = false; problem = timeErrorText(e); });
+              }
+            }, child: Text(saving ? 'กำลังบันทึก...' : 'บันทึก')),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) notice('ปรับสิทธิ์รายบุคคลสำเร็จ', false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final caption = actions?['caption'] as String? ?? '';
@@ -143,6 +237,10 @@ class _LeaveEntitlementPolicyPageState
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (actions?['screenType'] == 1 && actions?['edit'] == true) ...[
+                    OutlinedButton.icon(onPressed: adjustEmployee, icon: const Icon(Icons.person_outline), label: const Text('ปรับสิทธิ์รายบุคคล')),
+                    SizedBox(width: timeUiTokens.itemSpacing),
+                  ],
                   LaooListCardToggle(
                     tokens: timeUiTokens.workspace,
                     cards: cards,
@@ -236,118 +334,123 @@ class _LeaveEntitlementPolicyPageState
                 ? const Center(child: CircularProgressIndicator())
                 : items.isEmpty
                 ? const Center(child: Text('ไม่พบข้อมูล'))
-                : LayoutBuilder(
-                    builder: (context, c) =>
-                        cards ||
-                            c.maxWidth <
-                                timeUiTokens.workspace.compactBreakpoint
-                        ? ListView.builder(
-                            itemCount: items.length,
-                            itemBuilder: (context, index) =>
-                                _mobileCard(items[index], index),
-                          )
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(minWidth: c.maxWidth),
-                              child: DataTable(
-                                headingTextStyle: timeUiTokens.tableStyle
-                                    .copyWith(
-                                      color: timeUiTokens.primaryColor,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                dataTextStyle: timeUiTokens.tableStyle,
-                                dividerThickness: 0.6,
-                                headingRowColor: WidgetStatePropertyAll(
-                                  timeUiTokens.primaryColor.withValues(
-                                    alpha: 0.10,
-                                  ),
-                                ),
-                                border: TableBorder(
-                                  horizontalInside: BorderSide(
-                                    color: timeUiTokens.borderColor,
-                                  ),
-                                  bottom: BorderSide(
-                                    color: timeUiTokens.borderColor,
-                                  ),
-                                ),
-                                columns: [
-                                  LaooWorkspaceTableColumns.id,
-                                  if (showActions)
-                                    const DataColumn(label: Text('จัดการ')),
-                                  const DataColumn(label: Text('ประเภทการลา')),
-                                  const DataColumn(label: Text('เกณฑ์')),
-                                  const DataColumn(label: Text('สิทธิ์')),
-                                  const DataColumn(label: Text('เริ่มใช้')),
-                                  const DataColumn(label: Text('สิ้นสุด')),
-                                  const DataColumn(label: Text('สถานะ')),
-                                ],
-                                rows: items.asMap().entries.map((e) {
-                                  final x = e.value;
-                                  return DataRow(
-                                    cells: [
-                                      DataCell(
-                                        Text(
-                                          '${(page - 1) * timePageSize + e.key + 1}',
-                                        ),
+                : Padding(
+                    padding: timeUiTokens.cardPadding,
+                    child: LayoutBuilder(
+                      builder: (context, c) =>
+                          cards ||
+                              c.maxWidth <
+                                  timeUiTokens.workspace.compactBreakpoint
+                          ? ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (context, index) =>
+                                  _mobileCard(items[index], index),
+                            )
+                          : SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(minWidth: c.maxWidth),
+                                child: DataTable(
+                                  dataRowMinHeight: 52,
+                                  dataRowMaxHeight: double.infinity,
+                                  headingTextStyle: timeUiTokens.tableStyle
+                                      .copyWith(
+                                        color: timeUiTokens.primaryColor,
+                                        fontWeight: FontWeight.w700,
                                       ),
-                                      if (showActions)
+                                  dataTextStyle: timeUiTokens.tableStyle,
+                                  dividerThickness: 0.6,
+                                  headingRowColor: WidgetStatePropertyAll(
+                                    timeUiTokens.primaryColor.withValues(
+                                      alpha: 0.10,
+                                    ),
+                                  ),
+                                  border: TableBorder(
+                                    horizontalInside: BorderSide(
+                                      color: timeUiTokens.borderColor,
+                                    ),
+                                    bottom: BorderSide(
+                                      color: timeUiTokens.borderColor,
+                                    ),
+                                  ),
+                                  columns: [
+                                    LaooWorkspaceTableColumns.id,
+                                    if (showActions)
+                                      const DataColumn(label: Text('จัดการ')),
+                                    const DataColumn(label: Text('ประเภทการลา')),
+                                    const DataColumn(label: Text('เกณฑ์')),
+                                    const DataColumn(label: Text('สิทธิ์')),
+                                    const DataColumn(label: Text('เริ่มใช้')),
+                                    const DataColumn(label: Text('สิ้นสุด')),
+                                    const DataColumn(label: Text('สถานะ')),
+                                  ],
+                                  rows: items.asMap().entries.map((e) {
+                                    final x = e.value;
+                                    return DataRow(
+                                      cells: [
                                         DataCell(
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (actions?['screenType'] == 1 &&
-                                                  actions?['edit'] == true)
-                                                IconButton(
-                                                  tooltip: 'สร้าง Version ใหม่',
-                                                  onPressed: () => edit(x),
-                                                  icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                  ),
-                                                ),
-                                              if (actions?['screenType'] == 1 &&
-                                                  actions?['delete'] == true)
-                                                IconButton(
-                                                  tooltip: 'ลบ',
-                                                  onPressed: () => remove(x),
-                                                  icon: Icon(
-                                                    Icons.delete_outline,
-                                                    color: Theme.of(
-                                                      context,
-                                                    ).colorScheme.error,
-                                                  ),
-                                                ),
-                                            ],
+                                          Text(
+                                            '${(page - 1) * timePageSize + e.key + 1}',
                                           ),
                                         ),
-                                      DataCell(Text('${x['leaveTypeName']}')),
-                                      DataCell(Text('${x['policyName']}')),
-                                      DataCell(
-                                        Text(
-                                          '${x['entitlementQuantity']} ${x['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
+                                        if (showActions)
+                                          DataCell(
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (actions?['screenType'] == 1 &&
+                                                    actions?['edit'] == true)
+                                                  IconButton(
+                                                    tooltip: 'สร้าง Version ใหม่',
+                                                    onPressed: () => edit(x),
+                                                    icon: const Icon(
+                                                      Icons.edit_outlined,
+                                                    ),
+                                                  ),
+                                                if (actions?['screenType'] == 1 &&
+                                                    actions?['delete'] == true)
+                                                  IconButton(
+                                                    tooltip: 'ลบ',
+                                                    onPressed: () => remove(x),
+                                                    icon: Icon(
+                                                      Icons.delete_outline,
+                                                      color: Theme.of(
+                                                        context,
+                                                      ).colorScheme.error,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        DataCell(Text('${x['leaveTypeName']}')),
+                                        DataCell(Text('${x['policyName']}')),
+                                        DataCell(
+                                          Text(
+                                            _quantityLabel(x),
+                                          ),
                                         ),
-                                      ),
-                                      DataCell(Text(_date(x['effectiveFrom']))),
-                                      DataCell(
-                                        Text(
-                                          x['effectiveTo'] == null
-                                              ? '-'
-                                              : _date(x['effectiveTo']),
+                                        DataCell(Text(_date(x['effectiveFrom']))),
+                                        DataCell(
+                                          Text(
+                                            x['effectiveTo'] == null
+                                                ? '-'
+                                                : _date(x['effectiveTo']),
+                                          ),
                                         ),
-                                      ),
-                                      DataCell(
-                                        Text(
-                                          x['isActive'] == true
-                                              ? 'ใช้งาน'
-                                              : 'ไม่ใช้งาน',
+                                        DataCell(
+                                          Text(
+                                            x['isActive'] == true
+                                                ? 'ใช้งาน'
+                                                : 'ไม่ใช้งาน',
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  );
-                                }).toList(),
+                                      ],
+                                    );
+                                  }).toList(),
+                                ),
                               ),
                             ),
-                          ),
+                    ),
                   ),
             pagination: TimePaginationCard(
               tokens: timeUiTokens.workspace,
@@ -375,8 +478,28 @@ class _LeaveEntitlementPolicyPageState
   }
 
   String _date(dynamic v) {
-    if (v is String) return v.split('T').first;
-    return '$v';
+    final date = DateTime.tryParse(v?.toString() ?? '');
+    if (date == null) return '-';
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  String _quantityLabel(Map<String, dynamic> item) {
+    try {
+      final json = item['eligibilityRuleJson'];
+      if (json is String && (jsonDecode(json) as Map)['serviceTiers'] is List) {
+        final tiers = List<Map>.from((jsonDecode(json) as Map)['serviceTiers'] as List)
+          ..sort((a, b) => (a['months'] as num).compareTo(b['months'] as num));
+        String age(int months) => '${months ~/ 12} ปี ${months % 12} เดือน';
+        return [
+          for (var i = 0; i < tiers.length; i++)
+            '${age((tiers[i]['months'] as num).toInt())}'
+            '${i + 1 < tiers.length ? ' ถึงก่อน ${age((tiers[i + 1]['months'] as num).toInt())}' : ' ขึ้นไป'}'
+            ' · ${tiers[i]['quantity']} วัน/ปี',
+        ].join('\n');
+      }
+    } catch (_) {}
+    return "${item['entitlementQuantity']} ${item['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}";
   }
 
   Widget _mobileCard(Map<String, dynamic> item, int index) {
@@ -402,7 +525,7 @@ class _LeaveEntitlementPolicyPageState
             SizedBox(height: timeUiTokens.itemSpacing),
             Text('${item['leaveTypeName']}'),
             Text(
-              '${item['entitlementQuantity']} ${item['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
+              _quantityLabel(item),
             ),
             Text(
               '${_date(item['effectiveFrom'])} - ${item['effectiveTo'] == null ? '-' : _date(item['effectiveTo'])}',
@@ -439,9 +562,11 @@ class _LeaveEntitlementPolicyPageState
 }
 
 class _PolicyDialog extends StatefulWidget {
-  const _PolicyDialog({required this.caption, required this.types, this.item});
+  const _PolicyDialog({required this.caption, required this.types, required this.api, required this.reloadTypes, this.item});
   final String caption;
   final List<Map<String, dynamic>> types;
+  final dynamic api;
+  final Future<List<Map<String, dynamic>>> Function() reloadTypes;
   final Map<String, dynamic>? item;
   @override
   State<_PolicyDialog> createState() => _PolicyDialogState();
@@ -450,15 +575,21 @@ class _PolicyDialog extends StatefulWidget {
 class _PolicyDialogState extends State<_PolicyDialog> {
   final key = GlobalKey<FormState>();
   late int typeId;
+  late List<Map<String, dynamic>> availableTypes;
+  Map<String, dynamic>? typeActions;
   late final TextEditingController name, quantity, minimumServiceDays;
+  final List<({TextEditingController years, TextEditingController months, TextEditingController quantity})> tiers = [];
+  bool useTiers = false;
   late DateTime effectiveFrom;
   DateTime? effectiveTo;
   late bool active;
   @override
   void initState() {
     super.initState();
-    typeId =
-        widget.item?['leaveTypeId'] as int? ?? widget.types.first['id'] as int;
+    availableTypes = List.of(widget.types);
+    loadTypeActions();
+    typeId = widget.item?['leaveTypeId'] as int? ??
+        (widget.types.isEmpty ? 0 : widget.types.first['id'] as int);
     name = TextEditingController(text: widget.item?['policyName'] as String?);
     quantity = TextEditingController(
       text: '${widget.item?['entitlementQuantity'] ?? ''}',
@@ -467,10 +598,20 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     try {
       final rules = widget.item?['eligibilityRuleJson'] as String?;
       if (rules != null) {
-        days = (jsonDecode(rules) as Map)['minimumServiceDays'] as int? ?? 0;
+        final parsed = jsonDecode(rules) as Map;
+        days = parsed['minimumServiceDays'] as int? ?? 0;
+        final stored = parsed['serviceTiers'];
+        if (stored is List) {
+          useTiers = true;
+          for (final tier in stored.whereType<Map>()) {
+            final months = (tier['months'] as num).toInt();
+            addTier(months ~/ 12, months % 12, '${tier['quantity']}');
+          }
+        }
       }
     } catch (_) {}
     minimumServiceDays = TextEditingController(text: '$days');
+    if (tiers.isEmpty) addTier(0, 0, '');
     effectiveFrom =
         DateTime.tryParse('${widget.item?['effectiveFrom'] ?? ''}') ??
         DateTime.now();
@@ -480,12 +621,55 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     active = widget.item?['isActive'] as bool? ?? true;
   }
 
+  Future<void> loadTypeActions() async {
+    try {
+      final result = await LeaveTypeRepository(widget.api).actions();
+      if (mounted) setState(() => typeActions = result);
+    } catch (_) {
+      if (mounted) setState(() => typeActions = null);
+    }
+  }
+
   @override
   void dispose() {
     name.dispose();
     quantity.dispose();
     minimumServiceDays.dispose();
+    for (final tier in tiers) {
+      tier.years.dispose();
+      tier.months.dispose();
+      tier.quantity.dispose();
+    }
     super.dispose();
+  }
+
+  void addTier(int years, int months, String amount) {
+    tiers.add((
+      years: TextEditingController(text: '$years'),
+      months: TextEditingController(text: '$months'),
+      quantity: TextEditingController(text: amount),
+    ));
+  }
+
+  Future<void> selectLeaveType() async {
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (_) => _LeaveTypeLookup(api: widget.api, actions: typeActions!),
+    );
+    try {
+      final refreshed = await widget.reloadTypes();
+      if (!mounted) return;
+      setState(() {
+        availableTypes = refreshed;
+        if (selected != null && refreshed.any((type) => type['id'] == selected)) {
+          typeId = selected;
+        } else if (!refreshed.any((type) => type['id'] == typeId) && refreshed.isNotEmpty) {
+          typeId = refreshed.first['id'] as int;
+        }
+      });
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(timeErrorText(error))));
+    }
   }
 
   Future<void> pick(bool start) async {
@@ -523,24 +707,38 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 'ระบบจะเก็บ Version เดิมไว้จนถึงวันก่อนวันที่เริ่มใช้ใหม่',
               ),
             ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
+          SizedBox(height: timeUiTokens.itemSpacing),
           Row(
             children: [
               const Text('สถานะ'),
               const SizedBox(width: 8),
               Switch(
                 value: active,
+                activeTrackColor: timeUiTokens.primaryColor,
+                activeThumbColor: Colors.white,
                 onChanged: (v) => setState(() => active = v),
               ),
             ],
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
-          DropdownButtonFormField<int>(
-            initialValue: typeId,
+          SizedBox(height: timeUiTokens.itemSpacing),
+          if (typeActions?['view'] == true)
+            InkWell(
+              onTap: selectLeaveType,
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: 'ประเภทการลา', suffixIcon: Icon(Icons.search)),
+                child: Text(
+                  availableTypes.where((type) => type['id'] == typeId).firstOrNull?['name']?.toString() ?? 'เลือกประเภทการลา',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+          else DropdownButtonFormField<int>(
+            initialValue: availableTypes.any((type) => type['id'] == typeId) ? typeId : null,
             isExpanded: true,
             style: timeUiTokens.inputStyle,
             decoration: const InputDecoration(labelText: 'ประเภทการลา'),
-            items: widget.types
+            items: availableTypes
                 .map(
                   (x) => DropdownMenuItem(
                     value: x['id'] as int,
@@ -554,7 +752,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 .toList(),
             onChanged: (v) => setState(() => typeId = v ?? typeId),
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
+          SizedBox(height: timeUiTokens.popupFieldSpacing),
           TextFormField(
             controller: name,
             style: timeUiTokens.inputStyle,
@@ -562,8 +760,21 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             validator: (v) =>
                 v == null || v.trim().isEmpty ? 'กรุณาระบุข้อมูล' : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
-          TextFormField(
+          SizedBox(height: timeUiTokens.itemSpacing),
+          Row(
+            children: [
+              const Flexible(child: Text('กำหนดสิทธิ์ตามขั้นอายุงาน')),
+              const SizedBox(width: 8),
+              Switch(
+                value: useTiers,
+                activeTrackColor: timeUiTokens.primaryColor,
+                activeThumbColor: Colors.white,
+                onChanged: (value) => setState(() => useTiers = value),
+              ),
+            ],
+          ),
+          SizedBox(height: timeUiTokens.itemSpacing),
+          if (!useTiers) TextFormField(
             controller: quantity,
             style: timeUiTokens.inputStyle,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -572,8 +783,8 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 ? 'กรุณาระบุจำนวนที่ถูกต้อง'
                 : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
-          TextFormField(
+          if (!useTiers) SizedBox(height: timeUiTokens.popupFieldSpacing + 6),
+          if (!useTiers) TextFormField(
             controller: minimumServiceDays,
             style: timeUiTokens.inputStyle,
             keyboardType: TextInputType.number,
@@ -585,7 +796,56 @@ class _PolicyDialogState extends State<_PolicyDialog> {
                 ? 'กรุณาระบุจำนวนวันตั้งแต่ 0 ขึ้นไป'
                 : null,
           ),
-          SizedBox(height: timeUiTokens.popupFieldSpacing + 4),
+          if (useTiers) ...[
+            const Align(alignment: Alignment.centerLeft, child: Text('อายุงานขั้นต่ำและสิทธิ์ต่อปี')),
+            for (var i = 0; i < tiers.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 22),
+                child: Row(children: [
+                  Expanded(child: TextFormField(
+                    controller: tiers[i].years,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'ปี'),
+                    validator: (value) => int.tryParse(value ?? '') == null || int.parse(value!) < 0 || int.parse(value) > 83 ? 'ไม่ถูกต้อง' : null,
+                  )),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextFormField(
+                    controller: tiers[i].months,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'เดือน'),
+                    validator: (value) => int.tryParse(value ?? '') == null || int.parse(value!) < 0 || int.parse(value) > 11 ? '0–11' : null,
+                  )),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextFormField(
+                    controller: tiers[i].quantity,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'สิทธิ์ (วัน/ปี)'),
+                    validator: (value) => num.tryParse(value ?? '') == null || num.parse(value!) < 0 ? 'ไม่ถูกต้อง' : null,
+                  )),
+                  IconButton(
+                    tooltip: 'ลบขั้น',
+                    onPressed: tiers.length == 1 ? null : () => setState(() {
+                      final tier = tiers.removeAt(i);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        tier.years.dispose();
+                        tier.months.dispose();
+                        tier.quantity.dispose();
+                      });
+                    }),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ]),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => addTier(0, 0, '')),
+                icon: const Icon(Icons.add),
+                label: const Text('เพิ่มขั้นอายุงาน'),
+              ),
+            ),
+          ],
+          SizedBox(height: timeUiTokens.popupFieldSpacing),
           Row(
             children: [
               Expanded(
@@ -622,12 +882,35 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         style: FilledButton.styleFrom(fixedSize: const Size(124, 48)),
         onPressed: () {
           if (key.currentState?.validate() != true) return;
+          if (!availableTypes.any((type) => type['id'] == typeId)) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('กรุณาเลือกประเภทการลาที่ใช้งาน')));
+            return;
+          }
+          if (useTiers) {
+            final selectedType = availableTypes.firstWhere((type) => type['id'] == typeId);
+            if (selectedType['unitCode'] != 'DAY') {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ขั้นอายุงานรองรับประเภทลาที่มีหน่วยเป็นวัน')));
+              return;
+            }
+            final offsets = tiers.map((tier) => int.parse(tier.years.text) * 12 + int.parse(tier.months.text)).toList();
+            if (offsets.toSet().length != offsets.length) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('อายุงานขั้นต่ำซ้ำกัน')));
+              return;
+            }
+          }
           Navigator.pop(context, {
             'id': widget.item?['id'],
             'leaveTypeId': typeId,
             'policyName': name.text.trim(),
-            'entitlementQuantity': num.parse(quantity.text),
-            'eligibilityRuleJson': int.parse(minimumServiceDays.text) == 0
+            'entitlementQuantity': useTiers ? 0 : num.parse(quantity.text),
+            'eligibilityRuleJson': useTiers ? jsonEncode({
+              'serviceTiers': [
+                for (final tier in tiers) {
+                  'months': int.parse(tier.years.text) * 12 + int.parse(tier.months.text),
+                  'quantity': num.parse(tier.quantity.text),
+                },
+              ],
+            }) : int.parse(minimumServiceDays.text) == 0
                 ? null
                 : jsonEncode({
                     'minimumServiceDays': int.parse(minimumServiceDays.text),
@@ -647,4 +930,137 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       '${x.day.toString().padLeft(2, '0')}/${x.month.toString().padLeft(2, '0')}/${x.year}';
   String _iso(DateTime x) =>
       '${x.year.toString().padLeft(4, '0')}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+}
+
+class _LeaveTypeLookup extends StatefulWidget {
+  const _LeaveTypeLookup({required this.api, required this.actions});
+  final dynamic api;
+  final Map<String, dynamic> actions;
+
+  @override
+  State<_LeaveTypeLookup> createState() => _LeaveTypeLookupState();
+}
+
+class _LeaveTypeLookupState extends State<_LeaveTypeLookup> {
+  late final LeaveTypeRepository repository;
+  final search = TextEditingController();
+  List<Map<String, dynamic>> items = [];
+  bool loading = true;
+  String? problem;
+  int requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    repository = LeaveTypeRepository(widget.api);
+    load();
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    final current = ++requestId;
+    final query = search.text;
+    setState(() { loading = true; problem = null; });
+    try {
+      final result = <Map<String, dynamic>>[];
+      var page = 1;
+      var total = 0;
+      do {
+        final response = await repository.list(search: query, active: true, page: page, pageSize: 100);
+        if (!mounted || current != requestId) return;
+        total = (response['total'] as num).toInt();
+        final rows = (response['items'] as List).map((row) => Map<String, dynamic>.from(row as Map)).toList();
+        result.addAll(rows);
+        if (rows.isEmpty) break;
+        page++;
+      } while (result.length < total);
+      if (mounted && current == requestId) setState(() { items = result; loading = false; });
+    } catch (error) {
+      if (mounted && current == requestId) setState(() { loading = false; problem = timeErrorText(error); });
+    }
+  }
+
+  Future<void> edit([Map<String, dynamic>? item]) async {
+    if (widget.actions['screenType'] != 1 || widget.actions[item == null ? 'create' : 'edit'] != true) return;
+    var draft = item;
+    while (mounted) {
+      final value = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => LeaveTypeDialog(caption: widget.actions['caption'] as String? ?? 'ประเภทการลา', item: draft),
+      );
+      if (value == null) return;
+      try {
+        await repository.save(value);
+        if (mounted) await load();
+        return;
+      } catch (error) {
+        if (!mounted) return;
+        draft = value;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(timeErrorText(error))));
+      }
+    }
+  }
+
+  Future<void> remove(Map<String, dynamic> item) async {
+    if (widget.actions['screenType'] != 1 || widget.actions['delete'] != true) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => TimeDeleteDialog(itemLabel: item['leaveTypeName']?.toString() ?? ''),
+    );
+    if (confirmed != true) return;
+    try {
+      await repository.delete(item['id'] as int, item['rowVersion'] as String);
+      if (mounted) await load();
+    } catch (error) {
+      if (mounted) setState(() => problem = timeErrorText(error));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TimeActionDialog(
+    icon: Icons.search,
+    title: 'ค้นหาประเภทการลา',
+    maxWidth: 600,
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(height: timeUiTokens.popupFieldSpacing),
+      TextField(
+        controller: search,
+        decoration: const InputDecoration(labelText: 'ค้นหาชื่อหรือรหัส', prefixIcon: Icon(Icons.search)),
+        onChanged: (_) => load(),
+      ),
+      if (problem != null) Text(problem!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      SizedBox(height: 280, child: loading
+          ? const Center(child: CircularProgressIndicator())
+          : items.isEmpty
+              ? const Center(child: Text('ไม่พบประเภทการลา'))
+              : ListView.builder(
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    return ListTile(
+                      title: Text('${item['leaveTypeName']}'),
+                      subtitle: Text('${item['leaveTypeCode']}'),
+                      onTap: () => Navigator.pop(context, item['id'] as int),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (widget.actions['screenType'] == 1 && widget.actions['edit'] == true)
+                          IconButton(tooltip: 'แก้ไข', onPressed: () => edit(item), icon: const Icon(Icons.edit_outlined)),
+                        if (widget.actions['screenType'] == 1 && widget.actions['delete'] == true)
+                          IconButton(tooltip: 'ลบ', onPressed: () => remove(item), icon: const Icon(Icons.delete_outline)),
+                      ]),
+                    );
+                  },
+                )),
+    ]),
+    actions: [
+      if (widget.actions['screenType'] == 1 && widget.actions['create'] == true)
+        OutlinedButton.icon(onPressed: () => edit(), icon: const Icon(Icons.add), label: const Text('เพิ่ม')),
+      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('ปิด')),
+    ],
+  );
 }

@@ -277,100 +277,103 @@ class _TimeReasonPageState extends State<TimeReasonPage> {
                 ? const Center(child: CircularProgressIndicator())
                 : cards
                 ? _buildCards()
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: DataTable(
-                          headingTextStyle: timeUiTokens.tableStyle.copyWith(
-                            color: timeUiTokens.primaryColor,
-                            fontWeight: FontWeight.w700,
+                : Padding(
+                    padding: timeUiTokens.cardPadding,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          dataTextStyle: timeUiTokens.tableStyle,
-                          dividerThickness: 1,
-                          border: TableBorder(
-                            horizontalInside: BorderSide(
-                              color: timeUiTokens.borderColor,
+                          child: DataTable(
+                            headingTextStyle: timeUiTokens.tableStyle.copyWith(
+                              color: timeUiTokens.primaryColor,
+                              fontWeight: FontWeight.w700,
                             ),
-                            bottom: BorderSide(color: timeUiTokens.borderColor),
-                          ),
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: 0.10),
-                          ),
-                          columns: [
-                            LaooWorkspaceTableColumns.id,
-                            const DataColumn(label: Text('จัดการ')),
-                            if (!_compactReasons)
-                              const DataColumn(label: Text('รหัส')),
-                            const DataColumn(label: Text('ชื่อเหตุผล')),
-                            const DataColumn(label: Text('หมายเหตุ')),
-                            const DataColumn(label: Text('หลักฐาน')),
-                            const DataColumn(label: Text('สถานะ')),
-                          ],
-                          rows: items
-                              .map(
-                                (row) => DataRow(
-                                  cells: [
-                                    DataCell(
-                                      Text(
-                                        '${(page - 1) * timePageSize + items.indexOf(row) + 1}',
+                            dataTextStyle: timeUiTokens.tableStyle,
+                            dividerThickness: 1,
+                            border: TableBorder(
+                              horizontalInside: BorderSide(
+                                color: timeUiTokens.borderColor,
+                              ),
+                              bottom: BorderSide(color: timeUiTokens.borderColor),
+                            ),
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: 0.10),
+                            ),
+                            columns: [
+                              LaooWorkspaceTableColumns.id,
+                              const DataColumn(label: Text('จัดการ')),
+                              if (!_compactReasons)
+                                const DataColumn(label: Text('รหัส')),
+                              const DataColumn(label: Text('ชื่อเหตุผล')),
+                              const DataColumn(label: Text('หมายเหตุ')),
+                              const DataColumn(label: Text('หลักฐาน')),
+                              const DataColumn(label: Text('สถานะ')),
+                            ],
+                            rows: items
+                                .map(
+                                  (row) => DataRow(
+                                    cells: [
+                                      DataCell(
+                                        Text(
+                                          '${(page - 1) * timePageSize + items.indexOf(row) + 1}',
+                                        ),
                                       ),
-                                    ),
-                                    DataCell(
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (canEdit)
-                                            IconButton(
-                                              onPressed: () => edit(row),
-                                              icon: const Icon(
-                                                Icons.edit_outlined,
+                                      DataCell(
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (canEdit)
+                                              IconButton(
+                                                onPressed: () => edit(row),
+                                                icon: const Icon(
+                                                  Icons.edit_outlined,
+                                                ),
                                               ),
-                                            ),
-                                          if (canDelete)
-                                            IconButton(
-                                              onPressed: () => remove(row),
-                                              icon: Icon(
-                                                Icons.delete_outline,
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.error,
+                                            if (canDelete)
+                                              IconButton(
+                                                onPressed: () => remove(row),
+                                                icon: Icon(
+                                                  Icons.delete_outline,
+                                                  color: Theme.of(
+                                                    context,
+                                                  ).colorScheme.error,
+                                                ),
                                               ),
-                                            ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    if (!_compactReasons)
-                                      DataCell(Text('${row['reasonCode']}')),
-                                    DataCell(Text('${row['reasonName']}')),
-                                    DataCell(
-                                      Icon(
-                                        row['requireRemark'] == true
-                                            ? Icons.check
-                                            : Icons.remove,
+                                      if (!_compactReasons)
+                                        DataCell(Text('${row['reasonCode']}')),
+                                      DataCell(Text('${row['reasonName']}')),
+                                      DataCell(
+                                        Icon(
+                                          row['requireRemark'] == true
+                                              ? Icons.check
+                                              : Icons.remove,
+                                        ),
                                       ),
-                                    ),
-                                    DataCell(
-                                      Icon(
-                                        row['requireEvidence'] == true
-                                            ? Icons.check
-                                            : Icons.remove,
+                                      DataCell(
+                                        Icon(
+                                          row['requireEvidence'] == true
+                                              ? Icons.check
+                                              : Icons.remove,
+                                        ),
                                       ),
-                                    ),
-                                    DataCell(
-                                      Text(
-                                        row['isActive'] == true
-                                            ? 'ใช้งาน'
-                                            : 'ไม่ใช้งาน',
+                                      DataCell(
+                                        Text(
+                                          row['isActive'] == true
+                                              ? 'ใช้งาน'
+                                              : 'ไม่ใช้งาน',
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                              .toList(),
+                                    ],
+                                  ),
+                                )
+                                .toList(),
+                          ),
                         ),
                       ),
                     ),
