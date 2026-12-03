@@ -137,7 +137,8 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
       showError('กรุณาเลือกผู้รับผิดชอบหรือคะแนนให้ครบก่อนบันทึก');
       return;
     }
-    if (action == 'REQUESTER_CLOSE' &&
+    if (data?['evaluationAfterClose'] != true &&
+        action == 'REQUESTER_CLOSE' &&
         (data?['events'] as List? ?? []).contains('SEND_EVALUATION') &&
         (data?['state']?['evaluationCompleted'] != true)) {
       showError('กรุณาประเมินผลก่อนปิดงาน');
@@ -320,26 +321,34 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
       if (events.contains('CLOSE_ON_ASSIGN_SAVE')) 'SAVE_WORK',
       if (events.contains('FINISH_WORK')) 'FINISH_WORK',
       if (events.contains('REQUESTER_CLOSE') &&
-          events.contains('EVALUATE_LATER'))
+          (data?['evaluationAfterClose'] == true ||
+              events.contains('EVALUATE_LATER')))
         'REQUESTER_CLOSE',
-      if (events.contains('SEND_EVALUATION') ||
-          events.contains('EVALUATE_LATER')) ...[
+      if (data?['evaluationAfterClose'] != true &&
+          (events.contains('SEND_EVALUATION') ||
+              events.contains('EVALUATE_LATER'))) ...[
         if (!events.contains('CLOSE_ON_ASSIGN_SAVE') &&
             !events.contains('FINISH_WORK'))
           'SEND_EVALUATION',
         'EVALUATE',
       ],
       if (events.contains('REQUESTER_CLOSE') &&
+          data?['evaluationAfterClose'] != true &&
           !events.contains('EVALUATE_LATER'))
         'REQUESTER_CLOSE',
       if (events.contains('COMPLETED')) 'COMPLETED',
       if (events.contains('ACKNOWLEDGED')) 'ACKNOWLEDGED',
+      if (data?['evaluationAfterClose'] == true &&
+          (events.contains('SEND_EVALUATION') ||
+              events.contains('EVALUATE_LATER')))
+        'EVALUATE',
     ];
     final completed = steps.where(done.contains).length;
     final pending = steps.where((s) => !done.contains(s)).firstOrNull;
     final next = ['PAUSED', 'RETURNED'].contains(data?['workStatus'])
         ? 'RESUME'
-        : events.contains('FINISH_WORK') &&
+        : data?['evaluationAfterClose'] != true &&
+              events.contains('FINISH_WORK') &&
               done.contains('FINISH_WORK') &&
               actions.contains('EVALUATE') &&
               !done.contains('EVALUATE')
@@ -501,8 +510,46 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
           const Divider(height: 1, thickness: .6),
           const SizedBox(height: 12),
           if (!historyTab) ...[
-            if (owner != null) ...[
-              Text('ผู้รับผิดชอบ: $owner'),
+            if (owner != null ||
+                changingAssignee ||
+                (data?['optionalReceiveAssignee'] == true &&
+                    assignee != null)) ...[
+              Row(
+                children: [
+                  if (changingAssignee ||
+                      (data?['optionalReceiveAssignee'] == true &&
+                          assignee != null))
+                    IconButton(
+                      tooltip: 'ปิดการเปลี่ยนผู้รับผิดชอบ',
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              secondary = null;
+                              assignee = null;
+                            }),
+                      icon: const Icon(Icons.close),
+                    ),
+                  if (owner != null) ...[
+                    Icon(Icons.person_outline, size: 20, color: primary),
+                    const SizedBox(width: 8),
+                    const Text('ผู้รับผิดชอบ'),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: .1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(owner, style: TextStyle(color: primary)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
               const SizedBox(height: 12),
             ],
             if (next != null && !actions.contains(next))
@@ -514,7 +561,7 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
               }),
             if (active == 'ASSIGN_RESPONSIBILITY' ||
                 (next == 'ASSIGN_RESPONSIBILITY' && actions.contains(next)) ||
-                (data!['optionalReceiveAssignee'] == true &&
+                (data?['optionalReceiveAssignee'] == true &&
                     next == 'RECEIVE_WORK' &&
                     actions.contains(next)))
               Builder(
@@ -523,6 +570,10 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                       .where((p) => p['id'] == assignee)
                       .firstOrNull;
                   return InkWell(
+                    hoverColor: Colors.transparent,
+                    focusColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    splashColor: Colors.transparent,
                     onTap: busy
                         ? null
                         : () async {
@@ -594,7 +645,6 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                                       ),
                                     ),
                                     actions: [
-                                      const Divider(thickness: .6),
                                       OutlinedButton(
                                         style: OutlinedButton.styleFrom(
                                           shape: RoundedRectangleBorder(
@@ -617,25 +667,6 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            const Expanded(child: Text('ผู้รับผิดชอบ')),
-                            if (changingAssignee ||
-                                (data!['optionalReceiveAssignee'] == true &&
-                                    assignee != null))
-                              IconButton(
-                                tooltip: 'ปิดการเปลี่ยนผู้รับผิดชอบ',
-                                onPressed: busy
-                                    ? null
-                                    : () => setState(() {
-                                        secondary = null;
-                                        assignee = null;
-                                      }),
-                                icon: const Icon(Icons.close),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
                         InputDecorator(
                           decoration: InputDecoration(
                             border: inputBorder,
@@ -868,7 +899,14 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                       ? '-'
                       : '${widget.dateFormatter?.call(time) ?? '${time.day.toString().padLeft(2, '0')}/${time.month.toString().padLeft(2, '0')}/${time.year}'} ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
                   final note = '${event['remark'] ?? ''}'.trim();
-                  return Column(
+                  final ms = event['elapsedMs'] as num?;
+                  final elapsed = Duration(milliseconds: ms?.toInt() ?? 0);
+                  final overdue = event['overdue'] == true;
+                  return Container(
+                    width: double.infinity,
+                    padding: overdue ? const EdgeInsets.all(8) : EdgeInsets.zero,
+                    color: overdue ? Theme.of(context).colorScheme.error.withValues(alpha: .12) : null,
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Wrap(
@@ -877,6 +915,8 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                         runSpacing: 4,
                         children: [
                           Text('${event['actor'] ?? '-'} · $date'),
+                          if (ms != null)
+                            Text('ใช้เวลา ${elapsed.inHours > 0 ? "${elapsed.inHours} ชม. " : ""}${elapsed.inMinutes.remainder(60)} นาที ${elapsed.inSeconds.remainder(60)} วินาที${overdue ? " · เกินมาตรฐาน" : ""}'),
                           if (event['onBehalfOf'] != null)
                             DelegatedActionLog(
                               event: event,
@@ -1043,7 +1083,7 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                         ),
                       ],
                     ],
-                  );
+                  ));
                 },
               ),
             ],
@@ -1055,7 +1095,8 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         fieldsPanel,
-        if (events.contains('SEND_EVALUATION') &&
+        if (data?['evaluationAfterClose'] != true &&
+            events.contains('SEND_EVALUATION') &&
             done.contains('FINISH_WORK') &&
             data?['state']?['evaluationCompleted'] != true) ...[
           const SizedBox(height: 8),
@@ -1342,7 +1383,7 @@ class _DocumentWorkflowDialogState extends State<DocumentWorkflowDialog> {
                   ),
                 ),
               ),
-              const Divider(height: 24),
+              const SizedBox(height: 24),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

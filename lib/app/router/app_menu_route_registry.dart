@@ -155,6 +155,7 @@ abstract final class AppMenuRouteRegistry {
       path: PurchasingRoutePaths.responsibleQueue,
       scope: AppMenuScope.company,
     ),
+    PurchasingMenuCodes.performance: AppMenuRouteSpec(menuCode: PurchasingMenuCodes.performance,databaseRouteName: PurchasingRouteNames.performance,goRouteName: PurchasingRouteNames.performance,path: PurchasingRoutePaths.performance,scope: AppMenuScope.company),
     PurchasingMenuCodes.requesterFollowUp: AppMenuRouteSpec(
       menuCode: PurchasingMenuCodes.requesterFollowUp,
       databaseRouteName: PurchasingRouteNames.requesterFollowUp,

@@ -8,6 +8,9 @@ import '../../core/navigation/navigation_menu_repository.dart';
 import '../../core/widgets/timed_snack_bar.dart';
 import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
+import 'approval_assignment_page.dart';
+import 'menu_data_access_page.dart';
+import 'travel_responsibility_settings.dart';
 
 class TravelExpenseSettingsPage extends StatefulWidget {
   const TravelExpenseSettingsPage({super.key});
@@ -120,19 +123,6 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(Icons.info_outline, color: t.primaryColor),
-                const SizedBox(width: 10),
-                Text(
-                  'ข้อมูลทั่วไป',
-                  style: t.tableStyle.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Divider(thickness: 0.6, color: Theme.of(context).dividerColor),
-            const SizedBox(height: 12),
             if (_generalLoading)
               const Center(child: CircularProgressIndicator())
             else if (_generalError != null)
@@ -146,6 +136,7 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                 ],
               )
             else ...[
+              const SizedBox(height: 12),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 600;
@@ -571,38 +562,43 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _generalCard(),
-                    const SizedBox(height: LaooLayout.cardSpacing),
                     SizedBox(
                       height: constraints.maxHeight < 500
                           ? 500
                           : constraints.maxHeight,
                       child: Card(
                         margin: EdgeInsets.zero,
-                        child: _loading
-                            ? const Center(child: CircularProgressIndicator())
-                            : _error != null
-                            ? Center(child: Text(_error!))
-                            : DefaultTabController(
-                                length: 2,
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
+                        child: DefaultTabController(
+                          length: 6,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const TabBar(
+                                isScrollable: true,
+                                tabAlignment: TabAlignment.start,
+                                tabs: [
+                                  Tab(text: 'กำหนดความรับผิดชอบ'),
+                                  Tab(text: 'ข้อมูลทั่วไป'),
+                                  Tab(text: 'อัตราค่าน้ำมัน/กม./ประเภทรถ'),
+                                  Tab(text: 'อัตราค่าห้องพัก'),
+                                  Tab(text: 'การเข้าถึงข้อมูล'),
+                                  Tab(text: 'กำหนดการอนุมัติ'),
+                                ],
+                              ),
+                              Expanded(
+                                child: TabBarView(
                                   children: [
-                                    const TabBar(
-                                      isScrollable: true,
-                                      tabAlignment: TabAlignment.start,
-                                      tabs: [
-                                        Tab(
-                                          text: 'อัตราค่าน้ำมัน/กม./ประเภทรถ',
-                                        ),
-                                        Tab(text: 'อัตราค่าห้องพัก'),
-                                      ],
+                                    const TravelResponsibilitySettings(),
+                                    SingleChildScrollView(
+                                      child: _generalCard(),
                                     ),
-                                    Expanded(
-                                      child: TabBarView(
-                                        children: [
-                                          _buildRateTable(
+                                    _loading
+                                        ? const Center(
+                                            child: CircularProgressIndicator(),
+                                          )
+                                        : _error != null
+                                        ? Center(child: Text(_error!))
+                                        : _buildRateTable(
                                             rates: _rates,
                                             names: _names,
                                             nameHeading: 'ประเภทรถ',
@@ -613,13 +609,22 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                                             saving: _saving,
                                             onSave: _save,
                                           ),
-                                          _buildLodgingTab(context),
-                                        ],
+                                    _buildLodgingTab(context),
+                                    const SingleChildScrollView(
+                                      child: MenuDataAccessPage(
+                                        menuCode: '66001',
                                       ),
+                                    ),
+                                    const ApprovalAssignmentPage(
+                                      embedded: true,
+                                      menuCode: '66001',
                                     ),
                                   ],
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ],

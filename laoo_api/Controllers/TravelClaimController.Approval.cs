@@ -109,6 +109,20 @@ ORDER BY C.Id DESC
         cmd.Parameters.AddWithValue("@company",CompanyId); cmd.Parameters.AddWithValue("@user",UserId);
         var items=new List<object>(); await using var r=await cmd.ExecuteReaderAsync(token);
         while(await r.ReadAsync(token)) items.Add(new { id=r.GetInt64(0), number=r.GetString(1), date=r.GetDateTime(2), createdAt=DateTime.SpecifyKind(r.GetDateTime(3),DateTimeKind.Utc), total=r.GetDecimal(4), submittedAt=r.IsDBNull(5)?(DateTime?)null:DateTime.SpecifyKind(r.GetDateTime(5),DateTimeKind.Utc), step=r.IsDBNull(6)?(int?)null:r.GetInt32(6), approverName=r.GetString(7), ownerName=r.GetString(8), department=r.GetString(9), status=r.GetString(10), historyId=r.IsDBNull(11)?(long?)null:r.GetInt64(11), reason=r.IsDBNull(12)?null:r.GetString(12), actionAt=r.IsDBNull(13)?(DateTime?)null:DateTime.SpecifyKind(r.GetDateTime(13),DateTimeKind.Utc), actionBy=r.GetString(14),canResume=ownerCanEdit && r.GetString(10)=="HOLD",canAcknowledge=r.GetInt32(15)==1 });
+        await r.CloseAsync();
+        await using var waiting = new SqlCommand("""
+SELECT C.Id,C.ClaimNo,C.CreatedAt FROM dbo.TDSTTravelClaim C
+JOIN dbo.TDSTDocumentWork W ON W.CompanyID=C.CompanyID AND W.MenuCode='66001' AND W.DocumentID=C.Id
+WHERE C.CompanyID=@company AND C.UserID=@user AND C.ApprovalStatus='APPROVED'
+AND EXISTS(SELECT 1 FROM dbo.TDSTCompanyNotificationPostApprovalEvent E WHERE E.CompanyID=C.CompanyID AND E.MenuCode='66001' AND E.EventCode='ACKNOWLEDGED')
+AND NOT EXISTS(SELECT 1 FROM dbo.TDSTCompanyNotificationPostApprovalEvent E WHERE E.CompanyID=C.CompanyID AND E.MenuCode='66001' AND E.EventCode='REQUESTER_CLOSE')
+AND JSON_VALUE(W.StateJson,'$.Status')='COMPLETED'
+AND NOT EXISTS(SELECT 1 FROM OPENJSON(W.StateJson,'$.Done') J WHERE J.value='ACKNOWLEDGED')
+ORDER BY C.Id DESC
+""", db);
+        waiting.Parameters.AddWithValue("@company",CompanyId);waiting.Parameters.AddWithValue("@user",UserId);
+        await using var pending=await waiting.ExecuteReaderAsync(token);
+        while(await pending.ReadAsync(token)) items.Add(new { id=pending.GetInt64(0),number=pending.GetString(1),createdAt=DateTime.SpecifyKind(pending.GetDateTime(2),DateTimeKind.Utc),status="WAITING_ACKNOWLEDGEMENT" });
         return Ok(items);
     }
 

@@ -250,7 +250,7 @@ WHERE o.OwnerType='C' AND o.CompanyID=@company AND o.IsActive=1 AND o.UnitType I
             var canSubmit = edit && approvalEnabled && !isImmediate && editable && await CanSubmitForOwner(db, null, row.OwnerId, token);
             items.Add(new { id=row.Id, number=row.Number, date=row.Date, origin=row.Origin, destination=row.Destination, total=row.Total,
                 purpose=row.Purpose, workPlace=row.WorkPlace, claimant=row.Claimant, department=row.Department, claimantId=row.OwnerId, divisionId=row.DivisionId, division=row.Division, departmentId=row.DepartmentId, flatRouteId=row.FlatRouteId, travelStart=row.TravelStart.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), travelEnd=row.TravelEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), lastSavedAt=row.LastSavedAt, lastSavedBy=row.LastSavedBy,
-                status=approvalEnabled ? row.ApprovalStatus ?? "DRAFT" : null, approvalStatus=row.ApprovalStatus,
+                status=row.ApprovalStatus ?? (approvalEnabled ? "DRAFT" : "APPROVED"), approvalStatus=row.ApprovalStatus,
                 canSubmit, submittedOnBehalf=row.SubmittedBy is > 0 && row.SubmittedBy != row.OwnerId,
                 ownDraft=row.OwnerId==UserId && row.ApprovalStatus is (null or "DRAFT"),
                 ownPending=row.OwnerId==UserId && row.ApprovalStatus=="PENDING",
@@ -710,7 +710,7 @@ UPDATE dbo.TDSTTravelClaim SET ClaimDate=@date,RouteID=@route,IsInterbranch=@int
 """;
             await using var cmd=new SqlCommand(id is null ? insert : update,db,tx);
             if(id is not null) cmd.Parameters.AddWithValue("@id",id.Value);
-            else { cmd.Parameters.AddWithValue("@requestKey",input.RequestKey!.Value);cmd.Parameters.Add("@requestHash",SqlDbType.VarBinary,32).Value=requestHash;cmd.Parameters.Add("@status",SqlDbType.VarChar,32).Value=await CompanyApprovalAvailability.IsEnabledAsync(db,tx,CompanyId,"66001",token) ? "DRAFT" : DBNull.Value; }
+            else { cmd.Parameters.AddWithValue("@requestKey",input.RequestKey!.Value);cmd.Parameters.Add("@requestHash",SqlDbType.VarBinary,32).Value=requestHash;cmd.Parameters.Add("@status",SqlDbType.VarChar,32).Value=await CompanyApprovalAvailability.IsEnabledAsync(db,tx,CompanyId,"66001",token) ? "DRAFT" : "APPROVED"; }
             cmd.Parameters.AddWithValue("@company",CompanyId);cmd.Parameters.AddWithValue("@user",UserId);cmd.Parameters.AddWithValue("@number",number);
             cmd.Parameters.AddWithValue("@date",input.ClaimDate.ToDateTime(TimeOnly.MinValue));cmd.Parameters.AddWithValue("@route",(object?)input.RouteId??DBNull.Value);
             cmd.Parameters.AddWithValue("@interbranch",input.IsInterbranch);

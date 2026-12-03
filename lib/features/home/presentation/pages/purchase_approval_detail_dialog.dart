@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:laoo_purchasing/features/purchasing/purchase_approval_timeline_dialog.dart';
-import 'package:laoo_purchasing/features/purchasing/purchasing_responsible_badge.dart';
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/api/api_client.dart';
@@ -28,7 +27,6 @@ class PurchaseApprovalDetailDialog extends StatefulWidget {
 class _PurchaseApprovalDetailDialogState
     extends State<PurchaseApprovalDetailDialog> {
   late Future<dynamic> detail;
-  late final Future<dynamic> responsible;
   final reason = TextEditingController();
   bool saving = false;
   String? error;
@@ -40,10 +38,6 @@ class _PurchaseApprovalDetailDialogState
     super.initState();
     detail = loadDocument();
     timeline = loadTimeline();
-    responsible = widget.api.get(
-      '/api/purchasing/responsibility/for-request',
-      query: {'requestId': '${widget.summary['id']}'},
-    );
   }
 
   Future<dynamic> loadTimeline() => widget.api
@@ -650,18 +644,6 @@ class _PurchaseApprovalDetailDialogState
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
-                    Expanded(
-                      child: PurchasingResponsibleBadge(
-                        future: responsible,
-                        topPadding: 0,
-                        alignment: WrapAlignment.end,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: close,
-                      tooltip: 'ปิด',
-                      icon: const Icon(Icons.close),
-                    ),
                   ],
                 ),
               ),
@@ -682,7 +664,6 @@ class _PurchaseApprovalDetailDialogState
                   error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-              const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(

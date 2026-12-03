@@ -39,7 +39,7 @@ void main() {
       final controller = WorkspaceThemeController();
 
       await controller.initialize();
-      expect(controller.value.code, 'STYLE01');
+      expect(controller.value.code, 'STYLE32');
 
       final profileTheme = workspaceThemeByCode('STYLE40');
       await controller.save(profileTheme);
@@ -48,8 +48,8 @@ void main() {
     },
   );
 
-  test('unknown profile theme code falls back to STYLE01', () {
-    expect(workspaceThemeByCode('STYLE41').code, 'STYLE01');
+  test('unknown profile theme code falls back to Teal Blue', () {
+    expect(workspaceThemeByCode('STYLE41').code, 'STYLE32');
   });
 
   test('ThemeData follows each workspace preset', () {

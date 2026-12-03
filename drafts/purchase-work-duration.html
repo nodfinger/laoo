@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ระยะเวลาดำเนินงานจัดซื้อ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#243a37;font:16px/1.55 "Segoe UI",Tahoma,sans-serif}header,section,nav{background:white}header{padding:14px 5%;border-bottom:1px solid #d9e4e2;color:#137e82}main{max-width:1080px;margin:28px auto;padding:0 16px}h1,h2{font-weight:500;margin:0}h1{font-size:24px}h2{font-size:18px;margin:0 0 12px}section,nav{border-radius:4px;padding:20px;margin:10px 0}.top,nav,.metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.top{justify-content:space-between}small{color:#536b66}select,button{font:inherit;border-radius:4px;padding:9px 12px}select{border:1px solid #b8c9c6;background:white;color:inherit}nav{padding:8px;gap:4px}button{border:0;background:white;color:#126b60;cursor:pointer}button[aria-pressed=true],.badge{background:#e4f4ef;color:#115f50}.badge{display:inline-block;padding:3px 9px;border-radius:4px}table{width:100%;border-collapse:collapse;text-align:left}th,td,summary{padding:12px 8px;font-weight:400}th{color:#506660;background:#f4f8f7}tr+tr,details+details{border-top:1px solid #dce6e3}summary{cursor:pointer}.metrics{margin-bottom:20px}.metrics div{flex:1;min-width:135px;border-left:3px solid #299889;padding:4px 12px}.metrics strong{display:block;font-size:21px;font-weight:500}.scroll{overflow:auto}td:first-child{white-space:nowrap}details ul{margin-top:0}label{display:grid;gap:4px}
+</style>
+<header>Royal plus　 /　 ระบบจัดซื้อ</header><main>
+<section class="top"><div><small>ข้อมูลตัวอย่าง</small><h1>ระยะเวลาดำเนินงานจัดซื้อ</h1></div>
+<label>รายการสินค้า<select id="item"><option value="closed">PR26120002 · Notebook · ปิดงานแล้ว</option><option value="live">PR26120002 · Harddisk · กำลังดำเนินการ</option></select></label></section>
+<nav aria-label="มุมมอง"><button aria-pressed="true">ประวัติดำเนินการ</button><button aria-pressed="false">ภาพรวมงาน</button><button aria-pressed="false">รายพนักงาน</button></nav><section id="view"></section></main>
+<script>
+const stages=['รับงาน','กำหนดผู้รับผิดชอบ','เริ่มงาน','ปิดงาน'];
+// Each event ends the interval described on that row. Times are minutes after approval.
+const events=[
+ [0,'อนุมัติผ่าน'],[30,'จอยรับงาน',0,'ยังไม่มอบหมาย','รอรับงาน'],
+ [60,'จอยเริ่มงาน',2,'จอย','หลังรับงาน'],[100,'จอยส่งต่อให้ไอซ์',3,'จอย','จอยดำเนินการ'],
+ [120,'ไอซ์ทำงานเสร็จ',3,'ไอซ์','ไอซ์ดำเนินการ'],[165,'ผู้ขอปิดงาน',3,null,'รอผู้ขอ']
+];
+const opened=Date.now(), buttons=[...document.querySelectorAll('nav button')];
+let tab=0;
+function duration(seconds){
+ const m=Math.floor(seconds/60), h=Math.floor(m/60);
+ return [h&&h+' ชม.',m%60&&m%60+' นาที',seconds%60&&seconds%60+' วินาที'].filter(Boolean).join(' ')||'0 นาที';
+}
+function clock(seconds){const m=540+Math.floor(seconds/60);return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function snapshot(live){
+ const list=(live?events.slice(0,3):events).map(([minute,event,stage,owner,label])=>({end:minute*60,event,stage,owner,label}));
+ if(live)list.push({end:72*60+Math.floor((Date.now()-opened)/1000),event:'กำลังดำเนินการ',stage:3,owner:'จอย',label:'ผ่านไปแล้ว',open:true});
+ return list.map((e,i)=>({...e,start:i?list[i-1].end:0,seconds:e.end-(i?list[i-1].end:0)}));
+}
+const sum=rows=>rows.reduce((n,r)=>n+r.seconds,0);
+function table(headers,rows){return '<div class="scroll"><table><thead><tr>'+headers.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+function render(){
+ const live=document.querySelector('#item').value==='live', rows=snapshot(live), work=rows.filter(r=>r.owner), wait=sum(rows.filter(r=>r.owner===null));
+ let html='';
+ if(tab===0)html=table(['เวลา','เหตุการณ์','เวลาที่ใช้'],rows.map((r,i)=>[r.open?'ขณะนี้':clock(r.end),r.event,i? r.label+' <span class="badge">'+duration(r.seconds)+'</span>':'เริ่มนับเวลา']));
+ if(tab===1){
+ const metrics=[['ตั้งแต่อนุมัติ',sum(rows)],['เวลาฝ่ายจัดซื้อ',sum(work)],['รอผู้ขอ',wait]];
+ html='<div class="metrics">'+metrics.map(([name,n])=>'<div>'+name+'<strong>'+duration(n)+'</strong></div>').join('')+'</div>'+table(['ขั้นตอน','เวลาฝ่ายจัดซื้อ','มาตรฐานตัวอย่าง'],stages.map((name,i)=>[name,i===1?'ข้ามตามการตั้งค่า':duration(sum(work.filter(r=>r.stage===i)))+(live&&i===3?' · กำลังดำเนินการ':''),i===1?'—':duration([30,0,45,90][i]*60)]));
+ }
+ if(tab===2){
+ const expanded=new Set([...document.querySelectorAll('details[open]')].map(el=>el.dataset.owner));
+ html=[...new Set(work.map(r=>r.owner))].sort((a,b)=>Number(a==='ยังไม่มอบหมาย')-Number(b==='ยังไม่มอบหมาย')).map(owner=>{
+ const parts=work.filter(r=>r.owner===owner);
+ return '<details data-owner="'+owner+'" '+(expanded.has(owner)?'open':'')+'><summary>'+owner+'　<span class="badge">'+duration(sum(parts))+'</span></summary><ul>'+parts.map(r=>'<li>'+clock(r.start)+' – '+(r.open?'ขณะนี้':clock(r.end))+' · '+r.label+' · '+duration(r.seconds)+'</li>').join('')+'</ul></details>';
+ }).join('');
+ }
+ document.querySelector('#view').innerHTML='<h2>'+buttons[tab].textContent+'</h2>'+html;
+}
+buttons.forEach((b,i)=>b.onclick=()=>{tab=i;buttons.forEach((x,j)=>x.setAttribute('aria-pressed',String(i===j)));render()});
+document.querySelector('#item').onchange=render;render();
+setInterval(()=>{if(document.querySelector('#item').value==='live' && !(tab===2 && document.querySelector('#view').contains(document.activeElement)))render()},1000);
+</script></html>

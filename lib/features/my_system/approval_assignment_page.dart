@@ -15,7 +15,13 @@ import 'approval_ending_dialog.dart';
 import 'post_approval_events_dialog.dart';
 
 class ApprovalAssignmentPage extends StatefulWidget {
-  const ApprovalAssignmentPage({super.key});
+  const ApprovalAssignmentPage({
+    super.key,
+    this.embedded = false,
+    this.menuCode,
+  });
+  final bool embedded;
+  final String? menuCode;
   @override
   State<ApprovalAssignmentPage> createState() => _ApprovalAssignmentPageState();
 }
@@ -484,6 +490,11 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         rows = (data['rows'] as List)
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
+            .where(
+              (row) => widget.menuCode != null
+                  ? row['code'].toString() == widget.menuCode
+                  : !widget.embedded || row['project'] == 'ระบบจัดซื้อ',
+            )
             .toList();
         patterns = (data['patterns'] as List)
             .whereType<Map>()
@@ -703,6 +714,15 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
     return '${two(date.day)}/${two(date.month)}/${date.year} ${two(date.hour)}:${two(date.minute)}';
   }
 
+  Widget wrapContent(Widget child) => widget.embedded
+      ? child
+      : SupportWorkspaceShell(
+          pageTitle: title,
+          activeMenu: '68002',
+          menuScope: WorkspaceMenuScope.company,
+          child: child,
+        );
+
   @override
   Widget build(BuildContext context) {
     final systems = rows.map((r) => '${r['project']}').toSet().toList()..sort();
@@ -720,14 +740,13 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
       999999,
     );
     final current = page.clamp(0, pages - 1);
-    final visible = filtered.skip(current * pageSize).take(pageSize).toList();
+    final visible = widget.embedded
+        ? filtered
+        : filtered.skip(current * pageSize).take(pageSize).toList();
     return ValueListenableBuilder<WorkspaceThemePreset>(
       valueListenable: workspaceThemeController,
-      builder: (context, _, _) => SupportWorkspaceShell(
-        pageTitle: title,
-        activeMenu: '68002',
-        menuScope: WorkspaceMenuScope.company,
-        child: LayoutBuilder(
+      builder: (context, _, _) => wrapContent(
+        LayoutBuilder(
           builder: (context, constraints) {
             const columnWidths = <double>[
               72,
@@ -756,125 +775,123 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WorkspaceSectionCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: WorkspacePageTitle(
-                            title: title,
-                            favoriteKey: '68002',
-                          ),
-                        ),
-                        if (!forceCards)
-                          LaooListCardToggle(
-                            tokens: tokens,
-                            cards: cards,
-                            onChanged: (v) => setState(() => cards = v),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: LaooLayout.cardSpacing),
-                  WorkspaceSectionCard(
-                    child: FilterHeightSync(
-                      builder: (context, key, height) => Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                  if (!widget.embedded) ...[
+                    WorkspaceSectionCard(
+                      child: Row(
                         children: [
-                          SizedBox(
-                            height: 48,
-                            width:
-                                (constraints.maxWidth -
-                                        2 * LaooLayout.cardMargin -
-                                        2 * LaooLayout.cardPadding)
-                                    .clamp(0.0, 340.0),
-                            child: TextField(
-                              key: key,
-                              controller: search,
-                              decoration: ocrInput(
-                                context,
-                                'ค้นหาชื่อระบบหรือเมนู',
-                                icon: Icons.search,
-                              ),
-                              onSubmitted: (_) => setState(() {
-                                query = search.text.trim();
-                                page = 0;
-                              }),
+                          Expanded(
+                            child: WorkspacePageTitle(
+                              title: title,
+                              favoriteKey: '68002',
                             ),
                           ),
-                          SizedBox(
-                            height: 50,
-                            child: FilledButton.icon(
-                              style: filterActionHeightStyle(50),
-                              onPressed: () => setState(() {
-                                query = search.text.trim();
-                                page = 0;
-                              }),
-                              icon: const Icon(Icons.search),
-                              label: const Text('ค้นหา'),
+                          if (!forceCards)
+                            LaooListCardToggle(
+                              tokens: tokens,
+                              cards: cards,
+                              onChanged: (v) => setState(() => cards = v),
                             ),
-                          ),
-                          SizedBox(
-                            height: 50,
-                            child: OutlinedButton.icon(
-                              style: filterActionHeightStyle(50),
-                              onPressed: () => setState(() {
-                                search.clear();
-                                query = '';
-                                project = '';
-                                page = 0;
-                              }),
-                              icon: const Icon(Icons.filter_alt_off_outlined),
-                              label: const Text('ล้าง Filter'),
-                            ),
-                          ),
-                          SizedBox(
-                            width:
-                                (constraints.maxWidth -
-                                        2 * LaooLayout.cardMargin -
-                                        2 * LaooLayout.cardPadding)
-                                    .clamp(0.0, 240.0),
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(project),
-                              initialValue: project,
-                              isExpanded: true,
-                              style: TextStyle(
-                                fontSize: LaooTypography.comboBox,
-                                color: Theme.of(context).colorScheme.onSurface,
-                              ),
-                              decoration: ocrInput(context, 'ระบบ'),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('ทั้งหมด'),
-                                ),
-                                for (final name in systems)
-                                  DropdownMenuItem(
-                                    value: name,
-                                    child: Text(
-                                      name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) => setState(() {
-                                project = v ?? '';
-                                page = 0;
-                              }),
-                            ),
-                          ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(height: LaooLayout.cardSpacing),
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'ค่าการเปิด–ปิดจะนำไปใช้เมื่อเชื่อมขั้นตอนอนุมัติของแต่ละเมนูแล้ว',
+                    const SizedBox(height: LaooLayout.cardSpacing),
+                    WorkspaceSectionCard(
+                      child: FilterHeightSync(
+                        builder: (context, key, height) => Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              height: 48,
+                              width:
+                                  (constraints.maxWidth -
+                                          2 * LaooLayout.cardMargin -
+                                          2 * LaooLayout.cardPadding)
+                                      .clamp(0.0, 340.0),
+                              child: TextField(
+                                key: key,
+                                controller: search,
+                                decoration: ocrInput(
+                                  context,
+                                  'ค้นหาชื่อระบบหรือเมนู',
+                                  icon: Icons.search,
+                                ),
+                                onSubmitted: (_) => setState(() {
+                                  query = search.text.trim();
+                                  page = 0;
+                                }),
+                              ),
+                            ),
+                            SizedBox(
+                              height: 50,
+                              child: FilledButton.icon(
+                                style: filterActionHeightStyle(50),
+                                onPressed: () => setState(() {
+                                  query = search.text.trim();
+                                  page = 0;
+                                }),
+                                icon: const Icon(Icons.search),
+                                label: const Text('ค้นหา'),
+                              ),
+                            ),
+                            SizedBox(
+                              height: 50,
+                              child: OutlinedButton.icon(
+                                style: filterActionHeightStyle(50),
+                                onPressed: () => setState(() {
+                                  search.clear();
+                                  query = '';
+                                  project = '';
+                                  page = 0;
+                                }),
+                                icon: const Icon(Icons.filter_alt_off_outlined),
+                                label: const Text('ล้าง Filter'),
+                              ),
+                            ),
+                            SizedBox(
+                              width:
+                                  (constraints.maxWidth -
+                                          2 * LaooLayout.cardMargin -
+                                          2 * LaooLayout.cardPadding)
+                                      .clamp(0.0, 240.0),
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(project),
+                                initialValue: project,
+                                isExpanded: true,
+                                style: TextStyle(
+                                  fontSize: LaooTypography.comboBox,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
+                                ),
+                                decoration: ocrInput(context, 'ระบบ'),
+                                items: [
+                                  const DropdownMenuItem(
+                                    value: '',
+                                    child: Text('ทั้งหมด'),
+                                  ),
+                                  for (final name in systems)
+                                    DropdownMenuItem(
+                                      value: name,
+                                      child: Text(
+                                        name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) => setState(() {
+                                  project = v ?? '';
+                                  page = 0;
+                                }),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: LaooLayout.cardSpacing),
+                  ],
                   Expanded(
                     child: Card(
                       margin: EdgeInsets.zero,
@@ -1153,21 +1170,23 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                             ),
                     ),
                   ),
-                  const SizedBox(height: LaooLayout.cardSpacing),
-                  LaooPaginationCard(
-                    tokens: tokens,
-                    borderless: true,
-                    page: current + 1,
-                    pageCount: pages,
-                    pageSize: pageSize,
-                    total: filtered.length,
-                    onPrevious: current > 0
-                        ? () => setState(() => page = current - 1)
-                        : null,
-                    onNext: current + 1 < pages
-                        ? () => setState(() => page = current + 1)
-                        : null,
-                  ),
+                  if (!widget.embedded) ...[
+                    const SizedBox(height: LaooLayout.cardSpacing),
+                    LaooPaginationCard(
+                      tokens: tokens,
+                      borderless: true,
+                      page: current + 1,
+                      pageCount: pages,
+                      pageSize: pageSize,
+                      total: filtered.length,
+                      onPrevious: current > 0
+                          ? () => setState(() => page = current - 1)
+                          : null,
+                      onNext: current + 1 < pages
+                          ? () => setState(() => page = current + 1)
+                          : null,
+                    ),
+                  ],
                 ],
               ),
             );

@@ -14,6 +14,7 @@ import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../../app/theme/laoo_design_tokens.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
+import '../../core/auth/app_auth_controller.dart';
 import '../../core/company_setup/company_date_formatter.dart';
 import '../../core/company_setup/company_setup_controller.dart';
 import '../../core/navigation/navigation_menu_repository.dart';
@@ -28,6 +29,7 @@ import 'travel_attachment_selection.dart';
 import '../../core/notifications/notification_revision.dart';
 import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
+import '../home/presentation/pages/travel_approval_detail_dialog.dart';
 
 class TravelClaimPage extends StatefulWidget {
   const TravelClaimPage({
@@ -73,6 +75,7 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   bool pickingFiles = false;
   final savedImageBytes = <String, Future<Uint8List>>{};
   final cardDetails = <int, Future<dynamic>>{};
+  Map<int, Map<String, dynamic>> approvalInbox = {};
   Uint8List? attachmentPreview;
   String? attachmentPreviewName;
   int attachmentPreviewRevision = 0;
@@ -120,6 +123,8 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
   @override
   void initState() {
     super.initState();
+    final userId = appAuthController.session?.userId;
+    if (userId != null) filterClaimants.add('$userId');
     listDisplayPreferencesRevision.addListener(loadPreferences);
     load();
   }
@@ -192,9 +197,31 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
     try {
       final data = await api.get('/api/company/travel-claims');
       if (data is! Map) throw StateError('response');
+      var inbox = <int, Map<String, dynamic>>{};
+      if (data['approvalEnabled'] == true) {
+        try {
+          final response = await api.get(
+            '/api/company/travel-claims/approval-inbox',
+          );
+          if (response is! List) throw StateError('Invalid approval inbox');
+          inbox = {
+            for (final row in maps(response))
+              if (row['id'] is num) (row['id'] as num).toInt(): row,
+          };
+        } catch (_) {
+          if (mounted) {
+            showTimedSnackBar(
+              context,
+              message: 'โหลดรายการรออนุมัติไม่สำเร็จ กรุณาลองใหม่',
+              error: true,
+            );
+          }
+        }
+      }
       if (!mounted) return;
       setState(() {
         items = maps(data['items']);
+        approvalInbox = inbox;
         approvalEnabled = data['approvalEnabled'] == true;
         if (!approvalEnabled) filterStatuses.clear();
         organizations = maps(data['organizations']);
@@ -214,16 +241,6 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
             )) {
           filterDepartment = null;
         }
-        filterClaimants.removeWhere(
-          (id) => !items.any(
-            (r) =>
-                '${r['claimantId']}' == id &&
-                (filterDivision == null ||
-                    '${r['divisionId']}' == filterDivision) &&
-                (filterDepartment == null ||
-                    '${r['departmentId']}' == filterDepartment),
-          ),
-        );
         filterDates.removeWhere(
           (date) => !items.any((r) => '${r['date']}' == date),
         );
@@ -1574,6 +1591,31 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
             row['canResume'] == true ||
             row['canCancel'] == true)
           SizedBox(width: 32, height: 36, child: documentActions(row)),
+        if (row['id'] is num &&
+            approvalInbox.containsKey((row['id'] as num).toInt()))
+          IconButton(
+            tooltip: 'พิจารณาอนุมัติ',
+            icon: Icon(
+              Icons.fact_check_outlined,
+              color: businessCardOcrUi(context).primaryColor,
+            ),
+            onPressed: () async {
+              final result = await showDialog<String>(
+                context: context,
+                builder: (_) => TravelApprovalDetailDialog(
+                  api: api,
+                  summary: approvalInbox[(row['id'] as num).toInt()]!,
+                ),
+              );
+              if (result != null && mounted) {
+                showTimedSnackBar(
+                  context,
+                  message: travelApprovalResultMessage(result),
+                );
+                await load();
+              }
+            },
+          ),
       ],
     ),
   );
@@ -1997,35 +2039,106 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
               ]),
               gap(),
               fieldRow([
-                DropdownButtonFormField<int>(
-                  initialValue: routeId,
-                  decoration: ocrInput(context, 'เส้นทางเหมาจ่าย (ถ้ามี)'),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('ไม่ระบุ')),
-                    if (routeId != null &&
-                        !routes.any((r) => r['id'] == routeId))
-                      DropdownMenuItem(
-                        value: routeId,
-                        child: const Text(
-                          'เส้นทางเดิม (ไม่มีในรายการปัจจุบัน)',
-                        ),
-                      ),
-                    for (final r in routes)
-                      DropdownMenuItem(
-                        value: r['id'] as int,
-                        child: Text('${r['origin']} → ${r['destination']}'),
-                      ),
-                  ],
-                  onChanged: (id) => setState(() {
-                    routeId = id;
-                    if (id != null) {
-                      final r = routes.firstWhere((x) => x['id'] == id);
-                      fields['origin']!.text = '${r['origin']}';
-                      fields['destination']!.text = '${r['destination']}';
-                      fields['workPlace']!.text = '${r['destination']}';
-                      fields['distance']!.text = '${r['distance']}';
-                    }
-                  }),
+                Builder(
+                  builder: (context) {
+                    final selected = routes
+                        .where((r) => r['id'] == routeId)
+                        .firstOrNull;
+                    final label = routeId == null
+                        ? 'ไม่ระบุ'
+                        : selected == null
+                        ? 'เส้นทางเดิม (ไม่อยู่ในรายการปัจจุบัน)'
+                        : "${selected['origin']} → ${selected['destination']}";
+                    return TextFormField(
+                      key: ValueKey('route:$routeId'),
+                      initialValue: label,
+                      readOnly: true,
+                      decoration: ocrInput(
+                        context,
+                        'เส้นทางเหมาจ่าย (ถ้ามี)',
+                      ).copyWith(suffixIcon: const Icon(Icons.search)),
+                      onTap: () async {
+                        var query = '';
+                        final choice = await showDialog<String>(
+                          context: context,
+                          builder: (dialog) => StatefulBuilder(
+                            builder: (context, update) => AlertDialog(
+                              title: const Text('เส้นทางเหมาจ่าย'),
+                              content: SizedBox(
+                                width: 420,
+                                height: 360,
+                                child: Column(
+                                  children: [
+                                    TextField(
+                                      autofocus: true,
+                                      decoration: ocrInput(
+                                        context,
+                                        'ค้นหาเส้นทาง',
+                                        icon: Icons.search,
+                                      ),
+                                      onChanged: (value) => update(
+                                        () =>
+                                            query = value.trim().toLowerCase(),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: ListView(
+                                        children: [
+                                          ListTile(
+                                            title: const Text('ไม่ระบุ'),
+                                            onTap: () =>
+                                                Navigator.pop(dialog, ''),
+                                          ),
+                                          for (final route in routes.where(
+                                            (r) =>
+                                                "${r['origin']} ${r['destination']}"
+                                                    .toLowerCase()
+                                                    .contains(query),
+                                          ))
+                                            ListTile(
+                                              title: Text(
+                                                "${route['origin']} → ${route['destination']}",
+                                              ),
+                                              onTap: () => Navigator.pop(
+                                                dialog,
+                                                '${route['id']}',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dialog),
+                                  child: const Text('ปิด'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                        if (choice == null || !mounted) return;
+                        setState(() {
+                          routeId = choice.isEmpty
+                              ? null
+                              : int.tryParse(choice);
+                          final route = routes
+                              .where((r) => r['id'] == routeId)
+                              .firstOrNull;
+                          if (route != null) {
+                            fields['origin']!.text = '${route['origin']}';
+                            fields['destination']!.text =
+                                '${route['destination']}';
+                            fields['workPlace']!.text =
+                                '${route['destination']}';
+                            fields['distance']!.text = '${route['distance']}';
+                          }
+                        });
+                      },
+                    );
+                  },
                 ),
                 input(context, 'origin', 'สถานที่ต้นทาง *', required: true),
                 input(
@@ -2252,7 +2365,9 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                                         : const Icon(
                                             Icons.picture_as_pdf_outlined,
                                           ),
-                                    title: Text(f.name),
+                                    title: isImageAttachment(f.name)
+                                        ? null
+                                        : Text(f.name),
                                     onTap: f.bytes == null
                                         ? null
                                         : () async {
@@ -2374,7 +2489,9 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                                         : const Icon(
                                             Icons.picture_as_pdf_outlined,
                                           ),
-                                    title: Text('${f['name']}'),
+                                    title: isImageAttachment('${f['name']}')
+                                        ? null
+                                        : Text('${f['name']}'),
                                     onTap: () =>
                                         isImageAttachment('${f['name']}')
                                         ? previewSavedAttachment(f)
@@ -2696,6 +2813,16 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                 '${r['departmentId']}' == filterDepartment),
       ),
     );
+    final session = appAuthController.session;
+    if (session?.userId != null &&
+        filterClaimants.contains('${session!.userId}')) {
+      claimants.putIfAbsent(
+        '${session.userId}',
+        () => session.displayName?.trim().isNotEmpty == true
+            ? session.displayName!
+            : session.username ?? '',
+      );
+    }
     final dates =
         items
             .map((r) => '${r['date'] ?? ''}')
@@ -2741,11 +2868,9 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
         .resolve(travelClaimDisplayFields)
         .where((field) => preferences.isVisible(field) && field.key != 'status')
         .toList();
-    final showListStatus =
-        approvalEnabled &&
-        preferences.isVisible(
-          travelClaimDisplayFields.firstWhere((field) => field.key == 'status'),
-        );
+    final showListStatus = preferences.isVisible(
+      travelClaimDisplayFields.firstWhere((field) => field.key == 'status'),
+    );
     return SupportWorkspaceShell(
       pageTitle: title,
       activeMenu: 'mySystemTravel',
@@ -3191,7 +3316,11 @@ class _TravelClaimPageState extends State<TravelClaimPage> {
                                                             Icons.attach_file,
                                                           ),
                                                           label: Text(
-                                                            '${file['name']}',
+                                                            isImageAttachment(
+                                                                  '${file['name']}',
+                                                                )
+                                                                ? 'รูปภาพ'
+                                                                : '${file['name']}',
                                                           ),
                                                         ),
                                                     ],

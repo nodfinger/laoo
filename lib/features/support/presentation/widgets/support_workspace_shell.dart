@@ -3023,7 +3023,7 @@ class _ProjectMenu extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: LaooTypography.menuGroup,
-            fontWeight: LaooTypography.emphasizedWeight,
+            fontWeight: LaooTypography.normalWeight,
             color: accent,
             height: LaooTypography.bodyLineHeight,
           ),
@@ -3228,9 +3228,7 @@ class _MenuItem extends StatelessWidget {
                       label,
                       style: TextStyle(
                         fontSize: LaooTypography.menuItem,
-                        fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                        fontWeight: LaooTypography.normalWeight,
                         color: foreground,
                       ),
                     ),

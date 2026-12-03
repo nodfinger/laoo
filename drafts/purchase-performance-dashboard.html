@@ -1,0 +1,251 @@
+﻿<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>สรุปผลการทำงานจัดซื้อ</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f8fa;color:#243238;font:16px "Segoe UI",Tahoma,sans-serif}header{background:white;border-bottom:1px solid #dce6e8;padding:16px 24px;color:#0095a5}.layout{display:flex;min-height:100vh}aside{width:235px;background:white;padding:20px 12px;flex-shrink:0}aside div{padding:12px}aside .active,.active{background:#e4f3f4;color:#008f9d;border-radius:4px}main{min-width:0;flex:1;padding:12px}.card{background:white;border-radius:4px;padding:20px;margin-bottom:10px}h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 14px;font-weight:500}.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{display:grid;gap:5px;color:#596c73;font-size:14px}input,select,button{font:inherit;border:1px solid #cadadd;border-radius:4px;padding:9px;background:white;color:#263238}button{cursor:pointer;color:#008e9e}.metrics{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:10px}.metric{border:1px solid #e0e9e9;border-radius:4px;padding:12px;text-align:left}.metric strong{display:block;font-size:24px;font-weight:500;margin-top:8px}.metric.selected{border-color:#0097a7;background:#e6f5f5}.metric.red strong{color:#df5050}.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.selected{background:#e3f3f4}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:12px;border-bottom:1px solid #e1e9ea;font-weight:400}th{background:#e3f3f4;color:#008e9e}.badge{background:#e3f3f4;color:#008e9e;border-radius:4px;padding:4px 8px}.late{background:#fdeaea;color:#d43434}.muted{color:#71818a;font-size:14px}details{margin-top:14px}summary{cursor:pointer;color:#008e9e}@media(max-width:900px){aside{display:none}.metrics{grid-template-columns:repeat(2,minmax(120px,1fr))}}@media(max-width:480px){.metrics{grid-template-columns:1fr 1fr}}</style></head>
+<body><header>Royal plus　 /　 ระบบจัดซื้อ　 /　 สรุปผลการทำงาน</header><div class="layout"><aside><div>ระบบจัดซื้อ</div><div>กำหนดค่าระบบ</div><div>งานจัดซื้อ / งานรับผิดชอบ</div><div class="active">สรุปผลการทำงาน</div></aside><main>
+<style>
+:root{--accent:#078f9c;--tint:#e4f3f4;--line:#dce5e7}
+main{display:grid;align-content:start;gap:4px}.card{margin:0;min-width:0}.caption{display:flex;align-items:center;gap:12px}.caption span,.caption button{font-size:24px;color:var(--accent)}.caption button{border:0;padding:5px}.caption small{margin-left:auto;color:#64767b}
+.filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}.filters button{height:40px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.filters #reset{text-align:center;width:fit-content}.card h2{padding-bottom:10px;border-bottom:1px solid var(--line)}.tabs button.selected,.metric.selected,th,.badge{background:var(--tint);color:var(--accent)}.late{color:#a82929;background:#ffe9e9}
+dialog{border:0;border-radius:4px;width:min(360px,92vw);padding:20px;color:inherit}dialog::backdrop{background:#0006}dialog h2{border-bottom:1px solid var(--line);padding-bottom:10px}dialog input[type=search]{width:100%}.choices{max-height:250px;overflow:auto}.choices label{display:flex;align-items:center;padding:8px 0}.choices label+label{border-top:1px solid var(--line)}dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}dialog .confirm{background:var(--accent);color:white}.days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}.days button{padding:6px 0;border:0}.days .inside{background:var(--tint)}.days .edge{background:var(--accent);color:white}.month{display:flex;align-items:center;justify-content:space-between;margin:8px 0}[hidden]{display:none!important}
+@media(max-width:1050px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.filters{grid-template-columns:1fr}.caption small{display:none}}
+</style>
+<section class="card caption"><span aria-hidden="true">▥</span><h1>สรุปผลการทำงานจัดซื้อ</h1><button id="star" aria-label="รายการโปรด" aria-pressed="false">☆</button><small>ข้อมูลตัวอย่าง</small></section>
+<section class="card" aria-label="ตัวกรอง"><div class="filters" id="filters"><label>วันที่อนุมัติ<button id="period"></button></label></div><input type="hidden" id="from"><input type="hidden" id="to"></section>
+<dialog id="lookup"><h2 id="lookupTitle"></h2><input id="query" type="search" placeholder="ค้นหา"><div class="choices" id="options"></div><footer><button onclick="lookup.close()">ยกเลิก</button><button class="confirm" id="applyLookup">เลือก</button></footer></dialog>
+<dialog id="calendar"><h2>วันที่อนุมัติ</h2><div id="rangeText"></div><div class="month"><button id="prev" aria-label="เดือนก่อน">‹</button><span id="monthName"></span><button id="next" aria-label="เดือนถัดไป">›</button></div><div class="days" id="days"></div><footer><button onclick="calendar.close()">ยกเลิก</button><button class="confirm" id="applyDates">เลือก</button></footer></dialog>
+<section class="card"><h2>เวลารวมทั้งงาน</h2><div class="metrics" id="metrics"></div><p class="muted">เวลาฝ่ายจัดซื้อหักช่วงพักและรอผู้ขอ · เลือกกลุ่มเพื่อดูรายการ</p></section>
+<section class="card"><h2>คะแนนประเมิน</h2><div id="score"></div></section>
+<section class="card"><h2>สรุปตามกลุ่ม</h2>
+<div id="viewSwitch" role="tablist" aria-label="มุมมองสรุปตามกลุ่ม">
+  <button id="tab-table" role="tab" aria-controls="groupPanel" aria-selected="true" data-view="table">ตาราง</button>
+  <button id="tab-chart" role="tab" aria-controls="groupPanel" aria-selected="false" tabindex="-1" data-view="chart">กราฟ</button>
+</div>
+<div id="groupPanel" role="tabpanel" aria-labelledby="tab-table">
+  <div class="tabs" id="groups"></div>
+  <div id="chartOptions" class="filters" hidden><label>รูปแบบกราฟ<select id="chartType"><option value="percent">กราฟแท่งแนวนอน (%)</option><option value="vertical">กราฟแท่งแนวตั้ง (%)</option><option value="pie">กราฟวงกลม (%)</option></select></label></div>
+  <div id="graphLayout">
+    <fieldset id="employeePicker" hidden><legend>พนักงานที่แสดงกราฟ</legend><div id="employeeList"></div></fieldset>
+    <div id="groupTable" class="scroll"></div>
+  </div>
+</div></section>
+<style>
+#viewSwitch{display:flex;border-bottom:1px solid var(--line)}
+#graphLayout:has(#employeePicker:not([hidden])){display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1fr);gap:16px;align-items:start}
+#employeePicker{margin:12px 0 0;padding:8px 12px;border:1px solid var(--line);border-radius:4px;min-width:0}
+#employeePicker legend{padding:0 4px;color:var(--accent)}
+#employeeList label{display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer}
+#employeeList label+label{border-top:1px solid var(--line)}
+#employeeList input{accent-color:var(--accent)}
+@media(max-width:650px){#graphLayout:has(#employeePicker:not([hidden])){grid-template-columns:1fr}}
+#viewSwitch button{border:0;border-bottom:3px solid transparent;border-radius:4px 4px 0 0;padding:10px 22px}
+#viewSwitch button[aria-selected=true]{border-color:var(--accent);background:var(--tint);color:var(--accent)}
+.employee-chart,#groupTable.employee-view #ratingGraph article{
+  min-width:0;background:white;border:1px solid var(--line);border-radius:4px;
+  padding:14px 16px;box-shadow:0 1px 3px rgb(24 57 62 / 6%);
+}
+.employee-chart button[data-index],.employee-view #ratingGraph h3{
+  color:var(--accent);background:var(--tint);border:0;border-radius:4px;
+  padding:5px 10px;font-size:1rem;font-weight:500;
+}
+.employee-view #ratingGraph{margin-top:22px}
+.employee-view #ratingGraph h3{margin:0;display:inline-block}
+.employee-view #ratingGraph article>p{padding-bottom:9px;border-bottom:1px solid var(--line)}
+#ratingGraph .rating-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),290px));gap:8px;align-items:start}
+#groupTable #ratingGraph article{padding:10px;min-width:0;font-size:14px;line-height:1.4}
+#groupTable #ratingGraph article>p{margin:6px 0;padding-bottom:5px}
+#ratingGraph{--plot-height:108px;--plot-padding:4px}
+.compare-legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.compare-chart{display:flex;align-items:end;gap:24px;overflow-x:auto;border:1px solid var(--line);border-radius:4px;padding:20px;margin:10px 0 24px}
+.compare-person{min-width:190px;text-align:center}
+.compare-bars{height:200px;display:flex;align-items:end;gap:4px;border-bottom:1px solid var(--line);padding-top:36px}
+.compare-bar{height:100%;position:relative;display:flex;flex:1;align-items:end;justify-content:center}
+.compare-bar>div{width:22px;max-width:100%}
+.compare-bar>span{position:absolute;bottom:calc(var(--height, 0%) + 2px);font-size:11px;line-height:13px;white-space:nowrap}
+.compare-person small{display:block;color:#71818a;margin-top:6px}
+.compare-choices{border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin:8px 0 14px}
+.compare-choices legend{color:var(--accent);padding:0 4px}
+.compare-choices div{display:flex;flex-wrap:wrap;gap:8px 18px}
+.compare-choices label{display:flex;align-items:center;gap:6px;color:inherit;cursor:pointer}
+.compare-choices input{accent-color:var(--accent)}
+.employee-chart:focus-within{outline:2px solid var(--accent);outline-offset:-1px}
+@media(max-width:600px){.employee-chart.employee-bar{flex-wrap:wrap}.employee-bar>div{min-width:100%;order:1}}
+</style>
+<section class="card"><h2>รายการสินค้า</h2><p id="selection" class="muted"></p><div id="rows" class="scroll"></div></section>
+</main></div><script>
+const data=[
+{id:'PR26120001',item:'Notebook',date:'2026-12-01',owner:'ไอซ์',ownerDiv:'Supply Chain',ownerDept:'จัดซื้อ',requester:'บอล',requestDiv:'Information',requestDept:'IT',closed:true,minutes:180,limit:240,score:5,steps:[[20,30],[15,30],[25,30],[120,150]]},
+{id:'PR26120002',item:'Harddisk',date:'2026-12-01',owner:'จอย',ownerDiv:'Supply Chain',ownerDept:'จัดซื้อ',requester:'ฝ้าย',requestDiv:'Information',requestDept:'IT',closed:true,minutes:310,limit:240,score:4,steps:[[40,30],[20,30],[30,30],[220,150]]},
+{id:'PR26120003',item:'RAM',date:'2026-12-02',owner:'ไอซ์',ownerDiv:'Supply Chain',ownerDept:'จัดซื้อ',requester:'บอล',requestDiv:'Information',requestDept:'IT',closed:false,minutes:90,limit:240,score:null,steps:[[10,30],[20,30],[15,30],[45,150]]},
+{id:'PR26110003',item:'จอภาพ',date:'2026-11-30',owner:'จอย',ownerDiv:'Supply Chain',ownerDept:'จัดซื้อ',requester:'เพรส',requestDiv:'ฝ่ายการเงิน',requestDept:'บัญชี',closed:false,minutes:290,limit:240,score:null,steps:[[20,30],[40,30],[30,30],[200,150]]},
+{id:'PR26110004',item:'เครื่องพิมพ์',date:'2026-11-29',owner:'ไอซ์',ownerDiv:'Supply Chain',ownerDept:'จัดซื้อ',requester:'เพรส',requestDiv:'ฝ่ายการเงิน',requestDept:'บัญชี',closed:true,minutes:null,limit:null,score:3,steps:null}
+];
+const fields=['owner','ownerDiv','ownerDept','requester','requestDiv','requestDept'];
+const groups=[['owner','พนักงาน'],['ownerDiv','ฝ่ายผู้รับผิดชอบ'],['ownerDept','แผนกผู้รับผิดชอบ'],['requester','ผู้ขอ'],['requestDiv','ฝ่ายผู้ขอ'],['requestDept','แผนกผู้ขอ']];
+const names=['ปิดงานในเวลา','ปิดงานเกินเวลา','ยังไม่ปิดในเวลา','ยังไม่ปิดเกินเวลา','ไม่มีข้อมูลเวลา'];
+const category=r=>r.minutes==null||r.limit==null?4:(r.closed?0:2)+(r.minutes>r.limit?1:0);
+const fmt=n=>n==null?'—':(Math.floor(n/60)?Math.floor(n/60)+' ชม. ':'')+(n%60)+' นาที';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const table=(heads,rows)=>'<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
+function verticalChart(keys, labels, colors, countsFor, indexFor = (_, i) => i) {
+ return '<div style="display:flex;gap:24px;overflow:auto;padding:var(--plot-padding,15px) 0">'+keys.map((key,i)=>{
+   const counts=countsFor(key), total=counts.reduce((sum,n)=>sum+n,0);
+   const bars=labels.map((label,j)=>{
+     const n=counts[j], p=total?100*n/total:0, percent=Number(p.toFixed(1))+'%';
+     return '<div title="'+esc(label)+' · '+n+' รายการ ('+percent+')" style="position:relative;width:46px;flex:none;height:'+p+'%"><span style="position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-size:12px;line-height:16px;white-space:nowrap">'+n+' รายการ<br>'+percent+'</span><div style="width:22px;height:100%;margin:auto;background:'+colors[j]+'"></div></div>';
+   }).join('');
+   return '<div style="text-align:center"><div style="padding-top:36px"><div style="height:var(--plot-height,180px);display:flex;align-items:end;gap:2px;border-bottom:1px solid #9ab0b0">'+bars+'</div></div><button data-index="'+indexFor(key,i)+'">'+esc(key)+'</button></div>';
+ }).join('')+'</div>';
+}
+const picks=Object.fromEntries(fields.map(k=>[k,new Set()]));
+let editing,draft;
+function paintChoices(){options.replaceChildren();for(const value of [...new Set(data.map(r=>r[editing]))].filter(v=>v.toLowerCase().includes(query.value.trim().toLowerCase()))){const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.checked=draft.has(value);box.onchange=()=>box.checked?draft.add(value):draft.delete(value);label.append(box,value);options.append(label)}}
+for(const [key,name] of groups){const label=document.createElement('label'),button=document.createElement('button');button.id=key;button.textContent='ทั้งหมด ▾';label.append(key==='owner'?'ผู้รับผิดชอบ':name,button);filters.append(label);button.onclick=()=>{editing=key;draft=new Set(picks[key]);lookupTitle.textContent=label.firstChild.textContent;query.value='';paintChoices();lookup.showModal();query.focus()}}
+query.oninput=paintChoices;applyLookup.onclick=()=>{picks[editing]=draft;document.getElementById(editing).textContent=draft.size?[...draft].join(', '):'ทั้งหมด ▾';lookup.close();groupValue=null;render()};
+const reset=document.createElement('button');reset.id='reset';reset.textContent='ล้างตัวกรอง';filters.append(reset);
+star.onclick=()=>{const on=star.getAttribute('aria-pressed')!=='true';star.setAttribute('aria-pressed',String(on));star.textContent=on?'★':'☆'};
+let selected=null, group='owner', groupValue=null, view='table', comparison=false, comparisonMode='individual';
+const hiddenEmployees=new Set();
+const compareSelection={time:new Set([0,1,2,3,4]),rating:new Set([0,1,2,3,4])};
+function chartKeys(rows){
+  const keys=[...new Set(rows.map(r=>r[group]))];
+  const employeeMode=view==='chart'&&group==='owner';
+  employeePicker.hidden=!employeeMode;
+  if(!employeeMode)return keys;
+  employeeList.replaceChildren();
+  for(const name of keys){
+    const label=document.createElement('label'),box=document.createElement('input');
+    box.type='checkbox';box.checked=!hiddenEmployees.has(name);
+    box.onchange=()=>{
+      if(box.checked)hiddenEmployees.delete(name);else hiddenEmployees.add(name);
+      if(groupValue===name&&!box.checked)groupValue=null;
+      render();
+      [...employeeList.querySelectorAll('input')][keys.indexOf(name)]?.focus();
+    };
+    label.append(box,name);employeeList.append(label);
+  }
+  return keys.filter(name=>!hiddenEmployees.has(name));
+}
+function filtered(){return data.filter(r=>(!from.value||r.date>=from.value)&&(!to.value||r.date<=to.value)&&fields.every(k=>!picks[k].size||picks[k].has(r[k])))}
+function render(){
+ const base=filtered(); const counts=names.map((_,i)=>base.filter(r=>category(r)===i).length);
+ metrics.innerHTML=names.map((n,i)=>'<button class="metric '+([1,3].includes(i)?'red ':'')+(selected===i?'selected':'')+'" data-cat="'+i+'">'+n+'<strong>'+counts[i]+'</strong>รายการ</button>').join('');
+ metrics.querySelectorAll('button').forEach(b=>b.onclick=()=>{const n=+b.dataset.cat;selected=selected===n?null:n;groupValue=null;render()});
+ const selectedRows=base.filter(r=>selected==null||category(r)===selected); const scored=selectedRows.filter(r=>r.score!=null);
+ score.innerHTML='<span class="badge">คะแนนเฉลี่ย '+(scored.length?(scored.reduce((a,r)=>a+r.score,0)/scored.length).toFixed(2):'—')+' / 5</span>　ประเมินแล้ว '+scored.length+' รายการ　<span class="muted">ยังไม่ประเมิน '+(selectedRows.length-scored.length)+' รายการ</span>';
+ groupsDiv.innerHTML=groups.filter(([k])=>k!=='requester').map(([k,n])=>'<button data-group="'+k+'" class="'+(group===k&&!comparison?'selected':'')+'">'+n+'</button>').join('');
+ if(view==='chart')groupsDiv.insertAdjacentHTML('beforeend','<button type="button" id="compareOwners" class="'+(comparison?'selected':'')+'">เปรียบเทียบผู้รับผิดชอบ</button>');
+ groupsDiv.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{group=b.dataset.group;comparison=false;groupValue=null;render()});
+ const compareButton=document.getElementById('compareOwners');
+ if(compareButton)compareButton.onclick=()=>{group='owner';comparison=true;groupValue=null;render()};
+ document.getElementById('chartOptions').hidden=view!=='chart'||comparison;
+ const keys=chartKeys(selectedRows); groupTable.innerHTML=table(['กลุ่ม','ทั้งหมด',...names,'คะแนนเฉลี่ย'],keys.map((v,i)=>{const rr=selectedRows.filter(r=>r[group]===v), sc=rr.filter(r=>r.score!=null);return '<tr><td><button data-index="'+i+'">'+esc(v)+'</button></td><td>'+rr.length+'</td>'+names.map((_,n)=>'<td>'+rr.filter(r=>category(r)===n).length+'</td>').join('')+'<td>'+(sc.length?(sc.reduce((a,r)=>a+r.score,0)/sc.length).toFixed(2):'—')+'</td></tr>'}));
+ if(view==='chart'){
+   const colors=['#159f96','#e55757','#77b9e4','#e9a65b','#a8b1b5'];
+   const legend='<div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0 18px">'+names.map((n,i)=>'<span><span style="color:'+colors[i]+'">●</span> '+n+'</span>').join('')+'</div>';
+   const chartType=document.getElementById('chartType').value;
+   const isPercent=true;
+   const maxCount=Math.max(1,...keys.map(v=>selectedRows.filter(r=>r[group]===v).length));
+   groupTable.innerHTML='<p class="muted">'+(isPercent?'สัดส่วนต่อจำนวนรายการทั้งหมดในแต่ละกลุ่ม':'เปรียบเทียบจำนวนรายการในแต่ละกลุ่ม')+'</p>'+legend+(keys.length?keys.map((v,i)=>{const rr=selectedRows.filter(r=>r[group]===v);return '<div style="display:flex;align-items:center;gap:12px;margin:12px 0"><button data-index="'+i+'" style="min-width:130px;text-align:left">'+esc(v)+'</button><div style="display:flex;flex:1;height:28px">'+names.map((n,j)=>{const count=rr.filter(r=>category(r)===j).length;const percent=count/rr.length*100;const width=isPercent?percent:count/maxCount*100;return count?'<div title="'+n+' '+count+' รายการ ('+percent.toFixed(1)+'%)" style="width:'+width+'%;background:'+colors[j]+';color:white;text-align:center;overflow:hidden">'+(isPercent?Number(percent.toFixed(1))+'%':count)+'</div>':''}).join('')+'</div><span>'+rr.length+' รายการ</span></div>'}).join(''):'<p class="muted">ไม่มีข้อมูลตามตัวกรอง</p>');
+   if(chartType==='pie' && keys.length){
+     groupTable.innerHTML='<p class="muted">สัดส่วนสถานะในแต่ละกลุ่ม</p>'+legend+'<div style="display:flex;flex-wrap:wrap;gap:24px">'+keys.map((v,i)=>{const rr=selectedRows.filter(r=>r[group]===v);let start=0;const slices=names.map((n,j)=>{const count=rr.filter(r=>category(r)===j).length;const end=start+count/rr.length*100;const slice=colors[j]+' '+start+'% '+end+'%';start=end;return slice});return '<div><button data-index="'+i+'">'+esc(v)+'</button><div role="img" aria-label="กราฟวงกลม '+esc(v)+'" style="width:140px;height:140px;border-radius:50%;margin:10px auto;background:conic-gradient('+slices.join(',')+')"></div>'+names.map((n,j)=>{const count=rr.filter(r=>category(r)===j).length;return count?'<div><span style="color:'+colors[j]+'">●</span> '+n+' '+Number((count/rr.length*100).toFixed(1))+'% ('+count+')</div>':''}).join('')+'</div>'}).join('')+'</div>';
+   }
+   if(chartType==='vertical' && keys.length){groupTable.innerHTML='<p class="muted">สัดส่วนต่อจำนวนรายการทั้งหมดในแต่ละกลุ่ม</p>'+legend+verticalChart(keys,names,colors,v=>{const rr=selectedRows.filter(r=>r[group]===v);return names.map((_,j)=>rr.filter(r=>category(r)===j).length)});}
+ }
+ const employeeView=view==='chart'&&group==='owner';
+ groupTable.classList.toggle('employee-view',employeeView);
+ if(employeeView && selectedRows.length && !keys.length)groupTable.textContent='เลือกพนักงานเพื่อแสดงกราฟ';
+ if(view==='chart')groupTable.insertAdjacentHTML('afterbegin','<h2>ผลด้านเวลา · งานในเวลาและงานเกินเวลามาตรฐาน</h2>');
+ if(employeeView){
+   const horizontal=document.getElementById('chartType').value==='percent';
+   groupTable.querySelectorAll('button[data-index]').forEach(button=>{
+     button.parentElement.classList.add('employee-chart');
+     button.parentElement.classList.toggle('employee-bar',horizontal);
+   });
+ }
+ if(view==='chart' && !comparison && (!employeeView || keys.length)){
+   const type=document.getElementById('chartType').value;
+   const palette=['#c44e52','#d6813b','#cca72b','#61a887','#167769'];
+   const labels=['1 คะแนน','2 คะแนน','3 คะแนน','4 คะแนน','5 คะแนน'];
+   const cards=keys.map((key,index)=>{
+     const ratings=scored.filter(r=>r[group]===key);
+     const heading='<h3>'+esc(key)+'</h3>';
+     if(!ratings.length)return '<article>'+heading+'<p class="muted">ยังไม่มีผลประเมิน</p></article>';
+     const counts=labels.map((_,i)=>ratings.filter(r=>r.score===i+1).length);
+     const pct=counts.map(n=>100*n/ratings.length);
+     const legend=labels.map((label,i)=>'<div><span style="color:'+palette[i]+'">●</span> '+label+' · '+counts[i]+' รายการ ('+Number(pct[i].toFixed(1))+'%)</div>').join('');
+     let graph;
+     if(type==='vertical'){
+       graph=verticalChart([key],labels,palette,()=>counts,()=>index);
+     }else if(type==='pie'){
+       let start=0;
+       const slices=pct.map((p,i)=>{const end=start+p;const slice=palette[i]+' '+start+'% '+end+'%';start=end;return slice});
+       graph='<div style="width:110px;height:110px;border-radius:50%;background:conic-gradient('+slices.join(',')+')"></div>';
+     }else{
+       graph='<div style="display:flex;height:24px">'+pct.map((p,i)=>'<span style="width:'+p+'%;background:'+palette[i]+'"></span>').join('')+'</div>';
+     }
+     return '<article>'+heading+'<p>เฉลี่ย '+(ratings.reduce((sum,r)=>sum+r.score,0)/ratings.length).toFixed(2)+' / 5 · ประเมินแล้ว '+ratings.length+' รายการ</p>'+graph+legend+'</article>';
+   });
+   groupTable.insertAdjacentHTML('beforeend','<section id="ratingGraph"><h2>ผลด้านคะแนน · คะแนนประเมินจากผู้ขอ (1–5 คะแนน)</h2><p class="muted">สัดส่วนระดับคะแนนจากงานที่ประเมินแล้วในแต่ละกลุ่ม</p><div class="rating-cards">'+(cards.join('')||'ไม่พบรายการตามตัวกรอง')+'</div></section>');
+ }
+ if(view==='chart' && comparison && keys.length){
+   const timeColors=['#159f96','#e55757','#77b9e4','#e9a65b','#a8b1b5'];
+   const ratingColors=['#c44e52','#d6813b','#cca72b','#61a887','#167769'];
+   const ratingLabels=['1 คะแนน','2 คะแนน','3 คะแนน','4 คะแนน','5 คะแนน'];
+   function combined(title,labels,colors,isRating){
+     const type=isRating?'rating':'time', selected=compareSelection[type];
+     const choices=labels.map((label,i)=>'<label><input type="checkbox" data-compare-type="'+type+'" data-compare-index="'+i+'" '+(selected.has(i)?'checked':'')+'>'+label+'</label>').join('');
+     const legend=labels.map((label,i)=>selected.has(i)?'<span><span style="color:'+colors[i]+'">●</span> '+label+'</span>':'').join('　');
+     const people=comparisonMode==='combined'?['รวมพนักงานที่เลือก']:keys;
+     const bars=people.map(key=>{
+       const list=selectedRows.filter(r=>(comparisonMode==='combined'?keys.includes(r.owner):r.owner===key) && (!isRating || r.score!=null));
+       const bars=labels.map((label,i)=>{
+         if(!selected.has(i))return '';
+         const count=list.filter(r=>isRating?r.score===i+1:category(r)===i).length;
+         const percent=list.length?count*100/list.length:0;
+         return '<div class="compare-bar" style="--height:'+percent+'%" title="'+esc(label)+' · '+count+' รายการ ('+percent.toFixed(1)+'%)"><span>'+count+'<br>'+Number(percent.toFixed(1))+'%</span><div style="height:'+percent+'%;background:'+colors[i]+'"></div></div>';
+       }).join('');
+       return '<div class="compare-person"><div class="compare-bars">'+bars+'</div><div class="badge">'+esc(key)+'</div><small>'+list.length+' รายการ'+(isRating?'ที่ประเมินแล้ว':'')+'</small></div>';
+     }).join('');
+     return '<h2>'+title+'</h2><fieldset class="compare-choices"><legend>เลือกหัวข้อที่ต้องการเปรียบเทียบ</legend><div>'+choices+'</div></fieldset><p class="muted">ร้อยละคิดจากจำนวน'+(isRating?'รายการที่ประเมินแล้ว':'รายการทั้งหมด')+(comparisonMode==='combined'?'ของพนักงานที่เลือกทั้งหมด':'ของพนักงานแต่ละคน')+'</p>'+(selected.size?'<div class="compare-legend">'+legend+'</div><div class="compare-chart">'+bars+'</div>':'<p class="muted">เลือกหัวข้อเพื่อแสดงกราฟ</p>');
+   }
+   groupTable.innerHTML='<div class="tabs" aria-label="รูปแบบการสรุป"><button id="individualMode" class="'+(comparisonMode==='individual'?'selected':'')+'">แยกพนักงาน</button><button id="combinedMode" class="'+(comparisonMode==='combined'?'selected':'')+'">รวมพนักงานที่เลือก</button></div>'+combined('ผลด้านเวลา',names,timeColors,false)+combined('ผลด้านคะแนนประเมิน',ratingLabels,ratingColors,true);
+   groupTable.querySelector('#individualMode').onclick=()=>{comparisonMode='individual';render()};
+   groupTable.querySelector('#combinedMode').onclick=()=>{comparisonMode='combined';render()};
+   groupTable.querySelectorAll('[data-compare-type]').forEach(box=>box.onchange=()=>{
+     const selected=compareSelection[box.dataset.compareType], index=Number(box.dataset.compareIndex);
+     if(box.checked)selected.add(index);else selected.delete(index);
+     const type=box.dataset.compareType;
+     render();
+     groupTable.querySelector('[data-compare-type="'+type+'"][data-compare-index="'+index+'"]')?.focus();
+   });
+ }
+ groupTable.querySelectorAll('button[data-index]').forEach(b=>b.onclick=()=>{const v=keys[+b.dataset.index];groupValue=groupValue===v?null:v;render()});
+ const visible=selectedRows.filter(r=>!groupValue||r[group]===groupValue);
+ selection.textContent=(selected==null?'ทุกสถานะ':names[selected])+(groupValue?' · '+groupValue:'')+' · '+visible.length+' รายการ';
+ rows.innerHTML=table(['เอกสาร / สินค้า','ผู้ขอ','ผู้รับผิดชอบ','สถานะเวลา','เวลารวม / มาตรฐาน','ขั้นตอน','คะแนน'],visible.map(r=>'<tr><td>'+esc(r.id)+' · '+esc(r.item)+'</td><td>'+esc(r.requester)+'<br><span class="muted">'+esc(r.requestDiv)+' / '+esc(r.requestDept)+'</span></td><td>'+esc(r.owner)+'<br><span class="muted">'+esc(r.ownerDiv)+' / '+esc(r.ownerDept)+'</span></td><td><span class="badge '+([1,3].includes(category(r))?'late':'')+'">'+names[category(r)]+'</span></td><td>'+fmt(r.minutes)+' / '+fmt(r.limit)+'</td><td>'+(r.steps?'<details><summary>ดูแต่ละขั้นตอน</summary>'+r.steps.map((s,i)=>'<div><span class="badge '+(s[0]>s[1]?'late':'')+'">'+['รับงาน','กำหนดผู้รับผิดชอบ','เริ่มงาน','ปิดงาน'][i]+' '+fmt(s[0])+' / '+fmt(s[1])+'</span></div><br>').join('')+'</details>':'—')+'</td><td>'+(r.score==null?'ยังไม่ประเมิน':r.score+' / 5')+'</td></tr>'));
+}
+const from=document.getElementById('from'),to=document.getElementById('to'),metrics=document.getElementById('metrics'),score=document.getElementById('score'),groupsDiv=document.getElementById('groups'),groupTable=document.getElementById('groupTable'),rows=document.getElementById('rows'),selection=document.getElementById('selection');
+const viewTabs=[...document.querySelectorAll('#viewSwitch [role=tab]')];
+function selectView(tab){
+  view=tab.dataset.view;
+  viewTabs.forEach(item=>{item.setAttribute('aria-selected',String(item===tab));item.tabIndex=item===tab?0:-1});
+  document.getElementById('groupPanel').setAttribute('aria-labelledby',tab.id);
+  document.getElementById('chartOptions').hidden=view!=='chart';
+  render();
+}
+viewTabs.forEach((tab,i)=>{
+  tab.onclick=()=>selectView(tab);
+  tab.onkeydown=e=>{
+    const target={ArrowLeft:1-i,ArrowRight:1-i,Home:0,End:1}[e.key];
+    if(target===undefined)return;
+    e.preventDefault();viewTabs[target].focus();selectView(viewTabs[target]);
+  };
+});
+document.getElementById('chartType').onchange=render;
+document.querySelectorAll('input,select:not(#chartType)').forEach(el=>el.onchange=()=>{groupValue=null;render()});
+const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'), display=s=>s.split('-').reverse().join('/');
+let month,start,end;
+function rangeLabel(){period.textContent=display(from.value)+' – '+display(to.value)}
+function drawMonth(){monthName.textContent=month.toLocaleDateString('th-TH',{month:'long',year:'numeric'});days.replaceChildren();for(const day of ['อา','จ','อ','พ','พฤ','ศ','ส']){const el=document.createElement('small');el.textContent=day;days.append(el)}for(let i=0;i<month.getDay();i++)days.append(document.createElement('span'));for(let d=1;d<=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();d++){const val=iso(new Date(month.getFullYear(),month.getMonth(),d)),b=document.createElement('button');b.textContent=d;b.className=val===start||val===end?'edge':val>start&&val<end?'inside':'';b.onclick=()=>{if(end||!start){start=val;end=''}else{end=val;if(end<start)[start,end]=[end,start]}drawMonth()};days.append(b)}applyDates.disabled=!end;rangeText.textContent=display(start)+(end?' – '+display(end):' · เลือกวันสิ้นสุด')}
+period.onclick=()=>{start=from.value;end=to.value;month=new Date(start.slice(0,7)+'-01T12:00:00');drawMonth();calendar.showModal()};prev.onclick=()=>{month.setMonth(month.getMonth()-1);drawMonth()};next.onclick=()=>{month.setMonth(month.getMonth()+1);drawMonth()};applyDates.onclick=()=>{from.value=start;to.value=end;rangeLabel();calendar.close();groupValue=null;render()};
+reset.onclick=()=>{hiddenEmployees.clear();const now=new Date();from.value=iso(new Date(now.getFullYear(),now.getMonth(),1));to.value=iso(new Date(now.getFullYear(),now.getMonth()+1,0));rangeLabel();fields.forEach(k=>{picks[k].clear();document.getElementById(k).textContent='ทั้งหมด ▾'});selected=null;groupValue=null;render()};reset.click();
+</script></body></html>

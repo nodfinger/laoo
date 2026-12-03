@@ -318,7 +318,6 @@ class WorkspaceThemePreset {
 Color _c(int value) => Color(value);
 
 final List<WorkspaceThemePreset> workspaceThemePresets = [
-  // STYLE11 is intentionally Green Soft (old Style 2) and is the Laoo default.
   WorkspaceThemePreset(
     code: 'STYLE31',
     name: 'Emerald Green',
@@ -852,15 +851,19 @@ final List<WorkspaceThemePreset> workspaceThemePresets = [
   ),
 ];
 
+const defaultWorkspaceThemeCode = 'STYLE32';
+
 WorkspaceThemePreset workspaceThemeByCode(String code) =>
     workspaceThemePresets.firstWhere(
       (item) => item.code == code,
-      orElse: () =>
-          workspaceThemePresets.firstWhere((item) => item.code == 'STYLE01'),
+      orElse: () => workspaceThemePresets.firstWhere(
+        (item) => item.code == defaultWorkspaceThemeCode,
+      ),
     );
 
 class WorkspaceThemeController extends ValueNotifier<WorkspaceThemePreset> {
-  WorkspaceThemeController() : super(workspaceThemeByCode('STYLE01'));
+  WorkspaceThemeController()
+    : super(workspaceThemeByCode(defaultWorkspaceThemeCode));
 
   Future<void> initialize() async {}
 

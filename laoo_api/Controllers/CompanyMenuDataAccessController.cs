@@ -140,6 +140,8 @@ ORDER BY P.ProjectNameTH,G.MenuGroupName,M.MenuName;
                     new PolicyRequest(view.Scope,edit.Scope,delete.Scope,view.AllowDepartmentHead,view.AllowDivisionManager,
                         edit.AllowDepartmentHead,edit.AllowDivisionManager,delete.AllowDepartmentHead,delete.AllowDivisionManager,
                         view.AllowStaff,edit.AllowStaff,delete.AllowStaff,view.ExcludeSupervisorOwned,edit.ExcludeSupervisorOwned,delete.ExcludeSupervisorOwned);
+                if (row.Code == "69003" && !row.Override)
+                    effective = new PolicyRequest("SELF","SELF","SELF",false,false,false,false,false,false,false,false,false,false,false,false);
                 rows.Add(new { code=row.Code,name=row.Name,group=row.Group,project=row.Project,hasOverride=row.Override,policy=row.Policy,effective,updatedByName=row.Editor,updatedAt=row.EditedAt,allowResponsibleOrgUnit=row.Responsible });
             }
         return Ok(new { rows, canManage });

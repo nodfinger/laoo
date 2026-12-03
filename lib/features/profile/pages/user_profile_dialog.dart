@@ -67,7 +67,9 @@ class _UserProfileThemeLoaderState extends State<UserProfileThemeLoader> {
     final requestIdentity = identity;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _loadedUser == requestIdentity) {
-        workspaceThemeController.value = workspaceThemeByCode('STYLE01');
+        workspaceThemeController.value = workspaceThemeByCode(
+          defaultWorkspaceThemeCode,
+        );
       }
     });
     try {
@@ -103,7 +105,7 @@ class _UserProfileThemeLoaderState extends State<UserProfileThemeLoader> {
               _identity(appAuthController.session) == requestIdentity) {
             workspaceThemeController.value = code != null && code.isNotEmpty
                 ? workspaceThemeByCode(code)
-                : workspaceThemeByCode('STYLE01');
+                : workspaceThemeByCode(defaultWorkspaceThemeCode);
           }
         });
       }
