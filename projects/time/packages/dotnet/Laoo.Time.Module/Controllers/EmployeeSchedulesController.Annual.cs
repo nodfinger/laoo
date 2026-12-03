@@ -168,7 +168,7 @@ IF EXISTS(SELECT 1 FROM @Calendar D WHERE ShiftID IS NOT NULL AND NOT EXISTS(
  BEGIN SELECT CONCAT(@GroupName,N' มีกะที่ยังไม่เริ่มใช้หรือหมดอายุในวันที่จัดตาราง'); RETURN; END;
 IF EXISTS(SELECT 1 FROM @Calendar D
  JOIN dbo.TDTMWorkScheduleGroupAssignment G ON G.CompanyID=@C AND G.WorkScheduleGroupID=@G AND G.IsActive=1 AND G.EffectiveFrom<=D.WorkDate AND (G.EffectiveTo IS NULL OR G.EffectiveTo>=D.WorkDate)
- JOIN dbo.TDTMEmployeeAttendancePeriodAssignment A ON A.CompanyID=G.CompanyID AND A.EmployeeID=G.EmployeeID AND A.EffectiveFrom<=D.WorkDate AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=D.WorkDate)
+ JOIN dbo.VWTMEffectivePeriodAssignment A ON A.CompanyID=G.CompanyID AND A.EmployeeID=G.EmployeeID AND A.EffectiveFrom<=D.WorkDate AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=D.WorkDate)
  JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=@C AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID AND D.WorkDate BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED')
  BEGIN SELECT CONCAT(@GroupName,N' มีพนักงานที่ปิดงวดเวลาแล้วในช่วงที่เลือก'); RETURN; END;
 IF @Preview=1 RETURN;

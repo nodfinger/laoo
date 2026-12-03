@@ -22,7 +22,7 @@ public sealed class BranchHolidaysController(IConfiguration configuration) : Con
 
     private const string LockedExpression = """
 YEAR(H.HolidayDate)<YEAR(SYSDATETIME()) AND EXISTS(
- SELECT 1 FROM dbo.TDTMEmployeeAttendancePeriodAssignment A
+ SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment A
  JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=A.CompanyID AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
  OUTER APPLY (SELECT TOP(1) O.HomeBranchID FROM dbo.TDADEmployeeOrganizationAssignment O
   WHERE O.CompanyID=A.CompanyID AND O.EmployeeID=A.EmployeeID AND O.IsActive=1
@@ -158,7 +158,7 @@ OUTER APPLY (SELECT TOP(1) HomeBranchID FROM dbo.TDADEmployeeOrganizationAssignm
  WHERE CompanyID=R.CompanyID AND EmployeeID=R.EmployeeID AND IsActive=1 AND EffectiveFrom<=@D
  AND (EffectiveTo IS NULL OR EffectiveTo>=@D) ORDER BY EffectiveFrom DESC,EmployeeOrganizationAssignmentID DESC) HB
 WHERE R.CompanyID=@C AND R.WorkDate=@D AND R.IsCurrent=1 AND HB.HomeBranchID=@B
-AND NOT EXISTS(SELECT 1 FROM dbo.TDTMEmployeeAttendancePeriodAssignment A
+AND NOT EXISTS(SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment A
  JOIN dbo.TDTMAttendancePeriod P WITH(UPDLOCK,HOLDLOCK) ON P.CompanyID=A.CompanyID AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
  WHERE A.CompanyID=R.CompanyID AND A.EmployeeID=R.EmployeeID AND A.EffectiveFrom<=@D AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=@D)
  AND @D BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED')

@@ -39,7 +39,7 @@ public sealed partial class ScheduleGroupsController
                    CONVERT(varchar(16),CONVERT(binary(8),A.RowVersion),2),
                    (SELECT COUNT_BIG(*) FROM dbo.TDTMAttendanceResult R WHERE R.CompanyID=A.CompanyID AND R.EmployeeID=A.EmployeeID
                      AND R.WorkDate>=A.EffectiveFrom AND (@Until IS NULL OR R.WorkDate<=@Until)),
-                   (SELECT COUNT_BIG(*) FROM dbo.TDTMEmployeeAttendancePeriodAssignment PA
+                   (SELECT COUNT_BIG(*) FROM dbo.VWTMEffectivePeriodAssignment PA
                     JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=PA.CompanyID AND P.AttendancePeriodSchemeID=PA.AttendancePeriodSchemeID
                     WHERE PA.CompanyID=A.CompanyID AND PA.EmployeeID=A.EmployeeID AND P.PeriodStatusCode='FINALIZED'
                     AND P.PeriodEndDate>=A.EffectiveFrom AND (@Until IS NULL OR P.PeriodStartDate<=@Until)
@@ -95,7 +95,7 @@ public sealed partial class ScheduleGroupsController
               THROW 52801,N'การรีเซ็ตกะรายบุคคลต้องใช้สิทธิ์แก้ไขตารางพนักงานรายบุคคล',1;
             IF EXISTS(SELECT 1 FROM dbo.TDTMAttendanceResult WHERE CompanyID=@C AND EmployeeID=@E AND WorkDate>=@F AND (@Until IS NULL OR WorkDate<=@Until))
               THROW 52801,N'มีผลคำนวณเวลาในช่วงที่ได้รับผล กรุณาตรวจสอบก่อนแก้ไข',1;
-            IF EXISTS(SELECT 1 FROM dbo.TDTMEmployeeAttendancePeriodAssignment PA
+            IF EXISTS(SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment PA
               JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=PA.CompanyID AND P.AttendancePeriodSchemeID=PA.AttendancePeriodSchemeID
               WHERE PA.CompanyID=@C AND PA.EmployeeID=@E AND P.PeriodStatusCode='FINALIZED'
               AND P.PeriodEndDate>=@F AND (@Until IS NULL OR P.PeriodStartDate<=@Until)

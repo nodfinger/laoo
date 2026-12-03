@@ -55,6 +55,7 @@ class _ProfileState extends State<PayrollProfileDialog> {
         'selected': k != 'name',
         'width': k == 'date' ? 10 : 8,
         'spaces': 0,
+        'padChar': ' ',
       },
   ];
   @override
@@ -128,9 +129,15 @@ class _ProfileState extends State<PayrollProfileDialog> {
         .where((c) => c['selected'] == true)
         .map((c) {
           var v = values[c['key']] ?? '';
-          if (format == 'TEXT') {
+          if (format == 'TEXT' &&
+              !['date', 'punch', 'in', 'out'].contains(c['key'])) {
             if (mode == 'fixed' || c['useWidth'] == true)
-              v = v.padRight(c['width'], '·');
+              v = c['padChar'] == null
+                  ? v.padRight(c['width'], '·')
+                  : v.padLeft(
+                      c['width'],
+                      c['padChar'] == ' ' ? '·' : c['padChar'],
+                    );
             v += '·' * (c['spaces'] as int);
           }
           return v;
@@ -278,10 +285,7 @@ class _ProfileState extends State<PayrollProfileDialog> {
                           Row(
                             children: [
                               const Spacer(flex: 3),
-                              for (final title in [
-                                'จำนวนหลัก',
-                                'ช่องว่างต่อท้าย',
-                              ])
+                              for (final title in ['จำนวนหลัก', 'เติมด้านหน้า'])
                                 Expanded(
                                   flex: 2,
                                   child: Center(
@@ -306,6 +310,12 @@ class _ProfileState extends State<PayrollProfileDialog> {
                           ),
                           itemBuilder: (_, i) {
                             final c = columns[i];
+                            final isDateTime = [
+                              'date',
+                              'punch',
+                              'in',
+                              'out',
+                            ].contains(c['key']);
                             final hasWidth =
                                 mode == 'fixed' ||
                                 c['key'] == 'employee' ||
@@ -351,33 +361,44 @@ class _ProfileState extends State<PayrollProfileDialog> {
                                     ),
                                   ),
                                   if (textFile)
-                                    for (final k in ['width', 'spaces'])
+                                    for (final k in ['width', 'padChar'])
                                       Expanded(
                                         flex: 2,
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 4,
                                           ),
-                                          child: k == 'width' && !hasWidth
+                                          child:
+                                              isDateTime ||
+                                                  (k == 'width' && !hasWidth)
                                               ? const SizedBox.shrink()
                                               : Semantics(
                                                   label:
-                                                      '${labels[c['key']]} ${k == 'width' ? 'จำนวนหลัก' : 'ช่องว่างต่อท้าย'}',
+                                                      '${labels[c['key']]} ${k == 'width' ? 'จำนวนหลัก' : 'เติมด้านหน้า'}',
                                                   child: TextFormField(
                                                     key: ValueKey(
                                                       '${c['key']}-$k',
                                                     ),
-                                                    initialValue: c[k]
-                                                        .toString(),
+                                                    initialValue:
+                                                        k == 'padChar' &&
+                                                            (c[k] == null ||
+                                                                c[k] == ' ')
+                                                        ? ''
+                                                        : c[k].toString(),
                                                     textAlign: TextAlign.center,
-                                                    keyboardType:
-                                                        TextInputType.number,
+                                                    keyboardType: k == 'width'
+                                                        ? TextInputType.number
+                                                        : TextInputType.text,
+                                                    maxLength: k == 'padChar'
+                                                        ? 1
+                                                        : null,
                                                     style: const TextStyle(
                                                       fontSize: 13,
                                                     ),
                                                     decoration:
                                                         const InputDecoration(
                                                           isDense: true,
+                                                          counterText: '',
                                                           contentPadding:
                                                               EdgeInsets.symmetric(
                                                                 horizontal: 4,
@@ -386,9 +407,13 @@ class _ProfileState extends State<PayrollProfileDialog> {
                                                         ),
                                                     onChanged: (s) => setState(
                                                       () {
-                                                        c[k] =
-                                                            int.tryParse(s) ??
-                                                            -1;
+                                                        c[k] = k == 'width'
+                                                            ? int.tryParse(s) ??
+                                                                  -1
+                                                            : s;
+                                                        if (k == 'padChar' &&
+                                                            mode == 'delimiter')
+                                                          c['useWidth'] = true;
                                                         if (k == 'width' &&
                                                             mode == 'delimiter')
                                                           c['useWidth'] = true;
@@ -429,7 +454,9 @@ class _ProfileState extends State<PayrollProfileDialog> {
                                       c['width'] < 1 ||
                                       c['width'] > 100 ||
                                       c['spaces'] < 0 ||
-                                      c['spaces'] > 30,
+                                      c['spaces'] > 30 ||
+                                      (c['padChar'] != null &&
+                                          (c['padChar'] as String).length != 1),
                                 )
                                 ? 'ความกว้าง 1–100 และช่องว่าง 0–30'
                                 : preview(),

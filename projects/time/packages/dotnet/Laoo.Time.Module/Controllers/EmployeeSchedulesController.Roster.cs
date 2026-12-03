@@ -28,7 +28,7 @@ public sealed partial class EmployeeSchedulesController
     }
 
     private const string ClosedPeriod = """
-        EXISTS (SELECT 1 FROM dbo.TDTMEmployeeAttendancePeriodAssignment PA
+        EXISTS (SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment PA
         JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=PA.CompanyID AND P.AttendancePeriodSchemeID=PA.AttendancePeriodSchemeID
         WHERE PA.CompanyID=@C AND PA.EmployeeID=@E AND PA.EffectiveFrom<=@D AND (PA.EffectiveTo IS NULL OR PA.EffectiveTo>=@D)
         AND @D BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED')

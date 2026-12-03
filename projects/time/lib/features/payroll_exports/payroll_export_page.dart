@@ -413,7 +413,7 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
       builder: (_) => PayrollProfileDialog(
         item: item,
         title:
-            "${actions?['caption'] ?? 'รูปแบบ Export Payroll'} > ${item == null ? 'เพิ่ม' : 'แก้ไข'}",
+            "${actions?['caption'] ?? 'รูปแบบส่งออกข้อมูล'} > ${item == null ? 'เพิ่ม' : 'แก้ไข'}",
         save: repo.saveProfile,
       ),
     );
