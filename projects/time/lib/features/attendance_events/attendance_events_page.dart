@@ -1,3 +1,9 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'attendance_export_file.dart';
+import 'attendance_export_open_stub.dart'
+    if (dart.library.html) 'attendance_export_open_web.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
@@ -17,21 +23,68 @@ class AttendanceEventsPage extends StatefulWidget {
 class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
   static const _pageSize = 30;
   final _employee = TextEditingController();
-  final _deviceCode = TextEditingController();
-  final _sourceCode = TextEditingController();
   late final JsonApiClient _api;
   late final AttendanceEventsRepository _repository;
   late DateTime _fromDate;
   late DateTime _toDate;
   Map<String, dynamic>? _actions;
   List<Map<String, dynamic>> _items = const [];
+  List<Map<String, dynamic>> _employees = [],
+      _divisions = [],
+      _departments = [],
+      _groups = [];
+  final Set<int> _employeeIds = {},
+      _divisionIds = {},
+      _departmentIds = {},
+      _groupIds = {};
+  Map<String, String> _loadedQuery = {};
+  bool _exporting = false;
   int _total = 0;
-  int _page = 1;
+  static const _tabs = {
+    'detail': 'รายละเอียด',
+    'daily': 'ตามวันที่ทำงาน',
+    'firstLast': 'เวลาแรก-สุดท้าย',
+  };
+  String _view = 'detail';
+  final _pages = <String, int>{};
+  final _sorts = <String, Map<String, bool>>{};
+  Map<String, bool> get _currentSort => _sorts.putIfAbsent(_view, () => {});
+  void _sortBy(String key) {
+    setState(() {
+      final sort = _currentSort;
+      sort[key] = !(sort[key] ?? false);
+    });
+    _load(page: 1);
+  }
+
+  Widget _sortLabel(String label, String key) {
+    final index = _currentSort.keys.toList().indexOf(key);
+    final suffix = index < 0
+        ? ''
+        : '  ${index + 1}${_currentSort[key]! ? ' ↑' : ' ↓'}';
+    return TextButton(
+      onPressed: _loading ? null : () => _sortBy(key),
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: timeUiTokens.primaryColor,
+      ),
+      child: Text(
+        '$label$suffix',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  int get _page => _pages[_view] ?? 1;
+  int _requestId = 0;
   bool _loading = true;
   String? _message;
   bool _messageError = false;
   bool _routeFilterInitialized = false;
   bool _initialized = false;
+  String _employeeNameDisplay = 'FULL';
 
   @override
   void initState() {
@@ -61,8 +114,6 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
   @override
   void dispose() {
     _employee.dispose();
-    _deviceCode.dispose();
-    _sourceCode.dispose();
     disposeTimeApiClient(_api);
     super.dispose();
   }
@@ -73,6 +124,8 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       if (actions['view'] != true) {
         throw StateError('ไม่มีสิทธิ์ดูข้อมูลหน้าจอนี้');
       }
+      final setup = await _api.get('/api/system/company-setup/runtime') as Map;
+      _employeeNameDisplay = setup['employeeNameDisplay']?.toString() ?? 'FULL';
       if (mounted) setState(() => _actions = actions);
       await _load();
     } catch (error) {
@@ -81,45 +134,58 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
     }
   }
 
-  Future<void> _load({int page = 1}) async {
-    setState(() => _loading = true);
+  Future<void> _load({int? page}) async {
+    if (!mounted) return;
+    final request = ++_requestId;
+    final requestedPage = page ?? 1;
+    setState(() {
+      if (page == null) _pages.clear();
+      _loading = true;
+      _total = 0;
+      _items = [];
+      _message = null;
+    });
     try {
-      final value = await _repository.list(
+      final query = _repository.query(
         fromDateTime: _fromDate,
         toDateTime: _toDate
             .add(const Duration(days: 1))
             .subtract(const Duration(microseconds: 1)),
         employee: _employee.text,
-        deviceCode: _deviceCode.text,
-        sourceCode: _sourceCode.text,
-        page: page,
+        employeeIds: _employeeIds,
+        divisionIds: _divisionIds,
+        departmentIds: _departmentIds,
+        groupIds: _groupIds,
+        view: _view,
+        sort: _currentSort.entries
+            .map((item) => '${item.key}:${item.value ? 'asc' : 'desc'}')
+            .join(','),
+        page: requestedPage,
         pageSize: _pageSize,
       );
-      if (!mounted) return;
+      final value = await _repository.fetch(query);
+      if (!mounted || request != _requestId) return;
       setState(() {
+        _loadedQuery = query;
         _items = (value['items'] as List? ?? const [])
             .map((item) => Map<String, dynamic>.from(item as Map))
             .toList(growable: false);
+        List<Map<String, dynamic>> options(String key) =>
+            (value[key] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map))
+                .toList();
+        _employees = options('employees');
+        _divisions = options('divisions');
+        _departments = options('departments');
+        _groups = options('groups');
         _total = (value['total'] as num?)?.toInt() ?? 0;
-        _page = (value['page'] as num?)?.toInt() ?? page;
+        _pages[_view] = (value['page'] as num?)?.toInt() ?? requestedPage;
       });
     } catch (error) {
-      _show(timeErrorText(error), true);
+      if (request == _requestId) _show(timeErrorText(error), true);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _requestId) setState(() => _loading = false);
     }
-  }
-
-  void _clear() {
-    _employee.clear();
-    _deviceCode.clear();
-    _sourceCode.clear();
-    final today = DateUtils.dateOnly(timeUiTokens.businessDate);
-    setState(() {
-      _fromDate = today;
-      _toDate = today;
-    });
-    _load();
   }
 
   void _show(String message, bool error) {
@@ -136,6 +202,16 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       initialDate: from ? _fromDate : _toDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          datePickerTheme: Theme.of(context).datePickerTheme.copyWith(
+            backgroundColor: Colors.white,
+            headerBackgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+          ),
+        ),
+        child: child!,
+      ),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -177,70 +253,162 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                   () => _pickDate(from: true),
                 ),
                 _dateField('ถึงวันที่', _toDate, () => _pickDate(from: false)),
-                SizedBox(
-                  width: 260,
-                  child: TextField(
-                    controller: _employee,
-                    onSubmitted: (_) => _load(),
-                    decoration: const InputDecoration(
-                      labelText: 'พนักงาน',
-                      prefixIcon: Icon(Icons.search),
+                FilledButton.icon(
+                  onPressed: _loading ? null : _load,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: const Icon(Icons.search, size: 18),
+                  label: const Text('ค้นหา'),
+                ),
+                _multiFilter('ฝ่าย', _divisionIds, _divisions),
+                _multiFilter('แผนก', _departmentIds, _departments),
+                _multiFilter('กลุ่มพนักงาน', _groupIds, _groups),
+                _multiFilter('พนักงาน', _employeeIds, _employees),
+              ],
+            ),
+            table: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: timeUiTokens.cardPadding.copyWith(bottom: 0),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: timeUiTokens.workspace.borderColor,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                for (final tab in _tabs.entries)
+                                  Padding(
+                                    padding: EdgeInsets.zero,
+                                    child: Semantics(
+                                      selected: _view == tab.key,
+                                      button: true,
+                                      child: InkWell(
+                                        onTap: _actions == null
+                                            ? null
+                                            : () {
+                                                if (_view == tab.key) return;
+                                                setState(() => _view = tab.key);
+                                                _load(page: _page);
+                                              },
+                                        child: Container(
+                                          height: 60,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                          ),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: _view == tab.key
+                                                ? timeUiTokens.primaryColor
+                                                      .withAlpha(25)
+                                                : Colors.transparent,
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                                  top: Radius.circular(4),
+                                                ),
+                                            border: Border(
+                                              bottom: BorderSide(
+                                                color: _view == tab.key
+                                                    ? timeUiTokens.primaryColor
+                                                    : Colors.transparent,
+                                                width: 3,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            tab.value,
+                                            style: TextStyle(
+                                              color: _view == tab.key
+                                                  ? timeUiTokens.primaryColor
+                                                  : null,
+                                              fontWeight: _view == tab.key
+                                                  ? FontWeight.w700
+                                                  : FontWeight.normal,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: _loading || _currentSort.isEmpty
+                              ? null
+                              : () {
+                                  setState(() => _currentSort.clear());
+                                  _load(page: 1);
+                                },
+                          child: const Text('ล้างการเรียง'),
+                        ),
+                        if (_actions?['export'] == true) ...[
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: _exporting || _loading || _items.isEmpty
+                                ? null
+                                : _export,
+                            icon: const Icon(Icons.file_download_outlined),
+                            label: const Text('ส่งออก'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed:
+                                _view == 'detail' &&
+                                    !_loading &&
+                                    !_exporting &&
+                                    _items.isNotEmpty
+                                ? _payrollExport
+                                : null,
+                            icon: const Icon(Icons.file_download_outlined),
+                            label: const Text('ส่งออกไประบบเงินเดือน'),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-                SizedBox(
-                  width: 180,
-                  child: TextField(
-                    controller: _deviceCode,
-                    onSubmitted: (_) => _load(),
-                    decoration: const InputDecoration(
-                      labelText: 'รหัสที่เครื่อง',
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 180,
-                  child: TextField(
-                    controller: _sourceCode,
-                    onSubmitted: (_) => _load(),
-                    decoration: const InputDecoration(
-                      labelText: 'รหัสแหล่งข้อมูล',
-                    ),
-                  ),
-                ),
-                Wrap(
-                  spacing: timeUiTokens.itemSpacing,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _loading ? null : _load,
-                      icon: const Icon(Icons.search),
-                      label: const Text('ค้นหา'),
-                    ),
-                    OutlinedButton(
-                      onPressed: _loading ? null : _clear,
-                      child: const Text('ล้าง Filter'),
-                    ),
-                  ],
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _items.isEmpty
+                      ? const Center(child: Text('ไม่พบข้อมูล'))
+                      : LayoutBuilder(
+                          builder: (context, constraints) =>
+                              constraints.maxWidth < 900
+                              ? _cards()
+                              : Padding(
+                                  padding: timeUiTokens.cardPadding.copyWith(
+                                    top: 8,
+                                  ),
+                                  child: _table(),
+                                ),
+                        ),
                 ),
               ],
             ),
-            table: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _items.isEmpty
-                ? const Center(child: Text('ไม่พบข้อมูล'))
-                : LayoutBuilder(
-                    builder: (context, constraints) =>
-                        constraints.maxWidth < 900
-                        ? _cards()
-                        : _table(constraints.maxWidth),
-                  ),
             pagination: TimePaginationCard(
               tokens: timeUiTokens.workspace,
               page: _page,
               pageCount: pageCount,
               pageSize: pageSize,
               total: _total,
-              onPrevious: _page > 1 ? () => _load(page: _page - 1) : null,
+              onPrevious: !_loading && _page > 1
+                  ? () => _load(page: _page - 1)
+                  : null,
               onNext: _page < pageCount ? () => _load(page: _page + 1) : null,
             ),
           ),
@@ -282,55 +450,576 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       final item = _items[index];
       return Card(
         child: ListTile(
-          title: Text('${item['employeeCode']} - ${item['fullName']}'),
+          title: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [Text('${item['employeeCode']} - '), _employeeName(item)],
+          ),
           subtitle: Text(
-            '${_dateTimeText(item['eventDateTime'])}\n'
-            'รหัสเครื่อง: ${item['deviceCode']}  |  แหล่งข้อมูล: ${item['sourceCode']}\n'
-            'รหัส Event: ${item['sourceEventId']}  |  นำเข้า: ${_dateTimeText(item['importedDateTime'])}',
+            'ฝ่าย: ${item['divisionName'] ?? '-'}  แผนก: ${item['departmentName'] ?? '-'}\n'
+            '${_view == 'detail' ? _dateTimeText(item['eventDateTime']) : _dateText(DateTime.parse(item['workDate']))}\n'
+            'กลุ่มพนักงาน: ${item['groupName'] ?? '-'}\n'
+            '${_cardTimes(item)}',
           ),
         ),
       );
     },
   );
 
-  Widget _table(double width) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(minWidth: width),
-      child: LaooWorkspaceDataTable(
-        tokens: timeUiTokens.workspace,
-        headingRowColor: WidgetStatePropertyAll(
-          timeUiTokens.primaryColor.withValues(alpha: .10),
+  Widget _multiFilter(
+    String label,
+    Set<int> selected,
+    List<Map<String, dynamic>> options,
+  ) {
+    String optionName(Map<String, dynamic> item) {
+      final name = (item['name'] as String? ?? '').trim();
+      final nick = (item['nickName'] as String? ?? '').trim();
+      return [name, if (nick.isNotEmpty) '($nick)'].join(' ');
+    }
+
+    final names = options
+        .where((option) => selected.contains(option['id']))
+        .map(optionName)
+        .toList();
+    final summary = selected.isEmpty
+        ? 'ทั้งหมด'
+        : names.length == selected.length
+        ? names.join(', ')
+        : 'เลือก ${selected.length} รายการ';
+    return SizedBox(
+      width: label == 'พนักงาน' ? 240 : 200,
+      child: InkWell(
+        onTap: _loading
+            ? null
+            : () async {
+                final draft = Set<int>.from(selected);
+                var query = '';
+                final result = await showDialog<Set<int>>(
+                  context: context,
+                  builder: (dialogContext) => StatefulBuilder(
+                    builder: (dialogContext, update) => TimeActionDialog(
+                      icon: Icons.search,
+                      title: 'ค้นหา$label',
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(height: timeUiTokens.popupFieldSpacing),
+                          TextField(
+                            decoration: const InputDecoration(
+                              labelText: 'ค้นหา',
+                              prefixIcon: Icon(Icons.search),
+                            ),
+                            onChanged: (value) => update(
+                              () => query = value.trim().toLowerCase(),
+                            ),
+                          ),
+                          SizedBox(
+                            height: 260,
+                            child: ListView(
+                              children: [
+                                CheckboxListTile(
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  activeColor: timeUiTokens.primaryColor,
+                                  value: draft.isEmpty,
+                                  title: const Text('ล้างค่าและแสดงทั้งหมด'),
+                                  onChanged: (_) => update(draft.clear),
+                                ),
+                                const Divider(height: 1, thickness: 0.6),
+                                for (final item in options.where(
+                                  (item) =>
+                                      optionName(
+                                        item,
+                                      ).toLowerCase().contains(query) ||
+                                      (item['code'] as String? ?? '')
+                                          .toLowerCase()
+                                          .contains(query),
+                                )) ...[
+                                  CheckboxListTile(
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor: timeUiTokens.primaryColor,
+                                    value: draft.contains(item['id']),
+                                    title: Text(optionName(item)),
+                                    onChanged: (checked) => update(() {
+                                      final id = (item['id'] as num).toInt();
+                                      if (checked == true) {
+                                        draft.add(id);
+                                      } else {
+                                        draft.remove(id);
+                                      }
+                                    }),
+                                  ),
+                                  const Divider(height: 1, thickness: 0.6),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      actions: [
+                        OutlinedButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('ยกเลิก'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialogContext, draft),
+                          child: const Text('ตกลง'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                if (result != null && mounted) {
+                  setState(() {
+                    selected
+                      ..clear()
+                      ..addAll(result);
+                    if (label == 'พนักงาน') _employee.clear();
+                  });
+                  await _load();
+                }
+              },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: const Icon(Icons.search),
+          ),
+          child: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
-        columns: const [
-          LaooWorkspaceTableColumns.id,
-          DataColumn(label: Text('วันเวลา')),
-          DataColumn(label: Text('รหัสที่เครื่อง')),
-          DataColumn(label: Text('รหัสพนักงาน')),
-          DataColumn(label: Text('ชื่อพนักงาน')),
-          DataColumn(label: Text('แหล่งข้อมูล')),
-          DataColumn(label: Text('รหัส Event ต้นทาง')),
-          DataColumn(label: Text('เวลานำเข้า')),
-        ],
-        rows: [
-          for (var index = 0; index < _items.length; index++)
-            DataRow(
-              cells: [
-                DataCell(Text('${(_page - 1) * _pageSize + index + 1}')),
-                DataCell(Text(_dateTimeText(_items[index]['eventDateTime']))),
-                DataCell(Text('${_items[index]['deviceCode']}')),
-                DataCell(Text('${_items[index]['employeeCode']}')),
-                DataCell(Text('${_items[index]['fullName']}')),
-                DataCell(Text('${_items[index]['sourceCode']}')),
-                DataCell(Text('${_items[index]['sourceEventId']}')),
-                DataCell(
-                  Text(_dateTimeText(_items[index]['importedDateTime'])),
+      ),
+    );
+  }
+
+  Widget _employeeName(Map<String, dynamic> item) {
+    final full = (item['fullName'] as String? ?? '').trim();
+    final nick = (item['nickName'] as String? ?? '').trim();
+    final showFull = _employeeNameDisplay != 'NICK' || nick.isEmpty;
+    final showNick =
+        nick.isNotEmpty && (_employeeNameDisplay != 'FULL' || full.isEmpty);
+    return Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (showFull && full.isNotEmpty) Text(full),
+        if (showNick)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: timeUiTokens.primaryColor.withAlpha(25),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(nick),
+          ),
+        if (full.isEmpty && nick.isEmpty) const Text('-'),
+      ],
+    );
+  }
+
+  String _punchTime(Map<String, dynamic> item, Object? value) {
+    final at = DateTime.tryParse(value?.toString() ?? '');
+    final day = DateTime.tryParse(item['workDate']?.toString() ?? '');
+    if (at == null || day == null) return '-';
+    final offset = DateTime.utc(
+      at.year,
+      at.month,
+      at.day,
+    ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+    final clock = TimeOfDay.fromDateTime(at);
+    final text =
+        '${clock.hour.toString().padLeft(2, '0')}:${clock.minute.toString().padLeft(2, '0')}';
+    return offset == 0 ? text : '$text (+$offset วัน)';
+  }
+
+  String _allTimes(Map<String, dynamic> item) =>
+      (item['punchTimes'] as List? ?? [])
+          .map((time) => _punchTime(item, time))
+          .join('   ');
+
+  String _cardTimes(Map<String, dynamic> item) {
+    if (_view == 'detail') {
+      return 'แหล่งข้อมูล: ${item['sourceCode']}\nรหัส Event: ${item['sourceEventId']}  |  นำเข้า: ${_dateTimeText(item['importedDateTime'])}';
+    }
+    final times = _view == 'daily'
+        ? _allTimes(item)
+        : 'เวลาแรก ${_punchTime(item, item['firstTime'])}  เวลาสุดท้าย ${_punchTime(item, item['lastTime'])}';
+    return '$times\nจำนวน ${item['punchCount']} ครั้ง';
+  }
+
+  Future<void> _payrollExport() async {
+    final query = {..._loadedQuery, 'forExport': 'true'};
+    setState(() => _exporting = true);
+    try {
+      final response =
+          await _api.get('${AttendanceEventsRepository.path}/payroll-profiles')
+              as Map;
+      final profiles = response['items'] as List;
+      if (!mounted || _view != 'detail') return;
+      int? selected = profiles.length == 1 ? profiles.first['id'] as int : null;
+      final id = await showDialog<int>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => TimeActionDialog(
+            title: 'ส่งออกไประบบเงินเดือน',
+            icon: Icons.file_download_outlined,
+            content: SizedBox(
+              width: 380,
+              child: profiles.isEmpty
+                  ? const Text('ไม่มีรูปแบบส่งออกสำหรับเวลาที่ลงจริงแต่ละครั้ง')
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final p in profiles)
+                          Column(
+                            children: [
+                              ListTile(
+                                title: Text(p['name']),
+                                selected: selected == p['id'],
+                                trailing: selected == p['id']
+                                    ? const Icon(Icons.check)
+                                    : null,
+                                onTap: () =>
+                                    update(() => selected = p['id'] as int),
+                              ),
+                              Divider(
+                                height: 1,
+                                thickness: .6,
+                                color: timeUiTokens.workspace.borderColor,
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(ctx, selected),
+                child: const Text('ส่งออก'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (id == null || !mounted) return;
+      final file = await _repository.fetch({
+        ...query,
+        'payrollProfileId': '$id',
+      });
+      final bytes = base64Decode(file['bytes']);
+      await FilePicker.platform.saveFile(
+        fileName:
+            'Payroll-${query['fromDateTime']!.substring(0, 10)}.${file['extension']}',
+        bytes: bytes,
+      );
+      if (!mounted || !supportsAttendanceExportPreview) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => TimeActionDialog(
+          title: 'ส่งออกข้อมูลสำเร็จ',
+          icon: Icons.file_download_outlined,
+          content: const Text('ต้องการเปิดข้อมูลที่ส่งออกหรือไม่'),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('ไม่'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (supportsAttendanceExportPreview) {
+                  openAttendanceExportPreview(
+                    bytes,
+                    file['charset']?.toString() ?? 'utf-8',
+                  );
+                }
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('เปิดข้อมูล'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) _show(timeErrorText(e), true);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _export() async {
+    final view = _view;
+    final query = {..._loadedQuery, 'forExport': 'true'};
+    final fields = {
+      'id': 'ID',
+      if (view == 'detail')
+        'eventDateTime': 'วันเวลา'
+      else
+        'workDate': 'วันที่ทำงาน',
+      'groupName': 'กลุ่มพนักงาน',
+      'divisionName': 'ฝ่าย',
+      'departmentName': 'แผนก',
+      'employeeCode': 'รหัสพนักงาน',
+      'fullName': 'ชื่อพนักงาน',
+      if (view == 'detail')
+        'importedDateTime': 'เวลานำเข้า'
+      else ...{
+        if (view == 'daily')
+          'punchTimes': 'เวลาลงเวลาทั้งหมด'
+        else ...{
+          'firstTime': 'เวลาแรก',
+          'lastTime': 'เวลาสุดท้าย',
+        },
+        'punchCount': 'จำนวนครั้ง',
+      },
+    };
+    setState(() => _exporting = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key =
+          'time.25001.export.${_actions!['companyId']}.${_actions!['userId']}.$view';
+      final previous = jsonDecode(prefs.getString(key) ?? '{}') as Map;
+      final order = {
+        ...(previous['order'] as List? ?? []).whereType<String>().where(
+          fields.containsKey,
+        ),
+        ...fields.keys,
+      }.toList();
+      final hidden = (previous['hidden'] as List? ?? [])
+          .whereType<String>()
+          .toSet();
+      var format = previous['format'] as String? ?? 'xlsx';
+      if (!mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => TimeActionDialog(
+            title: 'ส่งออก · ${_tabs[view]}',
+            icon: Icons.file_download_outlined,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(height: timeUiTokens.popupFieldSpacing),
+                DropdownButtonFormField<String>(
+                  initialValue: format,
+                  decoration: const InputDecoration(labelText: 'รูปแบบไฟล์'),
+                  items: const [
+                    DropdownMenuItem(value: 'xlsx', child: Text('Excel')),
+                    DropdownMenuItem(value: 'txt', child: Text('Text file')),
+                    DropdownMenuItem(value: 'pdf', child: Text('PDF')),
+                  ],
+                  onChanged: (v) => update(() => format = v!),
+                ),
+                CheckboxListTile(
+                  contentPadding: const EdgeInsets.only(left: 8, right: 50),
+                  activeColor: timeUiTokens.primaryColor,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('เลือกทั้งหมด'),
+                  value: order.every((k) => !hidden.contains(k)),
+                  onChanged: (all) => update(() {
+                    hidden.clear();
+                    if (all != true) hidden.addAll(order);
+                  }),
+                ),
+                const Text('ลากเพื่อจัดลำดับคอลัมน์'),
+                SizedBox(
+                  height: 240,
+                  child: ReorderableListView.builder(
+                    itemCount: order.length,
+                    onReorder: (old, next) => update(() {
+                      final field = order.removeAt(old);
+                      order.insert(next > old ? next - 1 : next, field);
+                    }),
+                    itemBuilder: (ctx, i) {
+                      final field = order[i];
+                      return Column(
+                        key: ValueKey(field),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CheckboxListTile(
+                            activeColor: timeUiTokens.primaryColor,
+                            contentPadding: const EdgeInsets.only(
+                              left: 8,
+                              right: 50,
+                            ),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(fields[field]!),
+                            value: !hidden.contains(field),
+                            onChanged: (checked) => update(() {
+                              if (checked == true) {
+                                hidden.remove(field);
+                              } else {
+                                hidden.add(field);
+                              }
+                            }),
+                          ),
+                          Divider(
+                            height: 1,
+                            thickness: 0.6,
+                            color: timeUiTokens.workspace.borderColor,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
-        ],
-      ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                onPressed: order.every(hidden.contains)
+                    ? null
+                    : () => Navigator.pop(ctx, true),
+                child: const Text('ส่งออก'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      if (!await prefs.setString(
+        key,
+        jsonEncode({
+          'order': order,
+          'hidden': hidden.toList(),
+          'format': format,
+        }),
+      ))
+        throw StateError('บันทึกค่าคอลัมน์ไม่สำเร็จ');
+      final result = await _repository.fetch(query);
+      final selected = order.where((k) => !hidden.contains(k)).toList();
+      final rows = <List<String>>[
+        [for (final k in selected) fields[k]!],
+      ];
+      for (final raw in result['items'] as List) {
+        final item = Map<String, dynamic>.from(raw as Map);
+        rows.add([
+          for (final k in selected)
+            switch (k) {
+              'id' => rows.length.toString(),
+              'eventDateTime' || 'importedDateTime' => _dateTimeText(item[k]),
+              'workDate' => _dateText(DateTime.parse(item[k])),
+              'firstTime' || 'lastTime' => _punchTime(item, item[k]),
+              'punchTimes' => _allTimes(item),
+              'fullName' => switch (_employeeNameDisplay) {
+                'NICK' when (item['nickName'] ?? '') != '' =>
+                  item['nickName'].toString(),
+                'BOTH' when (item['nickName'] ?? '') != '' =>
+                  '${item[k]} (${item['nickName']})',
+                _ => item[k]?.toString() ?? '-',
+              },
+              _ => item[k]?.toString() ?? '-',
+            },
+        ]);
+      }
+      final from = DateTime.parse(query['fromDateTime']!);
+      final to = DateTime.parse(query['toDateTime']!);
+      await saveAttendanceExport(
+        format,
+        'ลงเวลา-${_tabs[view]}',
+        rows,
+        dateRange: '${_dateText(from)} – ${_dateText(to)}',
+      );
+    } catch (e) {
+      if (mounted) _show(timeErrorText(e), true);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Widget _table() => LaooWorkspaceDataTable(
+    tokens: timeUiTokens.workspace,
+    headingRowColor: WidgetStatePropertyAll(
+      timeUiTokens.primaryColor.withValues(alpha: .10),
     ),
+    columns: [
+      LaooWorkspaceTableColumns.id,
+      DataColumn(
+        label: _sortLabel(
+          _view == 'detail' ? 'วันเวลา' : 'วันที่ทำงาน',
+          _view == 'detail' ? 'event' : 'date',
+        ),
+      ),
+      for (final column in <(String, String)>[
+        ('กลุ่มพนักงาน', 'group'),
+        ('ฝ่าย', 'division'),
+        ('แผนก', 'department'),
+        ('รหัสพนักงาน', 'code'),
+        ('ชื่อพนักงาน', 'name'),
+        if (_view == 'detail')
+          ('เวลานำเข้า', 'imported')
+        else ...[
+          if (_view == 'daily')
+            ('เวลาลงเวลาทั้งหมด', 'times')
+          else ...[
+            ('เวลาแรก', 'first'),
+            ('เวลาสุดท้าย', 'last'),
+          ],
+          ('จำนวนครั้ง', 'count'),
+        ],
+      ])
+        DataColumn(label: _sortLabel(column.$1, column.$2)),
+    ],
+    rows: [
+      for (var index = 0; index < _items.length; index++)
+        DataRow(
+          cells: [
+            DataCell(Text('${(_page - 1) * _pageSize + index + 1}')),
+            DataCell(
+              Text(
+                _view == 'detail'
+                    ? _dateTimeText(_items[index]['eventDateTime'])
+                    : _dateText(DateTime.parse(_items[index]['workDate'])),
+              ),
+            ),
+            DataCell(Text('${_items[index]['groupName'] ?? '-'}')),
+            DataCell(Text(_items[index]['divisionName'] ?? '-')),
+            DataCell(Text(_items[index]['departmentName'] ?? '-')),
+            DataCell(Text('${_items[index]['employeeCode']}')),
+            DataCell(_employeeName(_items[index])),
+            if (_view == 'detail') ...[
+              DataCell(Text(_dateTimeText(_items[index]['importedDateTime']))),
+            ] else ...[
+              if (_view == 'daily')
+                DataCell(
+                  Row(
+                    children: [
+                      for (final stamp in _items[index]['punchTimes'] as List)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: timeUiTokens.primaryColor.withAlpha(24),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(_punchTime(_items[index], stamp)),
+                        ),
+                    ],
+                  ),
+                )
+              else ...[
+                DataCell(
+                  Text(_punchTime(_items[index], _items[index]['firstTime'])),
+                ),
+                DataCell(
+                  Text(_punchTime(_items[index], _items[index]['lastTime'])),
+                ),
+              ],
+              DataCell(Text('${_items[index]['punchCount']}')),
+            ],
+          ],
+        ),
+    ],
   );
 
   static String _dateText(DateTime value) =>

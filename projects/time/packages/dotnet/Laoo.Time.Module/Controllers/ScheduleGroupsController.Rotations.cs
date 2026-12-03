@@ -108,7 +108,7 @@ IF EXISTS(SELECT 1 FROM dbo.TDTMGroupShiftRotation WITH(UPDLOCK,HOLDLOCK)
  WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND IsActive=1 AND EffectiveFrom>=@F AND EffectiveFrom<=@T)
  BEGIN SELECT N'มีกำหนดรอบเริ่มใช้ในช่วงนี้แล้ว กรุณาตรวจสอบวันที่'; RETURN; END;
 IF EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A
- JOIN dbo.TDTMEmployeeAttendancePeriodAssignment E ON E.CompanyID=A.CompanyID AND E.EmployeeID=A.EmployeeID
+ JOIN dbo.VWTMEffectivePeriodAssignment E ON E.CompanyID=A.CompanyID AND E.EmployeeID=A.EmployeeID
  JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=E.CompanyID AND P.AttendancePeriodSchemeID=E.AttendancePeriodSchemeID
  WHERE A.CompanyID=@C AND A.WorkScheduleGroupID=@G AND A.IsActive=1 AND P.PeriodStatusCode='FINALIZED'
  AND (SELECT MAX(v) FROM (VALUES(@F),(A.EffectiveFrom),(E.EffectiveFrom),(P.PeriodStartDate)) D(v))
@@ -116,7 +116,7 @@ IF EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A
  BEGIN SELECT N'มีงวดปิดแล้วในช่วงที่เลือก กรุณาเปลี่ยนวันที่'; RETURN; END;
 IF EXISTS(SELECT 1 FROM dbo.TDTMGroupShiftRotation WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND IsActive=1
  AND EffectiveFrom<@F AND (EffectiveTo IS NULL OR EffectiveTo>@T)
- AND EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A JOIN dbo.TDTMEmployeeAttendancePeriodAssignment E
+ AND EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A JOIN dbo.VWTMEffectivePeriodAssignment E
  ON E.CompanyID=A.CompanyID AND E.EmployeeID=A.EmployeeID JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=E.CompanyID
  AND P.AttendancePeriodSchemeID=E.AttendancePeriodSchemeID WHERE A.CompanyID=@C AND A.WorkScheduleGroupID=@G
  AND P.PeriodStatusCode='FINALIZED' AND P.PeriodEndDate>@T))

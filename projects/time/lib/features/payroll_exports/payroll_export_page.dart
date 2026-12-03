@@ -5,6 +5,7 @@ import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
 import 'payroll_export_repository.dart';
+import 'payroll_profile_dialog.dart';
 
 enum PayrollExportMode { profiles, generate, history }
 
@@ -23,6 +24,7 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
   List<Map<String, dynamic>> profiles = const [], periods = const [];
   int? selectedProfile, selectedPeriod;
   bool loading = true;
+  bool cards = false;
   String? message;
   bool messageIsError = false;
 
@@ -88,28 +90,30 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
       activeMenu: menuCode,
       child: Stack(
         children: [
-          LaooListWorkspace(
-            tokens: timeUiTokens.workspace,
-            caption: TimeCaptionCard(
-              api: api,
-              menuCode: menuCode,
-              caption: caption,
-              trailing: _trailing(),
-            ),
-            filter: _filter(),
-            table: loading
-                ? const Center(child: CircularProgressIndicator())
-                : _content(),
-            pagination: TimePaginationCard(
-              tokens: timeUiTokens.workspace,
-              page: 1,
-              pageCount: 1,
-              pageSize: items.length,
-              total: items.length,
-              onPrevious: null,
-              onNext: null,
-            ),
-          ),
+          widget.mode == PayrollExportMode.profiles
+              ? _profilesWorkspace(caption)
+              : LaooListWorkspace(
+                  tokens: timeUiTokens.workspace,
+                  caption: TimeCaptionCard(
+                    api: api,
+                    menuCode: menuCode,
+                    caption: caption,
+                    trailing: _trailing(),
+                  ),
+                  filter: _filter(),
+                  table: loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _content(),
+                  pagination: TimePaginationCard(
+                    tokens: timeUiTokens.workspace,
+                    page: 1,
+                    pageCount: 1,
+                    pageSize: items.length,
+                    total: items.length,
+                    onPrevious: null,
+                    onNext: null,
+                  ),
+                ),
           if (message != null)
             Positioned(
               top: 16,
@@ -124,6 +128,125 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
       ),
     );
   }
+
+  Widget _profilesWorkspace(String caption) {
+    final tokens = timeUiTokens.workspace;
+    return Padding(
+      padding: tokens.contentMargin,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TimeCaptionCard(
+            api: api,
+            menuCode: menuCode,
+            caption: caption,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LaooListCardToggle(
+                  tokens: tokens,
+                  cards: cards,
+                  onChanged: (value) => setState(() => cards = value),
+                ),
+                if (actions?['screenType'] == 1 &&
+                    actions?['create'] == true) ...[
+                  SizedBox(width: timeUiTokens.itemSpacing),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      fixedSize: const Size.fromHeight(48),
+                    ),
+                    onPressed: () => _edit(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('เพิ่ม'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SizedBox(height: tokens.sectionSpacing),
+          Expanded(
+            child: LaooTableCard(
+              tokens: tokens,
+              child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : items.isEmpty
+                  ? const Center(child: Text('ไม่พบข้อมูล'))
+                  : LayoutBuilder(
+                      builder: (context, constraints) =>
+                          cards || constraints.maxWidth <= 600
+                          ? _content()
+                          : Padding(
+                              padding: timeUiTokens.cardPadding,
+                              child: _profileTable(),
+                            ),
+                    ),
+            ),
+          ),
+          SizedBox(height: tokens.sectionSpacing),
+          TimePaginationCard(
+            tokens: tokens,
+            page: 1,
+            pageCount: 1,
+            pageSize: items.length,
+            total: items.length,
+            onPrevious: null,
+            onNext: null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileTable() => LaooWorkspaceDataTable(
+    tokens: timeUiTokens.workspace,
+    columns: const [
+      LaooWorkspaceTableColumns.id,
+      DataColumn(label: Text('จัดการ')),
+      DataColumn(label: Text('ชื่อรูปแบบ')),
+      DataColumn(label: Text('รูปแบบ')),
+      DataColumn(label: Text('การเข้ารหัส')),
+      DataColumn(label: Text('สถานะ')),
+    ],
+    rows: [
+      for (var i = 0; i < items.length; i++)
+        DataRow(
+          cells: [
+            DataCell(Text('${i + 1}')),
+            DataCell(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (actions?['screenType'] == 1 && actions?['edit'] == true)
+                    IconButton(
+                      tooltip: 'แก้ไขรูปแบบ Export',
+                      onPressed: () => _edit(items[i]),
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        color: timeUiTokens.primaryColor,
+                      ),
+                    ),
+                  if (actions?['screenType'] == 1 && actions?['delete'] == true)
+                    IconButton(
+                      tooltip: 'ลบรูปแบบ Export',
+                      onPressed: () => _deleteProfile(items[i]),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            DataCell(Text('${items[i]['profileName'] ?? '-'}')),
+            DataCell(Text('${items[i]['formatCode'] ?? '-'}')),
+            DataCell(Text('${items[i]['encoding'] ?? '-'}')),
+            DataCell(
+              Text(items[i]['isActive'] == true ? 'ใช้งาน' : 'ปิดใช้งาน'),
+            ),
+          ],
+        ),
+    ],
+  );
 
   Widget? _trailing() =>
       widget.mode == PayrollExportMode.profiles &&
@@ -201,7 +324,7 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
       itemBuilder: (_, i) {
         final x = items[i];
         final title = widget.mode == PayrollExportMode.profiles
-            ? '${x['profileCode']} — ${x['profileName']}'
+            ? '${x['profileName']}'
             : '${x['fileName'] ?? '-'} — ${x['statusCode']}';
         return Card(
           margin: EdgeInsets.zero,
@@ -266,9 +389,7 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => TimeDeleteDialog(
-        itemLabel: '${item['profileCode']} — ${item['profileName']}',
-      ),
+      builder: (_) => TimeDeleteDialog(itemLabel: '${item['profileName']}'),
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -286,74 +407,16 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
         actions?[item == null ? 'create' : 'edit'] != true) {
       return;
     }
-    final code = TextEditingController(text: item?['profileCode']);
-    final name = TextEditingController(text: item?['profileName']);
-    var format = item?['formatCode'] ?? 'TEXT';
-    final result = await showDialog<bool>(
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (context, setDialog) => TimeActionDialog(
-          icon: Icons.description_outlined,
-          title:
-              '${actions?['caption'] ?? 'รูปแบบ Export Payroll'} > ${item == null ? 'เพิ่ม' : 'แก้ไข'}',
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (item?['isActive'] == false) ...[
-                const Text(
-                  'รายการนี้ปิดใช้งานอยู่ การบันทึกจะเปิดใช้งานอีกครั้ง',
-                ),
-                const SizedBox(height: 16),
-              ],
-              TextField(
-                controller: code,
-                decoration: const InputDecoration(labelText: 'รหัส Profile'),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'ชื่อ Profile'),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: format,
-                decoration: const InputDecoration(labelText: 'รูปแบบ'),
-                items: const [
-                  DropdownMenuItem(value: 'TEXT', child: Text('Text file')),
-                  DropdownMenuItem(value: 'EXCEL', child: Text('Excel')),
-                ],
-                onChanged: (v) => setDialog(() => format = v ?? format),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('ยกเลิก'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('บันทึก'),
-            ),
-          ],
-        ),
+      barrierDismissible: false,
+      builder: (_) => PayrollProfileDialog(
+        item: item,
+        title:
+            "${actions?['caption'] ?? 'รูปแบบส่งออกข้อมูล'} > ${item == null ? 'เพิ่ม' : 'แก้ไข'}",
+        save: repo.saveProfile,
       ),
     );
-    if (result != true) return;
-    try {
-      await repo.saveProfile({
-        'profileId': item?['profileId'],
-        'profileCode': code.text.trim(),
-        'profileName': name.text.trim(),
-        'formatCode': format,
-        'includeHeader': true,
-        'rowVersion': item?['rowVersion'],
-      });
-      await _load();
-    } catch (e) {
-      _notice(timeErrorText(e), error: true);
-    }
+    if (mounted && saved == true) await _load();
   }
 }

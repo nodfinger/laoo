@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 namespace LaooTimeModule.Controllers;
 
 public sealed record GenerateLeaveBalancesRequest(DateOnly? AsOfDate);
+public sealed record AdjustLeaveBalanceRequest(long EmployeeId, long LeaveTypeId, decimal Quantity, string Reason, Guid CorrelationId);
 
 [ApiController]
 [Route("api/time/leave-balances")]
@@ -63,7 +64,80 @@ public sealed class LeaveBalancesController(IConfiguration configuration) : Cont
         await using var c = await Open(token);
         if (!await CanGenerate(c, token)) return Forbid();
         var asOf = request.AsOfDate ?? ThailandToday();
-        return Ok(new { asOfDate = asOf, generatedCount = await GenerateInternal(c, companyId, userId, asOf, token) });
+        if (asOf.Year >= 9999) return BadRequest(new { message = "วันที่ประมวลผลไม่ถูกต้อง" });
+        try { return Ok(new { asOfDate = asOf, generatedCount = await GenerateInternal(c, companyId, userId, asOf, token) }); }
+        catch (InvalidOperationException e) { return Conflict(new { message = e.Message }); }
+    }
+
+    [HttpGet("adjustment-employees")]
+    public async Task<IActionResult> AdjustmentEmployees(CancellationToken token)
+    {
+        if (!Scope(out var company, out var user)) return Forbid();
+        await using var c = await Open(token);
+        if (!await CanAdjust(c, token)) return Forbid();
+        await using var q = new SqlCommand("SELECT EmployeeID,EmployeeCode,FullName FROM dbo.TDADEmployee WHERE CompanyID=@C AND IsActive=1 ORDER BY EmployeeCode", c);
+        Add(q,"@C",SqlDbType.BigInt,company);
+        var candidates = new List<(long Id,string Code,string Name)>();
+        await using (var r = await q.ExecuteReaderAsync(token))
+            while (await r.ReadAsync(token)) candidates.Add((r.GetInt64(0),r.GetString(1),r.GetString(2)));
+        var result = new List<object>();
+        foreach (var employee in candidates)
+            if (await InScope(c,company,user,employee.Id,token))
+                result.Add(new { id=employee.Id, code=employee.Code, name=employee.Name });
+        return Ok(result);
+    }
+
+    [HttpPost("adjustment")]
+    public async Task<IActionResult> Adjust(AdjustLeaveBalanceRequest request, CancellationToken token)
+    {
+        if (!Scope(out var company, out var user)) return Forbid();
+        var reason = Clean(request.Reason);
+        if (request.CorrelationId == Guid.Empty || request.Quantity == 0 || Math.Abs(request.Quantity) > 1000000 || reason is null || reason.Length > 980)
+            return BadRequest(new { message="กรุณาระบุจำนวนและเหตุผลในการปรับสิทธิ์" });
+        reason = "ปรับรายบุคคล: " + reason;
+        await using var c = await Open(token);
+        if (!await CanAdjust(c,token)) return Forbid();
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,token);
+        if (!await InScope(c,company,user,request.EmployeeId,token,tx)) return Forbid();
+        await using (var existing = new SqlCommand("""
+            SELECT EmployeeID,LeaveTypeID,Quantity,Reason FROM dbo.TDTMLeaveEntitlementLedger WITH(UPDLOCK,HOLDLOCK)
+            WHERE CompanyID=@C AND CorrelationID=@Correlation
+            """,c,tx))
+        {
+            Add(existing,"@C",SqlDbType.BigInt,company); Add(existing,"@Correlation",SqlDbType.UniqueIdentifier,request.CorrelationId);
+            await using var reader = await existing.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token))
+            {
+                if (reader.GetInt64(0)!=request.EmployeeId || reader.GetInt64(1)!=request.LeaveTypeId ||
+                    reader.GetDecimal(2)!=request.Quantity || reader.IsDBNull(3) || reader.GetString(3)!=reason)
+                    return Conflict(new { message="รหัสรายการปรับสิทธิ์ถูกใช้แล้ว" });
+                return NoContent();
+            }
+        }
+        await using var cmd = new SqlCommand("""
+            INSERT dbo.TDTMLeaveEntitlementLedger
+              (CompanyID,EmployeeID,LeaveTypeID,UnitCode,EntryTypeCode,Quantity,EffectiveDate,Reason,CreateBy,CorrelationID)
+            SELECT @C,@E,LeaveTypeID,UnitCode,'ADJUSTMENT',@Q,@D,@R,@U,@Correlation
+            FROM dbo.TDTMLeaveType WHERE CompanyID=@C AND LeaveTypeID=@T AND IsActive=1;
+            SELECT @@ROWCOUNT;
+            """,c,tx);
+        Add(cmd,"@C",SqlDbType.BigInt,company); Add(cmd,"@E",SqlDbType.BigInt,request.EmployeeId);
+        Add(cmd,"@T",SqlDbType.BigInt,request.LeaveTypeId); Add(cmd,"@U",SqlDbType.BigInt,user);
+        Add(cmd,"@Q",SqlDbType.Decimal,request.Quantity); cmd.Parameters["@Q"].Precision=18; cmd.Parameters["@Q"].Scale=4;
+        Add(cmd,"@D",SqlDbType.Date,ThailandToday().ToDateTime(TimeOnly.MinValue));
+        Add(cmd,"@R",SqlDbType.NVarChar,reason,1000);
+        Add(cmd,"@Correlation",SqlDbType.UniqueIdentifier,request.CorrelationId);
+        if (Convert.ToInt32(await cmd.ExecuteScalarAsync(token)) != 1) return NotFound();
+        await tx.CommitAsync(token);
+        return NoContent();
+    }
+
+    private async Task<bool> CanAdjust(SqlConnection c, CancellationToken token)
+    {
+        await using var q = new SqlCommand("SELECT COUNT(*) FROM dbo.TDADMainMenu WHERE MenuCode='28010' AND ScreenType=1 AND IsActive=1", c);
+        return Convert.ToInt32(await q.ExecuteScalarAsync(token)) == 1 &&
+            await CompanyMenuAccess.IsAllowedAsync(c,User,"28010","VIEW",token) &&
+            await CompanyMenuAccess.IsAllowedAsync(c,User,"28010","EDIT",token);
     }
 
     [HttpGet]
@@ -79,7 +153,11 @@ public sealed class LeaveBalancesController(IConfiguration configuration) : Cont
         var self = await EmployeeForUser(c, companyId, userId, token);
         if (mine && !self.HasValue) return Conflict(new { message = "บัญชีผู้ใช้ยังไม่ได้ผูกกับพนักงานที่ใช้งานอยู่" });
         if (page < 1 || pageSize is < 1 or > 100) return BadRequest(new { message = "หน้าหรือจำนวนรายการต่อหน้าไม่ถูกต้อง" });
-        if (await CanGenerate(c, token)) await GenerateInternal(c, companyId, userId, ThailandToday(), token);
+        if (await CanGenerate(c, token))
+        {
+            try { await GenerateInternal(c, companyId, userId, ThailandToday(), token); }
+            catch (InvalidOperationException e) { return Conflict(new { message = e.Message }); }
+        }
 
         const string sql = """
 SELECT E.EmployeeID,E.EmployeeCode,E.FullName,T.LeaveTypeID,T.LeaveTypeCode,T.LeaveTypeName,T.UnitCode,COALESCE(SUM(L.Quantity),0) Balance
@@ -113,9 +191,11 @@ ORDER BY E.EmployeeCode,T.LeaveTypeCode
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable, token);
         try
         {
-            var policies = new List<(long Id, long TypeId, string Unit, decimal Quantity, int MinimumServiceDays)>();
+            var policies = new List<(long Id, long TypeId, string Unit, decimal Quantity, int MinimumServiceDays, List<LeaveServiceTier>? Tiers)>();
             await using (var q = new SqlCommand("SELECT LeaveEntitlementPolicyVersionID,LeaveTypeID,UnitCode,EntitlementQuantity,EligibilityRuleJson FROM dbo.TDTMLeaveEntitlementPolicyVersion WHERE CompanyID=@C AND IsActive=1 AND EffectiveFrom<=@D AND(EffectiveTo IS NULL OR EffectiveTo>=@D)", c, tx))
-            { Add(q, "@C", SqlDbType.BigInt, companyId); Add(q, "@D", SqlDbType.Date, asOf.ToDateTime(TimeOnly.MinValue)); await using var r = await q.ExecuteReaderAsync(token); while (await r.ReadAsync(token)) policies.Add((r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetDecimal(3), MinimumServiceDays(r.IsDBNull(4) ? null : r.GetString(4)))); }
+            { Add(q, "@C", SqlDbType.BigInt, companyId); Add(q, "@D", SqlDbType.Date, asOf.ToDateTime(TimeOnly.MinValue)); await using var r = await q.ExecuteReaderAsync(token); while (await r.ReadAsync(token)) { var rules = r.IsDBNull(4) ? null : r.GetString(4); policies.Add((r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetDecimal(3), MinimumServiceDays(rules), LeaveServiceTiers.Parse(rules))); } }
+            if (policies.GroupBy(p => p.TypeId).Any(group => group.Count() > 1 && group.Any(policy => policy.Tiers != null)))
+                throw new InvalidOperationException("พบเกณฑ์สิทธิ์ของประเภทลาเดียวกันซ้อนกัน กรุณาตรวจสอบช่วงวันที่มีผล");
             var inserted = 0;
             await using var e = new SqlCommand("SELECT EmployeeID,StartWorkDate FROM dbo.TDADEmployee WHERE CompanyID=@C AND IsActive=1 AND StartWorkDate IS NOT NULL", c, tx);
             Add(e, "@C", SqlDbType.BigInt, companyId);
@@ -126,7 +206,36 @@ ORDER BY E.EmployeeCode,T.LeaveTypeCode
             foreach (var employee in employees)
                 foreach (var policy in policies)
                 {
+                    if (policy.Tiers != null)
+                    {
+                        if (employee.Start > asOf || !await InScope(c, companyId, userId, employee.Id, token, tx)) continue;
+                        var annual = LeaveServiceTiers.AnnualQuantity(employee.Start, asOf.Year, policy.Tiers);
+                        await using var adjustment = new SqlCommand("""
+                            DECLARE @Existing decimal(18,4);
+                            SELECT @Existing=COALESCE(SUM(Quantity),0)
+                            FROM dbo.TDTMLeaveEntitlementLedger WITH(UPDLOCK,HOLDLOCK)
+                            WHERE CompanyID=@C AND EmployeeID=@E AND LeaveTypeID=@T
+                              AND EffectiveDate>=@YearStart AND EffectiveDate<@NextYear
+                              AND Reason IN (N'GENERATED_FROM_ENTITLEMENT_POLICY',N'RECALCULATED_SERVICE_TIER');
+                            DECLARE @Difference decimal(18,4)=@Q-@Existing;
+                            IF @Difference<>0
+                                INSERT dbo.TDTMLeaveEntitlementLedger
+                                  (CompanyID,EmployeeID,LeaveTypeID,UnitCode,EntryTypeCode,Quantity,EffectiveDate,SourcePolicyVersionID,Reason,CreateBy)
+                                VALUES(@C,@E,@T,@U,'ADJUSTMENT',@Difference,@D,@P,N'RECALCULATED_SERVICE_TIER',@By);
+                            SELECT CASE WHEN @Difference<>0 THEN 1 ELSE 0 END;
+                            """, c, tx);
+                        Add(adjustment,"@C",SqlDbType.BigInt,companyId); Add(adjustment,"@E",SqlDbType.BigInt,employee.Id);
+                        Add(adjustment,"@T",SqlDbType.BigInt,policy.TypeId); Add(adjustment,"@U",SqlDbType.VarChar,policy.Unit,10);
+                        Add(adjustment,"@Q",SqlDbType.Decimal,annual); adjustment.Parameters["@Q"].Precision=18; adjustment.Parameters["@Q"].Scale=4;
+                        Add(adjustment,"@D",SqlDbType.Date,asOf.ToDateTime(TimeOnly.MinValue));
+                        Add(adjustment,"@YearStart",SqlDbType.Date,new DateTime(asOf.Year,1,1));
+                        Add(adjustment,"@NextYear",SqlDbType.Date,new DateTime(asOf.Year+1,1,1));
+                        Add(adjustment,"@P",SqlDbType.BigInt,policy.Id); Add(adjustment,"@By",SqlDbType.BigInt,userId);
+                        inserted += Convert.ToInt32(await adjustment.ExecuteScalarAsync(token));
+                        continue;
+                    }
                     if (employee.Start.AddDays(policy.MinimumServiceDays) > asOf || !await InScope(c, companyId, userId, employee.Id, token, tx)) continue;
+                    if (policy.Quantity == 0) continue;
                     await using var grant = new SqlCommand("INSERT dbo.TDTMLeaveEntitlementLedger(CompanyID,EmployeeID,LeaveTypeID,UnitCode,EntryTypeCode,Quantity,EffectiveDate,SourcePolicyVersionID,Reason,CreateBy) SELECT @C,@E,@T,@U,'GRANT',@Q,@D,@P,N'GENERATED_FROM_ENTITLEMENT_POLICY',@By WHERE NOT EXISTS(SELECT 1 FROM dbo.TDTMLeaveEntitlementLedger WITH(UPDLOCK,HOLDLOCK) WHERE CompanyID=@C AND EmployeeID=@E AND SourcePolicyVersionID=@P)", c, tx);
                     Add(grant, "@C", SqlDbType.BigInt, companyId); Add(grant, "@E", SqlDbType.BigInt, employee.Id); Add(grant, "@T", SqlDbType.BigInt, policy.TypeId); Add(grant, "@U", SqlDbType.VarChar, policy.Unit, 10); Add(grant, "@Q", SqlDbType.Decimal, policy.Quantity); grant.Parameters["@Q"].Precision = 18; grant.Parameters["@Q"].Scale = 4; Add(grant, "@D", SqlDbType.Date, asOf.ToDateTime(TimeOnly.MinValue)); Add(grant, "@P", SqlDbType.BigInt, policy.Id); Add(grant, "@By", SqlDbType.BigInt, userId); inserted += await grant.ExecuteNonQueryAsync(token);
                 }

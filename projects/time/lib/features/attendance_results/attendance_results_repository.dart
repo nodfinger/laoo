@@ -6,15 +6,18 @@ class AttendanceResultsRepository {
   final JsonApiClient api;
   static const path = '/api/time/attendance/results';
 
-  Future<Map<String, dynamic>> actions() async => Map<String, dynamic>.from(
-    await api.get('$path/actions') as Map,
-  );
+  Future<Map<String, dynamic>> actions() async =>
+      Map<String, dynamic>.from(await api.get('$path/actions') as Map);
 
   Future<Map<String, dynamic>> list({
     required DateTime fromWorkDate,
     required DateTime toWorkDate,
     String? employee,
     String? statusCode,
+    Set<int> employeeIds = const {},
+    Set<int> divisionIds = const {},
+    Set<int> departmentIds = const {},
+    Set<int> groupIds = const {},
     int page = 1,
     int pageSize = 30,
   }) async => Map<String, dynamic>.from(
@@ -23,9 +26,15 @@ class AttendanceResultsRepository {
           query: {
             'fromWorkDate': _date(fromWorkDate),
             'toWorkDate': _date(toWorkDate),
+            if (employeeIds.isNotEmpty) 'employeeIds': employeeIds.join(','),
+            if (divisionIds.isNotEmpty) 'divisionIds': divisionIds.join(','),
+            if (departmentIds.isNotEmpty)
+              'departmentIds': departmentIds.join(','),
+            if (groupIds.isNotEmpty) 'groupIds': groupIds.join(','),
             'page': '$page',
             'pageSize': '$pageSize',
-            if (employee?.trim().isNotEmpty == true) 'employee': employee!.trim(),
+            if (employee?.trim().isNotEmpty == true)
+              'employee': employee!.trim(),
             if (statusCode?.trim().isNotEmpty == true)
               'statusCode': statusCode!.trim(),
           },

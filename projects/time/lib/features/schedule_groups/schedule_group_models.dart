@@ -29,6 +29,7 @@ class ScheduleGroup {
     this.description = '',
     this.active = true,
     this.isOnDuty = false,
+    this.isFixedWeekly = false,
     this.members = 0,
     this.rotationName,
     this.rotationFrom,
@@ -39,6 +40,7 @@ class ScheduleGroup {
   String code, name, description;
   bool active;
   bool isOnDuty;
+  bool isFixedWeekly;
   int members;
   final String? rotationName, initialShift;
   final DateTime? rotationFrom;
@@ -50,6 +52,7 @@ class ScheduleGroup {
     description: j['descriptionText']?.toString() ?? '',
     active: j['isActive'] == true,
     isOnDuty: j['isOnDuty'] == true,
+    isFixedWeekly: j['isFixedWeekly'] == true,
     rotationName: j['rotationName'] as String?,
     initialShift: j['initialShift'] as String?,
     rotationFrom: DateTime.tryParse(j['rotationFrom']?.toString() ?? ''),
@@ -62,6 +65,7 @@ class ScheduleGroup {
     'descriptionText': description,
     'isActive': active,
     'isOnDuty': isOnDuty,
+    'isFixedWeekly': isFixedWeekly,
     'rowVersion': rowVersion,
   };
 }

@@ -24,6 +24,14 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
   String? _statusCode;
   Map<String, dynamic>? _actions;
   List<Map<String, dynamic>> _items = const [];
+  final Set<int> _employeeIds = {},
+      _divisionIds = {},
+      _departmentIds = {},
+      _groupIds = {};
+  List<Map<String, dynamic>> _employees = [],
+      _divisions = [],
+      _departments = [],
+      _groups = [];
   int _total = 0;
   int _page = 1;
   bool _loading = true;
@@ -76,6 +84,10 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
         toWorkDate: _toDate,
         employee: _employee.text,
         statusCode: _statusCode,
+        employeeIds: _employeeIds,
+        divisionIds: _divisionIds,
+        departmentIds: _departmentIds,
+        groupIds: _groupIds,
         page: page,
         pageSize: _pageSize,
       );
@@ -84,6 +96,14 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
         _items = (value['items'] as List? ?? const [])
             .map((item) => Map<String, dynamic>.from(item as Map))
             .toList(growable: false);
+        List<Map<String, dynamic>> options(String key) =>
+            (value[key] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map))
+                .toList();
+        _employees = options('employees');
+        _divisions = options('divisions');
+        _departments = options('departments');
+        _groups = options('groups');
         _total = (value['total'] as num?)?.toInt() ?? 0;
         _page = (value['page'] as num?)?.toInt() ?? page;
       });
@@ -92,17 +112,6 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-  }
-
-  void _clear() {
-    _employee.clear();
-    final today = DateUtils.dateOnly(timeUiTokens.businessDate);
-    setState(() {
-      _fromDate = today;
-      _toDate = today;
-      _statusCode = null;
-    });
-    _load();
   }
 
   Future<void> _pickDate({required bool from}) async {
@@ -122,6 +131,131 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
         if (_fromDate.isAfter(selected)) _fromDate = selected;
       }
     });
+  }
+
+  Widget _multiFilter(
+    String label,
+    Set<int> selected,
+    List<Map<String, dynamic>> options,
+  ) {
+    String optionName(Map<String, dynamic> item) {
+      final name = (item['name'] as String? ?? '').trim();
+      final nick = (item['nickName'] as String? ?? '').trim();
+      return [name, if (nick.isNotEmpty) '($nick)'].join(' ');
+    }
+
+    final names = options
+        .where((option) => selected.contains(option['id']))
+        .map(optionName)
+        .toList();
+    final summary = selected.isEmpty
+        ? 'ทั้งหมด'
+        : names.length == selected.length
+        ? names.join(', ')
+        : 'เลือก ${selected.length} รายการ';
+    return SizedBox(
+      width: label == 'พนักงาน' ? 240 : 200,
+      child: InkWell(
+        onTap: _loading
+            ? null
+            : () async {
+                final draft = Set<int>.from(selected);
+                var query = '';
+                final result = await showDialog<Set<int>>(
+                  context: context,
+                  builder: (dialogContext) => StatefulBuilder(
+                    builder: (dialogContext, update) => TimeActionDialog(
+                      icon: Icons.search,
+                      title: 'ค้นหา$label',
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(height: timeUiTokens.popupFieldSpacing),
+                          TextField(
+                            decoration: const InputDecoration(
+                              labelText: 'ค้นหา',
+                              prefixIcon: Icon(Icons.search),
+                            ),
+                            onChanged: (value) => update(
+                              () => query = value.trim().toLowerCase(),
+                            ),
+                          ),
+                          SizedBox(
+                            height: 260,
+                            child: ListView(
+                              children: [
+                                CheckboxListTile(
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  activeColor: timeUiTokens.primaryColor,
+                                  value: draft.isEmpty,
+                                  title: const Text('ล้างค่าและแสดงทั้งหมด'),
+                                  onChanged: (_) => update(draft.clear),
+                                ),
+                                const Divider(height: 1, thickness: 0.6),
+                                for (final item in options.where(
+                                  (item) =>
+                                      optionName(
+                                        item,
+                                      ).toLowerCase().contains(query) ||
+                                      (item['code'] as String? ?? '')
+                                          .toLowerCase()
+                                          .contains(query),
+                                )) ...[
+                                  CheckboxListTile(
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor: timeUiTokens.primaryColor,
+                                    value: draft.contains(item['id']),
+                                    title: Text(optionName(item)),
+                                    onChanged: (checked) => update(() {
+                                      final id = (item['id'] as num).toInt();
+                                      if (checked == true) {
+                                        draft.add(id);
+                                      } else {
+                                        draft.remove(id);
+                                      }
+                                    }),
+                                  ),
+                                  const Divider(height: 1, thickness: 0.6),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      actions: [
+                        OutlinedButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('ยกเลิก'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialogContext, draft),
+                          child: const Text('ตกลง'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                if (result != null && mounted) {
+                  setState(() {
+                    selected
+                      ..clear()
+                      ..addAll(result);
+                    if (label == 'พนักงาน') _employee.clear();
+                  });
+                  await _load();
+                }
+              },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: const Icon(Icons.search),
+          ),
+          child: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    );
   }
 
   void _openRaw(Map<String, dynamic> item) {
@@ -148,75 +282,73 @@ class _AttendanceResultsPageState extends State<AttendanceResultsPage> {
               menuCode: TimeMenuCodes.attendanceResults,
               caption: caption,
             ),
-            filter: Wrap(
-              spacing: timeUiTokens.itemSpacing,
-              runSpacing: timeUiTokens.itemSpacing,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              children: [
-                _dateField(
-                  'ตั้งแต่วันที่',
-                  _fromDate,
-                  () => _pickDate(from: true),
-                ),
-                _dateField('ถึงวันที่', _toDate, () => _pickDate(from: false)),
-                SizedBox(
-                  width: 260,
-                  child: TextField(
-                    controller: _employee,
-                    onSubmitted: (_) => _load(),
-                    decoration: const InputDecoration(
-                      labelText: 'พนักงาน',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 180,
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _statusCode,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'สถานะ'),
-                    items: const [
-                      DropdownMenuItem(value: null, child: Text('ทั้งหมด')),
-                      DropdownMenuItem(
-                        value: 'COMPLETE',
-                        child: Text('ครบถ้วน'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'UNRESOLVED',
-                        child: Text('รอตรวจสอบ'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'LEAVE',
-                        child: Text('ลาเต็มวัน'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'LEAVE_PARTIAL',
-                        child: Text('ลาบางช่วง'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'DAY_OFF',
-                        child: Text('วันหยุด'),
-                      ),
-                    ],
-                    onChanged: (value) => setState(() => _statusCode = value),
-                  ),
-                ),
-                Wrap(
+            filter: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).width < 900
+                    ? 160
+                    : double.infinity,
+              ),
+              child: SingleChildScrollView(
+                child: Wrap(
                   spacing: timeUiTokens.itemSpacing,
+                  runSpacing: timeUiTokens.itemSpacing,
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
+                    _dateField(
+                      'ตั้งแต่วันที่',
+                      _fromDate,
+                      () => _pickDate(from: true),
+                    ),
+                    _dateField(
+                      'ถึงวันที่',
+                      _toDate,
+                      () => _pickDate(from: false),
+                    ),
                     FilledButton.icon(
                       onPressed: _loading ? null : _load,
                       icon: const Icon(Icons.search),
                       label: const Text('ค้นหา'),
                     ),
-                    OutlinedButton(
-                      onPressed: _loading ? null : _clear,
-                      child: const Text('ล้าง Filter'),
+                    _multiFilter('ฝ่าย', _divisionIds, _divisions),
+                    _multiFilter('แผนก', _departmentIds, _departments),
+                    _multiFilter('กลุ่มพนักงาน', _groupIds, _groups),
+                    _multiFilter('พนักงาน', _employeeIds, _employees),
+                    SizedBox(
+                      width: 180,
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: _statusCode,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'สถานะ'),
+                        items: const [
+                          DropdownMenuItem(value: null, child: Text('ทั้งหมด')),
+                          DropdownMenuItem(
+                            value: 'COMPLETE',
+                            child: Text('ครบถ้วน'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'UNRESOLVED',
+                            child: Text('รอตรวจสอบ'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'LEAVE',
+                            child: Text('ลาเต็มวัน'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'LEAVE_PARTIAL',
+                            child: Text('ลาบางช่วง'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'DAY_OFF',
+                            child: Text('วันหยุด'),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _statusCode = value),
+                      ),
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
             table: _loading
                 ? const Center(child: CircularProgressIndicator())

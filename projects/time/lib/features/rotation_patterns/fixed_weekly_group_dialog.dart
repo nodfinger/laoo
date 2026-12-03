@@ -8,11 +8,9 @@ class FixedWeeklyGroupDialog extends StatefulWidget {
   const FixedWeeklyGroupDialog({
     super.key,
     required this.pattern,
-    required this.options,
     required this.repository,
   });
   final RotationPattern pattern;
-  final ScheduleLookups options;
   final EmployeeScheduleRepository repository;
 
   @override
@@ -20,85 +18,176 @@ class FixedWeeklyGroupDialog extends StatefulWidget {
 }
 
 class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
-  final selected = <int>{};
-  final search = TextEditingController();
-  late DateTime effective = DateUtils.dateOnly(DateTime.now());
+  late DateTime effective = DateUtils.dateOnly(timeUiTokens.businessDate);
+  String mode = 'CUT_OFF_DAY';
+  int cutoff = 25;
   bool saving = false;
-  String? error;
+  bool loading = true;
+  String? rowVersion;
+  bool loadFailed = false;
+  int loadVersion = 0;
+  String get endpoint =>
+      "${EmployeeScheduleRepository.path}/weekly-calculation/${widget.pattern.id}";
+  late final ranges = <DateTimeRange>[
+    DateTimeRange(start: effective, end: effective),
+  ];
 
   @override
-  void dispose() {
-    search.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    loadPeriods();
   }
+
+  Future<void> loadPeriods() async {
+    final version = ++loadVersion;
+    setState(() {
+      loading = true;
+      loadFailed = false;
+      error = null;
+    });
+    try {
+      final data = await widget.repository.api.get(endpoint) as Map;
+      if (!mounted || version != loadVersion) return;
+      if (data['configured'] == true) {
+        effective = DateTime.parse(data['effectiveFrom']);
+        mode = data['mode'];
+        cutoff = data['cutOffDay'] ?? 25;
+        rowVersion = data['rowVersion'];
+        if (mode == 'CUSTOM_CALENDAR') {
+          ranges.clear();
+          for (final r in data['ranges']) {
+            ranges.add(
+              DateTimeRange(
+                start: DateTime.parse(r['startDate']),
+                end: DateTime.parse(r['endDate']),
+              ),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      if (!mounted || version != loadVersion) return;
+      loadFailed = true;
+      error = timeErrorText(e);
+    } finally {
+      if (mounted && version == loadVersion) setState(() => loading = false);
+    }
+  }
+
+  List<DateTimeRange> get preview {
+    if (mode == 'CUSTOM_CALENDAR') {
+      return [
+        for (final r in ordered)
+          if (!r.end.isBefore(effective))
+            DateTimeRange(
+              start: r.start.isBefore(effective) ? effective : r.start,
+              end: r.end,
+            ),
+      ];
+    }
+    final result = <DateTimeRange>[];
+    var start = effective;
+    for (var i = 0; i < 3; i++) {
+      final end = mode == 'HALF_MONTH'
+          ? (start.day <= 15
+                ? DateTime(start.year, start.month, 15)
+                : DateTime(start.year, start.month + 1, 0))
+          : DateTime(
+              start.year,
+              start.month + (start.day > cutoff ? 1 : 0),
+              cutoff,
+            );
+      result.add(DateTimeRange(start: start, end: end));
+      start = DateTime(end.year, end.month, end.day + 1);
+    }
+    return result;
+  }
+
+  List<DateTimeRange> get ordered =>
+      ranges.toList()..sort((a, b) => a.start.compareTo(b.start));
+  String span(DateTimeRange r) => '${dateText(r.start)} – ${dateText(r.end)}';
+  String? issue(DateTimeRange r) {
+    if (r.end.isBefore(effective)) return 'งวดสิ้นสุดก่อนวันที่เริ่มใช้';
+    if (ranges.any(
+      (other) =>
+          !identical(other, r) &&
+          !other.start.isAfter(r.end) &&
+          !other.end.isBefore(r.start),
+    ))
+      return 'ช่วงวันที่ทับกับงวดอื่น';
+    return null;
+  }
+
+  List<String> get gaps {
+    if (mode != 'CUSTOM_CALENDAR') return [];
+    var expected = effective;
+    final notes = <String>[];
+    for (final r in preview) {
+      if (r.start.isAfter(expected))
+        notes.add(
+          'ยังไม่มีงวด ${span(DateTimeRange(start: expected, end: DateTime(r.start.year, r.start.month, r.start.day - 1)))}',
+        );
+      if (!r.end.isBefore(expected))
+        expected = DateTime(r.end.year, r.end.month, r.end.day + 1);
+    }
+    return notes;
+  }
+
+  Future<DateTime?> pick(DateTime date, {DateTime? first, DateTime? last}) =>
+      showDatePicker(
+        context: context,
+        initialDate: date,
+        firstDate: first ?? DateTime(2000),
+        lastDate: last ?? DateTime(2100, 12, 31),
+        builder: (context, child) => Theme(
+          data: Theme.of(context).copyWith(
+            datePickerTheme: const DatePickerThemeData(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+            ),
+          ),
+          child: child!,
+        ),
+      );
+
+  String? error;
 
   String dateText(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
 
   Future<void> save() async {
-    if (selected.isEmpty) {
-      setState(() => error = 'กรุณาเลือกกลุ่มตารางทำงาน');
+    if (preview.isEmpty ||
+        mode == 'CUSTOM_CALENDAR' && ranges.any((r) => issue(r) != null)) {
+      setState(() => error = 'กรุณาตรวจสอบช่วงวันที่ก่อนบันทึก');
       return;
     }
-    final names = widget.options.groups
-        .where((group) => selected.contains(group.id))
-        .map((group) => group.name)
-        .join(', ');
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => TimeActionDialog(
-        icon: Icons.help_outline,
-        title: 'ยืนยันกำหนดรอบให้กลุ่ม',
-        content: Text(
-          '${widget.pattern.name}\nเริ่มใช้ ${dateText(effective)}\n$names',
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('ย้อนกลับ'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('ยืนยันบันทึก'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
     setState(() {
       saving = true;
       error = null;
     });
     try {
-      await widget.repository.api.post(
-        '${EmployeeScheduleRepository.path}/fixed-weekly-groups',
+      await widget.repository.api.put(
+        endpoint,
         body: {
-          'patternId': widget.pattern.id,
           'effectiveFrom': scheduleDate(effective),
-          'groupIds': selected.toList(),
+          'rowVersion': rowVersion,
+          'period': {
+            'mode': mode,
+            if (mode == 'CUT_OFF_DAY') 'cutOffDay': cutoff,
+            if (mode == 'CUSTOM_CALENDAR')
+              'ranges': [
+                for (final r in ordered)
+                  {
+                    'startDate': scheduleDate(r.start),
+                    'endDate': scheduleDate(r.end),
+                  },
+              ],
+          },
         },
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) {
-        final message = timeErrorText(e);
-        setState(() => error = message);
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('บันทึกข้อมูลไม่สำเร็จ'),
-            content: Text(
-              '$message\nกรุณาตรวจสอบกลุ่มและวันที่เริ่มใช้ แล้วลองอีกครั้ง',
-            ),
-            actions: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('ปิด'),
-              ),
-            ],
-          ),
-        );
-      }
+      if (mounted) setState(() => error = timeErrorText(e));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -106,115 +195,200 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final groups = widget.options.groups
-        .where((g) => g.name.toLowerCase().contains(search.text.toLowerCase()))
-        .toList();
-    final pattern = widget.pattern;
-    final dayIndexes =
-        List.generate(
-          pattern.days.length < 7 ? pattern.days.length : 7,
-          (index) => index,
-        )..sort(
-          (a, b) => pattern.effectiveFrom
-              .add(Duration(days: a))
-              .weekday
-              .compareTo(pattern.effectiveFrom.add(Duration(days: b)).weekday),
-        );
-    return TimeActionDialog(
-      icon: Icons.groups_outlined,
-      title: 'กำหนดกลุ่มให้รอบคงที่ · ${pattern.name}',
-      maxWidth: 1000,
-      content: SizedBox(
-        width: 900,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('ตารางประจำสัปดาห์'),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final i in dayIndexes)
-                    Chip(
-                      label: Text(
-                        '${const ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'][pattern.effectiveFrom.add(Duration(days: i)).weekday - 1]}  ${pattern.days[i].dayOff ? 'วันหยุด' : widget.options.shifts.where((s) => s.id == pattern.days[i].shiftId).map((s) => s.name).firstOrNull ?? 'ยังไม่กำหนด'}',
-                        style: pattern.days[i].dayOff
-                            ? TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              )
-                            : null,
+    final periodPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'รอบคำนวณเวลา',
+          style: timeUiTokens.sectionStyle.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, box) {
+            final width = box.maxWidth >= 380
+                ? (box.maxWidth - 10) / 2
+                : box.maxWidth;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 12,
+              children: [
+                SizedBox(
+                  width: width,
+                  child: InkWell(
+                    onTap: () async {
+                      final value = await pick(effective);
+                      if (value != null && mounted) {
+                        setState(() => effective = value);
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'วันที่เริ่มใช้',
+                        suffixIcon: Icon(Icons.calendar_today_outlined),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final date = await showDatePicker(
-                          context: context,
-                          initialDate: effective,
-                          firstDate: DateUtils.dateOnly(DateTime.now()),
-                          lastDate: DateTime(2100),
-                        );
-                        if (date != null) setState(() => effective = date);
-                      },
-                icon: const Icon(Icons.calendar_today_outlined),
-                label: Text('วันที่เริ่มใช้ ${dateText(effective)}'),
-              ),
-              const SizedBox(height: 16),
-              const Text('เลือกกลุ่มตารางทำงาน'),
-              const SizedBox(height: 8),
-              TextField(
-                controller: search,
-                decoration: const InputDecoration(
-                  labelText: 'ค้นหาชื่อกลุ่ม',
-                  prefixIcon: Icon(Icons.search),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 8),
-              for (final group in groups)
-                Column(
-                  children: [
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(group.name),
-                      value: selected.contains(group.id),
-                      onChanged: saving
-                          ? null
-                          : (value) => setState(() {
-                              if (value == true) {
-                                selected.add(group.id);
-                              } else {
-                                selected.remove(group.id);
-                              }
-                            }),
-                    ),
-                    Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      color: timeUiTokens.borderColor,
-                    ),
-                  ],
-                ),
-              Text('เลือกแล้ว ${selected.length} กลุ่ม'),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                      child: Text(dateText(effective)),
                     ),
                   ),
                 ),
+                SizedBox(
+                  width: width,
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    dropdownColor: Colors.white,
+                    value: mode,
+                    decoration: const InputDecoration(labelText: 'รูปแบบงวด'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'CUT_OFF_DAY',
+                        child: Text('ตัดงวดรายเดือน'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'HALF_MONTH',
+                        child: Text('แบ่งครึ่งเดือน'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'CUSTOM_CALENDAR',
+                        child: Text('กำหนดวันที่เอง'),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => mode = v!),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        if (mode == 'CUT_OFF_DAY')
+          DropdownButtonFormField<int>(
+            dropdownColor: Colors.white,
+            value: cutoff,
+            decoration: const InputDecoration(labelText: 'วันที่ตัดงวด'),
+            items: [
+              for (var i = 1; i <= 27; i++)
+                DropdownMenuItem(value: i, child: Text('$i')),
+            ],
+            onChanged: (v) => setState(() => cutoff = v!),
+          ),
+        if (mode == 'CUSTOM_CALENDAR') ...[
+          for (final r in ranges) ...[
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton(
+                  onPressed: () async {
+                    final d = await pick(r.start);
+                    if (d != null && mounted)
+                      setState(
+                        () =>
+                            ranges[ranges.indexWhere(
+                              (item) => identical(item, r),
+                            )] = DateTimeRange(
+                              start: d,
+                              end: r.end.isBefore(d) ? d : r.end,
+                            ),
+                      );
+                  },
+                  child: Text('ตั้งแต่ ${dateText(r.start)}'),
+                ),
+                OutlinedButton(
+                  onPressed: () async {
+                    final d = await pick(r.end, first: r.start);
+                    if (d != null && mounted)
+                      setState(
+                        () =>
+                            ranges[ranges.indexWhere(
+                              (item) => identical(item, r),
+                            )] = DateTimeRange(
+                              start: r.start,
+                              end: d,
+                            ),
+                      );
+                  },
+                  child: Text('ถึง ${dateText(r.end)}'),
+                ),
+                IconButton(
+                  tooltip: 'ลบงวด',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => setState(
+                    () => ranges.removeWhere((item) => identical(item, r)),
+                  ),
+                ),
+              ],
+            ),
+            if (issue(r) != null)
+              Text(
+                issue(r)!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            const Divider(thickness: .6),
+          ],
+          TextButton.icon(
+            onPressed: () {
+              final last = ordered.lastOrNull?.end;
+              final start = last == null
+                  ? effective
+                  : DateTime(last.year, last.month, last.day + 1);
+              setState(
+                () => ranges.add(DateTimeRange(start: start, end: start)),
+              );
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('เพิ่มงวด'),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          color: timeUiTokens.primaryColor.withValues(alpha: .07),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'ตัวอย่างช่วงวันที่',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              for (final r in preview) Text(span(r)),
+              for (final gap in gaps) Text(gap),
             ],
           ),
+        ),
+      ],
+    );
+    return TimeActionDialog(
+      icon: Icons.calendar_month_outlined,
+      title: 'กำหนดรอบคำนวณเวลาทำงาน',
+      maxWidth: 650,
+      maxHeight: MediaQuery.sizeOf(context).height * .92,
+      headerActions: IconButton(
+        tooltip: 'ปิด',
+        onPressed: saving ? null : () => Navigator.pop(context),
+        icon: const Icon(Icons.close),
+      ),
+      content: AbsorbPointer(
+        absorbing: saving,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (loading) const LinearProgressIndicator() else periodPanel,
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (loadFailed)
+              TextButton(
+                onPressed: loadPeriods,
+                child: const Text('โหลดข้อมูลอีกครั้ง'),
+              ),
+          ],
         ),
       ),
       actions: [
@@ -223,8 +397,8 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
           child: const Text('ปิด'),
         ),
         FilledButton(
-          onPressed: saving ? null : save,
-          child: const Text('ตรวจสอบก่อนบันทึก'),
+          onPressed: saving || loading || loadFailed ? null : save,
+          child: const Text('บันทึกรอบคำนวณ'),
         ),
       ],
     );

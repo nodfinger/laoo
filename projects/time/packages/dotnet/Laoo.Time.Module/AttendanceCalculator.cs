@@ -11,7 +11,9 @@ public static class AttendanceCalculator
     public static async Task RecalculateAsync(SqlConnection connection, SqlTransaction transaction,
         long companyId, long employeeId, DateOnly workDate, long actorId, CancellationToken token)
     {
-        if (await IsFinalizedAsync(connection, transaction, companyId, employeeId, workDate, token)) return;
+        var periodState = await PeriodStateAsync(connection, transaction, companyId, employeeId, workDate, token);
+        if (periodState == "FINALIZED") return;
+        var periodIssue = periodState == "GAP" ? $"ยังไม่มีงวดคำนวณเวลาครอบคลุมวันที่ {workDate:dd/MM/yyyy}" : null;
         var (shiftVersionId, sessions, breaks) = await Schedule(connection, transaction, companyId, employeeId, workDate, token);
         var resultVersion = await NextVersion(connection, transaction, companyId, employeeId, workDate, token);
         await using (var deactivate = new SqlCommand("UPDATE dbo.TDTMAttendanceResult SET IsCurrent=0 WHERE CompanyID=@C AND EmployeeID=@E AND WorkDate=@D AND IsCurrent=1", connection, transaction))
@@ -19,7 +21,7 @@ public static class AttendanceCalculator
 
         if (sessions.Count == 0)
         {
-            await InsertResult(connection, transaction, companyId, employeeId, workDate, null, resultVersion, "DAY_OFF", 0, 0, 0, 0, null, actorId, [], token);
+            await InsertResult(connection, transaction, companyId, employeeId, workDate, null, resultVersion, periodIssue is null ? "DAY_OFF" : "UNRESOLVED", 0, 0, 0, 0, periodIssue, actorId, [], token);
             return;
         }
 
@@ -60,31 +62,34 @@ public static class AttendanceCalculator
         var leaveRows = await ApprovedLeaveRows(connection, transaction, companyId, employeeId, workDate, token);
         var leaveMinutes = leaveRows.Sum(x => x.UnitCode == "DAY" ? Math.Max(0, scheduled) : (int)x.Quantity);
         var status = leaveMinutes >= Math.Max(0, scheduled) && scheduled > 0 ? "LEAVE" : leaveMinutes > 0 && unresolved ? "LEAVE_PARTIAL" : unresolved ? "UNRESOLVED" : "COMPLETE";
+        if (periodIssue is not null) { status = "UNRESOLVED"; reason = periodIssue; }
         var resultId = await InsertResult(connection, transaction, companyId, employeeId, workDate, shiftVersionId, resultVersion,
             status, Math.Max(0, scheduled), rows.Sum(x => x.Work) - overtime, rows.Sum(x => x.Late), rows.Sum(x => x.Early), status.StartsWith("LEAVE", StringComparison.Ordinal) ? null : reason, actorId, rows, token, overtime);
         foreach (var leave in leaveRows)
             await ApplyLeave(connection, transaction, companyId, resultId, leave.RequestId, leave.DateId, leave.UnitCode == "DAY" ? Math.Max(0, scheduled) : (int)leave.Quantity, actorId, token);
     }
 
-    private static async Task<bool> IsFinalizedAsync(SqlConnection connection, SqlTransaction transaction,
+    private static async Task<string?> PeriodStateAsync(SqlConnection connection, SqlTransaction transaction,
         long companyId, long employeeId, DateOnly workDate, CancellationToken token)
     {
         await using var locked = new SqlCommand("""
-SELECT COUNT_BIG(1) FROM dbo.TDTMEmployeeAttendancePeriodAssignment A
-JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=A.CompanyID AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
+SELECT CASE WHEN P.PeriodStatusCode IS NOT NULL THEN P.PeriodStatusCode
+ WHEN EXISTS(SELECT 1 FROM dbo.TDTMGroupAttendancePeriod G WHERE G.CompanyID=A.CompanyID AND G.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID) THEN 'GAP' END
+FROM dbo.VWTMEffectivePeriodAssignment A
+LEFT JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=A.CompanyID AND P.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
+AND @D BETWEEN P.PeriodStartDate AND P.PeriodEndDate
 WHERE A.CompanyID=@C AND A.EmployeeID=@E AND A.EffectiveFrom<=@D AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=@D)
-  AND @D BETWEEN P.PeriodStartDate AND P.PeriodEndDate AND P.PeriodStatusCode='FINALIZED'
 """, connection, transaction);
         Add(locked,"@C",SqlDbType.BigInt,companyId); Add(locked,"@E",SqlDbType.BigInt,employeeId);
         Add(locked,"@D",SqlDbType.Date,workDate.ToDateTime(TimeOnly.MinValue));
-        return Convert.ToInt64(await locked.ExecuteScalarAsync(token)) > 0;
+        return await locked.ExecuteScalarAsync(token) as string;
     }
 
     public static async Task<int> ScheduledNetMinutesAsync(
         SqlConnection connection, SqlTransaction transaction, long companyId,
         long employeeId, DateOnly workDate, CancellationToken token)
     {
-        if (await IsFinalizedAsync(connection, transaction, companyId, employeeId, workDate, token))
+        if (await PeriodStateAsync(connection, transaction, companyId, employeeId, workDate, token) == "FINALIZED")
             throw new InvalidOperationException("ไม่สามารถคำนวณเวลาในงวดที่ปิดแล้ว");
         var (_, sessions, breaks) = await Schedule(
             connection, transaction, companyId, employeeId, workDate, token);
@@ -104,7 +109,7 @@ WHERE A.CompanyID=@C AND A.EmployeeID=@E AND A.EffectiveFrom<=@D AND (A.Effectiv
         long employeeId, DateOnly workDate, int startMinute, int endMinute,
         CancellationToken token)
     {
-        if (await IsFinalizedAsync(connection, transaction, companyId, employeeId, workDate, token))
+        if (await PeriodStateAsync(connection, transaction, companyId, employeeId, workDate, token) == "FINALIZED")
             throw new InvalidOperationException("ไม่สามารถคำนวณเวลาในงวดที่ปิดแล้ว");
         if (startMinute < 0 || endMinute > 1440 || endMinute <= startMinute)
             return 0;
