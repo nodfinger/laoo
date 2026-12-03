@@ -4,7 +4,11 @@ import '../../core/widgets/timed_snack_bar.dart';
 import '../company/ocr/business_card_ocr_ui.dart';
 
 class TravelResponsibilitySettings extends StatefulWidget {
-  const TravelResponsibilitySettings({super.key});
+  const TravelResponsibilitySettings({
+    super.key,
+    this.apiPath = '/api/company/travel-settings/responsibility',
+  });
+  final String apiPath;
   @override
   State<TravelResponsibilitySettings> createState() =>
       _TravelResponsibilitySettingsState();
@@ -32,8 +36,7 @@ class _TravelResponsibilitySettingsState
 
   Future<void> load() async {
     try {
-      final data =
-          await api.get('/api/company/travel-settings/responsibility') as Map;
+      final data = await api.get(widget.apiPath) as Map;
       if (!mounted) return;
       setState(() {
         units = (data['units'] as List)
@@ -163,7 +166,7 @@ class _TravelResponsibilitySettingsState
     setState(() => saving = true);
     try {
       await api.put(
-        '/api/company/travel-settings/responsibility',
+        widget.apiPath,
         body: {
           'requesterDivisionIds': ids,
           'responsibleDivisionId': division,

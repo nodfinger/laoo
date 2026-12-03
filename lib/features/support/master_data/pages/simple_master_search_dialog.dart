@@ -74,10 +74,15 @@ class _SimpleMasterSearchDialogState extends State<SimpleMasterSearchDialog> {
                   : Scrollbar(
                       child: ListView.separated(
                         itemCount: rows.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: .6, thickness: .6),
                         itemBuilder: (context, index) => ListTile(
-                          title: Text(rows[index]['name']?.toString() ?? '',
-                              style: const TextStyle(fontSize: LaooTypography.inputText)),
+                          title: Text(
+                            rows[index]['name']?.toString() ?? '',
+                            style: const TextStyle(
+                              fontSize: LaooTypography.inputText,
+                            ),
+                          ),
                           onTap: () => Navigator.of(
                             context,
                           ).pop(rows[index]['code']?.toString()),

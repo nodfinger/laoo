@@ -741,7 +741,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     ],
   );
 
-  Widget _companyField() => DropdownButtonFormField<int>(
+  Widget _companyField() => _SearchableSelect<int>(
     key: ValueKey(('company', _companyId)),
     initialValue: _companyId,
     isExpanded: true,
@@ -784,7 +784,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     required int? value,
     required List<OrganizationUnitRecord> values,
     required ValueChanged<int?> onChanged,
-  }) => DropdownButtonFormField<int>(
+  }) => _SearchableSelect<int>(
     key: ValueKey((label, value, _companyId, _divisionId)),
     initialValue: value,
     isExpanded: true,
@@ -1025,7 +1025,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     ],
   );
 
-  Widget _roleGroupField() => DropdownButtonFormField<int>(
+  Widget _roleGroupField() => _SearchableSelect<int>(
     key: ValueKey(('role', _roleGroupId)),
     initialValue: _roleGroupId,
     isExpanded: true,
@@ -1187,7 +1187,7 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     List<EmployeeMasterOption> values,
     ValueChanged<String?> changed, {
     VoidCallback? manage,
-  }) => DropdownButtonFormField<String>(
+  }) => _SearchableSelect<String>(
     key: ValueKey((label, value)),
     initialValue: value,
     isExpanded: true,
@@ -1503,4 +1503,124 @@ class _EmployeeActionWorkspaceState extends State<EmployeeActionWorkspace> {
     final normalized = value?.trim() ?? '';
     return normalized.isEmpty ? null : normalized;
   }
+}
+
+class _SearchableSelect<T> extends FormField<T> {
+  _SearchableSelect({
+    super.key,
+    required T? initialValue,
+    required bool isExpanded,
+    required InputDecoration decoration,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?>? onChanged,
+    FormFieldValidator<T>? validator,
+  }) : super(
+         initialValue: initialValue,
+         validator: validator,
+         builder: (field) {
+           final context = field.context;
+           final match = items
+               .where((item) => item.value == field.value)
+               .toList();
+           final current = match.isEmpty ? null : match.first.child;
+           return InkWell(
+             onTap: onChanged == null
+                 ? null
+                 : () async {
+                     var query = '';
+                     final choice = await showDialog<DropdownMenuItem<T>>(
+                       context: context,
+                       builder: (dialog) => StatefulBuilder(
+                         builder: (context, update) => AlertDialog(
+                           title: Text(
+                             'เลือก${decoration.labelText?.replaceAll(' *', '') ?? ''}',
+                           ),
+                           content: SizedBox(
+                             width: 440,
+                             height: 360,
+                             child: Column(
+                               children: [
+                                 TextField(
+                                   autofocus: true,
+                                   decoration: InputDecoration(
+                                     labelText: 'ค้นหา',
+                                     prefixIcon: const Icon(Icons.search),
+                                     border: OutlineInputBorder(
+                                       borderRadius: BorderRadius.circular(4),
+                                     ),
+                                   ),
+                                   onChanged: (value) => update(
+                                     () => query = value.trim().toLowerCase(),
+                                   ),
+                                 ),
+                                 const SizedBox(height: 8),
+                                 Expanded(
+                                   child: ListView.separated(
+                                     itemCount: items
+                                         .where(
+                                           (item) =>
+                                               (item.child is Text
+                                                       ? (item.child as Text)
+                                                                 .data ??
+                                                             ''
+                                                       : '')
+                                                   .toLowerCase()
+                                                   .contains(query),
+                                         )
+                                         .length,
+                                     separatorBuilder: (_, _) => const Divider(
+                                       height: .6,
+                                       thickness: .6,
+                                     ),
+                                     itemBuilder: (context, index) {
+                                       final filtered = items
+                                           .where(
+                                             (item) =>
+                                                 (item.child is Text
+                                                         ? (item.child as Text)
+                                                                   .data ??
+                                                               ''
+                                                         : '')
+                                                     .toLowerCase()
+                                                     .contains(query),
+                                           )
+                                           .toList();
+                                       final item = filtered[index];
+                                       return ListTile(
+                                         title: item.child,
+                                         selected: item.value == field.value,
+                                         onTap: () =>
+                                             Navigator.pop(dialog, item),
+                                       );
+                                     },
+                                   ),
+                                 ),
+                               ],
+                             ),
+                           ),
+                           actions: [
+                             OutlinedButton(
+                               onPressed: () => Navigator.pop(dialog),
+                               child: const Text('ปิด'),
+                             ),
+                           ],
+                         ),
+                       ),
+                     );
+                     if (choice != null) {
+                       field.didChange(choice.value);
+                       onChanged(choice.value);
+                     }
+                   },
+             child: InputDecorator(
+               decoration: decoration.copyWith(
+                 errorText: field.errorText,
+                 suffixIcon: decoration.suffixIcon ?? const Icon(Icons.search),
+               ),
+               isEmpty: current == null,
+               child: current ?? const Text(''),
+             ),
+           );
+         },
+       );
 }

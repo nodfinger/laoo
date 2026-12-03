@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../support/document_number_format/document_number_format_page.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/laoo_design_tokens.dart';
@@ -569,7 +570,7 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                       child: Card(
                         margin: EdgeInsets.zero,
                         child: DefaultTabController(
-                          length: 6,
+                          length: 7,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -583,6 +584,7 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                                   Tab(text: 'อัตราค่าห้องพัก'),
                                   Tab(text: 'การเข้าถึงข้อมูล'),
                                   Tab(text: 'กำหนดการอนุมัติ'),
+                                  Tab(text: 'ลำดับข้อมูล'),
                                 ],
                               ),
                               Expanded(
@@ -616,6 +618,10 @@ class _TravelExpenseSettingsPageState extends State<TravelExpenseSettingsPage> {
                                       ),
                                     ),
                                     const ApprovalAssignmentPage(
+                                      embedded: true,
+                                      menuCode: '66001',
+                                    ),
+                                    const DocumentNumberFormatPage(
                                       embedded: true,
                                       menuCode: '66001',
                                     ),
