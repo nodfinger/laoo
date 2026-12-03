@@ -389,6 +389,10 @@ void main() {
     expect(find.text('ข้อมูลพนักงาน'), findsOneWidget);
     expect(find.text('User Login'), findsWidgets);
     expect(find.text('กรณีฉุกเฉิน'), findsOneWidget);
+    final vehicleTab = find.widgetWithText(TextButton, 'ยานพาหนะ');
+    await tester.ensureVisible(vehicleTab);
+    await tester.tap(vehicleTab);
+    await tester.pumpAndSettle();
     expect(find.text('ยานพาหนะที่ใช้'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'บันทึก'), findsNothing);
     expect(tester.takeException(), isNull);
