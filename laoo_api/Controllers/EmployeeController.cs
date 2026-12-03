@@ -24,7 +24,7 @@ public sealed class EmployeeController(
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] string? search, [FromQuery] long? divisionId, [FromQuery] long? departmentId, [FromQuery] bool? isActive, [FromQuery] long? companyId,
-        [FromQuery] int? birthMonth = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] int? birthMonth = null, [FromQuery] string? divisionIds = null, [FromQuery] string? departmentIds = null, [FromQuery] string? activeValues = null, [FromQuery] string? birthMonths = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         CancellationToken token = default)
     {
         var scope = ResolveScope(companyId);
@@ -32,7 +32,9 @@ public sealed class EmployeeController(
         await using var c = await Open(token);
         if (!await Allowed(c, "VIEW", token)) return Forbid();
         if (birthMonth is < 1 or > 12) return BadRequest(new { message = "เดือนเกิดไม่ถูกต้อง" });
-        if (birthMonth.HasValue && (scope.Value.CompanyId is not long birthCompany || !long.TryParse(User.FindFirstValue("user_id"), out var birthUser) || !long.TryParse(User.FindFirstValue("project_id"), out var birthProject) || !await BirthdayFilterAllowed(c, birthCompany, birthUser, birthProject, token))) return Forbid();
+        static bool Valid(string? input, long max) => string.IsNullOrEmpty(input) || input.Length <= 4000 && input.Split(',').All(s => long.TryParse(s, out var n) && n >= 0 && n <= max);
+        if (!Valid(divisionIds, long.MaxValue) || !Valid(departmentIds, long.MaxValue) || !Valid(activeValues, 1) || !Valid(birthMonths, 12) || (birthMonths?.Split(',').Contains("0") ?? false)) return BadRequest();
+        if ((birthMonth.HasValue || !string.IsNullOrEmpty(birthMonths)) && (scope.Value.CompanyId is not long birthCompany || !long.TryParse(User.FindFirstValue("user_id"), out var birthUser) || !long.TryParse(User.FindFirstValue("project_id"), out var birthProject) || !await BirthdayFilterAllowed(c, birthCompany, birthUser, birthProject, token))) return Forbid();
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
         var q = search?.Trim() ?? string.Empty;
         const string sql = """
@@ -52,6 +54,10 @@ public sealed class EmployeeController(
               AND (@department IS NULL OR E.DepartmentOrgUnitID=@department)
               AND (@isActive IS NULL OR E.IsActive=@isActive)
               AND (@birthMonth IS NULL OR MONTH(E.BirthDate)=@birthMonth)
+              AND (@divisions=N'' OR E.DivisionOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@divisions,',')))
+              AND (@departments=N'' OR E.DepartmentOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@departments,',')))
+              AND (@statuses=N'' OR CONVERT(int,E.IsActive) IN (SELECT TRY_CONVERT(int,value) FROM STRING_SPLIT(@statuses,',')))
+              AND (@months=N'' OR MONTH(E.BirthDate) IN (SELECT TRY_CONVERT(int,value) FROM STRING_SPLIT(@months,',')))
             ORDER BY E.EmployeeID
             OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
             """;
@@ -64,6 +70,10 @@ public sealed class EmployeeController(
         cmd.Parameters.Add("@department", SqlDbType.BigInt).Value = departmentId ?? (object)DBNull.Value;
         cmd.Parameters.Add("@isActive", SqlDbType.Bit).Value = isActive ?? (object)DBNull.Value;
         cmd.Parameters.Add("@birthMonth", SqlDbType.Int).Value = birthMonth ?? (object)DBNull.Value;
+        cmd.Parameters.Add("@divisions", SqlDbType.NVarChar, 4000).Value = divisionIds ?? "";
+        cmd.Parameters.Add("@departments", SqlDbType.NVarChar, 4000).Value = departmentIds ?? "";
+        cmd.Parameters.Add("@statuses", SqlDbType.NVarChar, 4000).Value = activeValues ?? "";
+        cmd.Parameters.Add("@months", SqlDbType.NVarChar, 4000).Value = birthMonths ?? "";
         cmd.Parameters.Add("@offset", SqlDbType.Int).Value = (page - 1) * pageSize;
         cmd.Parameters.Add("@pageSize", SqlDbType.Int).Value = pageSize;
         await using var r = await cmd.ExecuteReaderAsync(token);

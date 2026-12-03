@@ -17,6 +17,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
     private static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>
     {
         ["10003"] = ["name", "status"],
+        ["70002"] = ["number","date","status"],
         ["05002"] = ["name", "sequence", "shortCode"],
         ["66001"] = ["number", "status", "date", "travelDates", "department", "division", "claimant", "submittedOnBehalf", "purpose", "workPlace", "origin", "destination", "total", "lastSavedAt", "lastSavedBy"],
         ["10008"] = ["system", "menu", "name", "description", "approvedBy", "approvedAt", "status"],
@@ -48,7 +49,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
                     return (null, 0);
                 }
             }
-            if (!await CompanyMenuAccess.IsAllowedAsync(db, User, menu, "VIEW", token))
+            if (!(menu=="70002" ? await CompanyMenuAccess.IsAllowedForProjectAsync(db, User,"LAOO_MY",menu,"VIEW",token) : await CompanyMenuAccess.IsAllowedAsync(db, User, menu, "VIEW", token)))
             {
                 await db.DisposeAsync();
                 return (null, 0);
@@ -100,6 +101,7 @@ public sealed class UserListDisplayController(IConfiguration configuration) : Co
             var valid = Fields[menu].ToHashSet(StringComparer.Ordinal);
             var order = input.Order ?? [];
             var hidden = input.Hidden ?? [];
+            if(menu=="70002" && hidden.Contains("number")) return BadRequest(new {message="ต้องแสดงเลขที่เอกสาร"});
             if ((hidden.Contains("name", StringComparer.Ordinal) || (menu == "66001" || menu == "38003") && hidden.Contains("number", StringComparer.Ordinal) || menu == "43002" && hidden.Contains("title", StringComparer.Ordinal) || menu == "69002" && hidden.Contains("requestNo", StringComparer.Ordinal)) || order.Length > valid.Count || hidden.Length > valid.Count ||
                 order.Distinct(StringComparer.Ordinal).Count() != order.Length ||
                 hidden.Distinct(StringComparer.Ordinal).Count() != hidden.Length ||

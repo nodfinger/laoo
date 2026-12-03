@@ -6,6 +6,7 @@ import 'features/profile/pages/user_profile_dialog.dart'
     show userDefaultViewModeNotifier;
 
 import 'package:flutter/material.dart';
+import 'features/support/document_number_format/document_number_format_page.dart';
 import 'package:laoo_meeting/meeting_feature.dart';
 import 'package:laoo_five_s/five_s_feature.dart';
 import 'package:laoo_survey/survey_feature.dart';
@@ -563,6 +564,7 @@ void main() {
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
     approvalBuilder: () => const purchase_approval_settings.ApprovalAssignmentPage(embedded: true),
+    numberFormatBuilder: () => const DocumentNumberFormatPage(embedded: true, menuCode: '69002'),
     accessBuilder: (code) => purchase_access.MenuDataAccessPage(menuCode: code),
     detailBuilder: (client, row) => PurchaseApprovalDetailDialog(
       api: client as ApiClient,

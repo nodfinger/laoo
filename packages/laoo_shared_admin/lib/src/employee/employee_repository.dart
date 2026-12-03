@@ -39,6 +39,10 @@ class EmployeeRepository {
     int? departmentId,
     bool? isActive,
     int? birthMonth,
+    List<int>? divisionIds,
+    List<int>? departmentIds,
+    List<bool>? activeValues,
+    List<int>? birthMonths,
     int? companyId,
     int page = 1,
     int pageSize = 20,
@@ -51,6 +55,14 @@ class EmployeeRepository {
         if (departmentId != null) 'departmentId': '$departmentId',
         if (isActive != null) 'isActive': isActive ? 'true' : 'false',
         if (birthMonth != null) 'birthMonth': '$birthMonth',
+        if (divisionIds != null && divisionIds.isNotEmpty)
+          'divisionIds': divisionIds.join(','),
+        if (departmentIds != null && departmentIds.isNotEmpty)
+          'departmentIds': departmentIds.join(','),
+        if (activeValues != null && activeValues.isNotEmpty)
+          'activeValues': activeValues.map((v) => v ? '1' : '0').join(','),
+        if (birthMonths != null && birthMonths.isNotEmpty)
+          'birthMonths': birthMonths.join(','),
         if (companyId != null) 'companyId': '$companyId',
         'page': '$page',
         'pageSize': '$pageSize',

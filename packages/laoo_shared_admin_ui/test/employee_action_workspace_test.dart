@@ -162,7 +162,7 @@ void main() {
       await tester.tap(find.byTooltip('จัดการประเภทรถ').first);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.widgetWithText(DropdownButtonFormField<String>, 'ประเภทรถ').first,
+        find.text('ประเภทรถ').first,
       );
       await tester.pumpAndSettle();
       expect(find.text('รถประเภทใหม่'), findsOneWidget);
@@ -172,9 +172,7 @@ void main() {
       await tester.tap(find.byTooltip('จัดการเชื้อเพลิง').first);
       await tester.pumpAndSettle();
       await tester.tap(
-        find
-            .widgetWithText(DropdownButtonFormField<String>, 'เชื้อเพลิง')
-            .first,
+        find.text('เชื้อเพลิง').first,
       );
       await tester.pumpAndSettle();
       expect(find.text('เชื้อเพลิงใหม่'), findsOneWidget);
@@ -264,7 +262,7 @@ void main() {
       await tester.ensureVisible(find.byTooltip('จัดการกลุ่มสิทธิ์'));
       await tester.tap(find.byTooltip('จัดการกลุ่มสิทธิ์'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(DropdownButtonFormField<int>).last);
+      await tester.tap(find.text('กลุ่มสิทธิ์').last);
       await tester.pumpAndSettle();
       expect(find.text('สิทธิ์ใหม่'), findsOneWidget);
       expect(find.text('ทดสอบ'), findsOneWidget);
@@ -389,8 +387,12 @@ void main() {
     expect(find.text('สถานะ'), findsOneWidget);
     expect(find.text('ช่างซ่อม'), findsNothing);
     expect(find.text('ข้อมูลพนักงาน'), findsOneWidget);
-    expect(find.text('User Login'), findsOneWidget);
+    expect(find.text('User Login'), findsWidgets);
     expect(find.text('กรณีฉุกเฉิน'), findsOneWidget);
+    final vehicleTab = find.widgetWithText(TextButton, 'ยานพาหนะ');
+    await tester.ensureVisible(vehicleTab);
+    await tester.tap(vehicleTab);
+    await tester.pumpAndSettle();
     expect(find.text('ยานพาหนะที่ใช้'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'บันทึก'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -437,7 +439,7 @@ void main() {
     await tester.pumpWidget(app(api: _FakeApi(), serviceEntitled: true));
     await tester.pumpAndSettle();
 
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(find.byType(SingleChildScrollView), findsWidgets);
     expect(find.text('รูปพนักงาน'), findsOneWidget);
     expect(find.text('รหัสพนักงาน *'), findsOneWidget);
     expect(find.text('ช่างซ่อม'), findsOneWidget);

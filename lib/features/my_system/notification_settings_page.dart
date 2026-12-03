@@ -441,7 +441,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                               fontWeight: FontWeight.w700,
                             ),
                             dataRowMinHeight: 60,
-                            dataRowMaxHeight: 84,
+                            dataRowMaxHeight: 60,
                             columns: const [
                               DataColumn(
                                 columnWidth: FixedColumnWidth(110),

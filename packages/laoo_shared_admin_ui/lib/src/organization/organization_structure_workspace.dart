@@ -16,6 +16,8 @@ class OrganizationStructureWorkspace extends StatefulWidget {
     this.inputTextStyle,
     this.inputLabelStyle,
     this.floatingLabelStyle,
+    this.supervisorBuilder,
+    this.seniorButton,
   });
 
   final String caption;
@@ -28,6 +30,9 @@ class OrganizationStructureWorkspace extends StatefulWidget {
   final TextStyle? inputTextStyle;
   final TextStyle? inputLabelStyle;
   final TextStyle? floatingLabelStyle;
+  final Widget Function(BuildContext, int?, List<OrganizationUnitRecord>)?
+  supervisorBuilder;
+  final Widget? seniorButton;
 
   @override
   State<OrganizationStructureWorkspace> createState() =>
@@ -46,6 +51,7 @@ class _OrganizationStructureWorkspaceState
   int? _selectedDivisionId;
   OrganizationUnitRecord? _editing;
   String? _formType;
+  String _divisionSearch = '';
   bool _loading = true;
   bool _saving = false;
   bool _active = true;
@@ -181,7 +187,14 @@ class _OrganizationStructureWorkspaceState
         _surface(
           child: Padding(
             padding: tokens.cardPadding,
-            child: widget.titleBuilder(context, widget.caption, true),
+            child: Row(
+              children: [
+                Expanded(
+                  child: widget.titleBuilder(context, widget.caption, true),
+                ),
+                if (widget.seniorButton != null) widget.seniorButton!,
+              ],
+            ),
           ),
         ),
         SizedBox(height: tokens.cardSpacing),
@@ -229,21 +242,68 @@ class _OrganizationStructureWorkspaceState
 
   Widget _divisionPanel() {
     final divisions = _units
-        .where((unit) => unit.unitType == OrganizationUnitTypes.division)
+        .where(
+          (unit) =>
+              unit.unitType == OrganizationUnitTypes.division &&
+              ('${unit.unitCode} ${unit.nameTh} ${unit.nameEn ?? ''}')
+                  .toLowerCase()
+                  .contains(_divisionSearch),
+        )
         .toList(growable: false);
     final scheme = Theme.of(context).colorScheme;
     return _surface(
       child: Column(
         children: [
-          _panelHeader(
-            'ฝ่าย',
-            'เพิ่มฝ่าย',
-            _canCreate ? () => _openForm(OrganizationUnitTypes.division) : null,
-            showButton: _canCreate,
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Text(
+                  'ฝ่าย',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Colors.black,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    onChanged: (value) => setState(
+                      () => _divisionSearch = value.trim().toLowerCase(),
+                    ),
+                    style: widget.inputTextStyle,
+                    decoration: InputDecoration(
+                      hintText: 'ค้นหาฝ่าย',
+                      prefixIcon: const Icon(Icons.search),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+                if (_canCreate) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: () => _openForm(OrganizationUnitTypes.division),
+                    icon: const Icon(Icons.add),
+                    label: const Text('เพิ่มฝ่าย'),
+                  ),
+                ],
+              ],
+            ),
           ),
           Divider(height: 1, color: Theme.of(context).dividerColor),
           if (divisions.isEmpty)
-            const Expanded(child: Center(child: Text('ยังไม่มีข้อมูลฝ่าย')))
+            Expanded(
+              child: Center(
+                child: Text(
+                  _divisionSearch.isEmpty
+                      ? 'ยังไม่มีข้อมูลฝ่าย'
+                      : 'ไม่พบฝ่ายที่ค้นหา',
+                ),
+              ),
+            )
           else
             Expanded(
               child: ListView.separated(
@@ -313,6 +373,12 @@ class _OrganizationStructureWorkspaceState
             showButton: _canCreate,
           ),
           Divider(height: 1, color: Theme.of(context).dividerColor),
+          if (widget.supervisorBuilder != null && enabled)
+            widget.supervisorBuilder!(
+              context,
+              _selectedDivisionId,
+              departments,
+            ),
           if (!enabled)
             const Expanded(child: Center(child: Text('กรุณาเลือกฝ่าย')))
           else if (departments.isEmpty)
