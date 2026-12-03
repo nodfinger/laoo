@@ -415,47 +415,50 @@ class _BranchHolidayCalendarPageState extends State<BranchHolidayCalendarPage> {
                         ),
                       ),
                     )
-                  : LayoutBuilder(
-                      builder: (_, constraints) => SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minWidth: constraints.maxWidth,
-                          ),
-                          child: DataTable(
-                            headingTextStyle: timeUiTokens.tableStyle.copyWith(
-                              color: timeUiTokens.primaryColor,
-                              fontWeight: FontWeight.w700,
+                  : Padding(
+                      padding: timeUiTokens.cardPadding,
+                      child: LayoutBuilder(
+                        builder: (_, constraints) => SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: constraints.maxWidth,
                             ),
-                            dataTextStyle: timeUiTokens.tableStyle,
-                            headingRowColor: WidgetStatePropertyAll(
-                              timeUiTokens.primaryColor.withValues(alpha: .10),
-                            ),
-                            border: TableBorder(
-                              horizontalInside: BorderSide(
-                                color: timeUiTokens.borderColor,
+                            child: DataTable(
+                              headingTextStyle: timeUiTokens.tableStyle.copyWith(
+                                color: timeUiTokens.primaryColor,
+                                fontWeight: FontWeight.w700,
                               ),
+                              dataTextStyle: timeUiTokens.tableStyle,
+                              headingRowColor: WidgetStatePropertyAll(
+                                timeUiTokens.primaryColor.withValues(alpha: .10),
+                              ),
+                              border: TableBorder(
+                                horizontalInside: BorderSide(
+                                  color: timeUiTokens.borderColor,
+                                ),
+                              ),
+                              columns: const [
+                                DataColumn(label: Text('จัดการ')),
+                                DataColumn(label: Text('สาขา')),
+                                DataColumn(label: Text('วันที่')),
+                                DataColumn(label: Text('วันหยุด')),
+                              ],
+                              rows: items
+                                  .map(
+                                    (x) => DataRow(
+                                      cells: [
+                                        DataCell(_buttons(x)),
+                                        DataCell(Text('${x['branchName']}')),
+                                        DataCell(
+                                          holidayDateLabel(x['holidayDate']),
+                                        ),
+                                        DataCell(Text('${x['holidayName']}')),
+                                      ],
+                                    ),
+                                  )
+                                  .toList(),
                             ),
-                            columns: const [
-                              DataColumn(label: Text('จัดการ')),
-                              DataColumn(label: Text('สาขา')),
-                              DataColumn(label: Text('วันที่')),
-                              DataColumn(label: Text('วันหยุด')),
-                            ],
-                            rows: items
-                                .map(
-                                  (x) => DataRow(
-                                    cells: [
-                                      DataCell(_buttons(x)),
-                                      DataCell(Text('${x['branchName']}')),
-                                      DataCell(
-                                        holidayDateLabel(x['holidayDate']),
-                                      ),
-                                      DataCell(Text('${x['holidayName']}')),
-                                    ],
-                                  ),
-                                )
-                                .toList(),
                           ),
                         ),
                       ),

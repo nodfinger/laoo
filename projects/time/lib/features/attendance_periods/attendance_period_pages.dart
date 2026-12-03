@@ -694,6 +694,10 @@ class _SchemeDialogState extends State<_SchemeDialog> {
               child: Text('เดือนปฏิทิน'),
             ),
             DropdownMenuItem(
+              value: 'HALF_MONTH',
+              child: Text('แบ่งครึ่งเดือน'),
+            ),
+            DropdownMenuItem(
               value: 'CUT_OFF_DAY',
               child: Text('แบ่งเดือนตามวันตัด'),
             ),
@@ -824,6 +828,7 @@ String _date(Object? value) {
 
 String _pattern(Object? value) => switch (value) {
   'CALENDAR_MONTH' => 'เดือนปฏิทิน',
+  'HALF_MONTH' => 'แบ่งครึ่งเดือน',
   'CUT_OFF_DAY' => 'แบ่งตามวันตัด',
   'FIXED_INTERVAL' => 'ทุก N วัน',
   'CUSTOM_CALENDAR' => 'กำหนดเอง',

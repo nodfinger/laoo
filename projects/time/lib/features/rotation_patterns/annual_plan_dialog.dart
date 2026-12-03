@@ -731,6 +731,25 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
     }
   }
 
+  Future<void> saveName() async {
+    final newName = name.text.trim();
+    if (newName.isEmpty || newName.length > 150) {
+      setState(() => error = 'กรุณาระบุชื่อรอบไม่เกิน 150 ตัวอักษร');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await RotationPatternRepository(
+        widget.api,
+      ).rename(widget.editValue!, newName);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) await showSaveError(timeErrorText(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   List<Widget> settings() => [
     Row(
       children: [
@@ -755,6 +774,13 @@ class _AnnualPlanDialogState extends State<AnnualPlanDialog> {
             ),
           ),
         ),
+        if (editing) ...[
+          const SizedBox(width: 10),
+          OutlinedButton(
+            onPressed: busy ? null : saveName,
+            child: const Text('บันทึกชื่อ'),
+          ),
+        ],
       ],
     ),
     const SizedBox(height: 20),

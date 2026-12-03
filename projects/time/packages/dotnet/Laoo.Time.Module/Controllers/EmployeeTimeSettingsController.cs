@@ -23,7 +23,10 @@ public sealed class EmployeeTimeSettingsController(IConfiguration configuration)
         DateOnly EffectiveFrom,
         string? Reason,
         string? RequirementRowVersion,
-        string? DeviceCodeRowVersion);
+        string? DeviceCodeRowVersion,
+        bool UpdateCard = false,
+        string? CardNumber = null,
+        string? CardRowVersion = null);
 
     [HttpGet("actions")]
     public async Task<IActionResult> Actions(CancellationToken token)
@@ -53,7 +56,11 @@ public sealed class EmployeeTimeSettingsController(IConfiguration configuration)
         [FromQuery] long? departmentOrgUnitId,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 30,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        [FromQuery] string? activeValues = null,
+        [FromQuery] string? requirementValues = null,
+        [FromQuery] string? divisionValues = null,
+        [FromQuery] string? departmentValues = null)
     {
         if (!TryScope(out var companyId, out var userId)) return Forbid();
         if (page < 1 || pageSize is < 1 or > 100)
@@ -75,6 +82,8 @@ LEFT JOIN dbo.TDADOrganizationUnit DV
   ON DV.OrgUnitID=E.DivisionOrgUnitID AND DV.CompanyID=E.CompanyID
 LEFT JOIN dbo.TDADOrganizationUnit DP
   ON DP.OrgUnitID=E.DepartmentOrgUnitID AND DP.CompanyID=E.CompanyID
+LEFT JOIN dbo.TDTMEmployeeAttendanceCard EC
+  ON EC.CompanyID=E.CompanyID AND EC.EmployeeID=E.EmployeeID
 OUTER APPLY
 (
     SELECT TOP (1) R.AttendanceRequirementID,R.RequirementCode,
@@ -102,6 +111,10 @@ WHERE E.CompanyID=@CompanyID
   AND (@RequirementCode IS NULL OR ISNULL(AR.RequirementCode,'REQUIRED')=@RequirementCode)
   AND (@DivisionOrgUnitID IS NULL OR E.DivisionOrgUnitID=@DivisionOrgUnitID)
   AND (@DepartmentOrgUnitID IS NULL OR E.DepartmentOrgUnitID=@DepartmentOrgUnitID)
+  AND (@ActiveValues IS NULL OR CONVERT(varchar(1),E.IsActive) IN (SELECT value FROM STRING_SPLIT(@ActiveValues,',')))
+  AND (@RequirementValues IS NULL OR ISNULL(AR.RequirementCode,'REQUIRED') IN (SELECT value FROM STRING_SPLIT(@RequirementValues,',')))
+  AND (@DivisionValues IS NULL OR E.DivisionOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DivisionValues,',')))
+  AND (@DepartmentValues IS NULL OR E.DepartmentOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DepartmentValues,',')))
   AND (@Search IS NULL OR E.EmployeeCode LIKE N'%'+@Search+N'%'
        OR E.FullName LIKE N'%'+@Search+N'%'
        OR E.NickName LIKE N'%'+@Search+N'%'
@@ -159,6 +172,7 @@ WHERE E.CompanyID=@CompanyID
             $"SELECT COUNT_BIG(1) {fromSql}", connection);
         BindFilters(count, companyId, userId, search, isActive, requirementCode,
             divisionOrgUnitId, departmentOrgUnitId);
+        BindMultipleFilters(count, activeValues, requirementValues, divisionValues, departmentValues);
         var total = Convert.ToInt64(await count.ExecuteScalarAsync(token));
 
         await using var command = new SqlCommand($"""
@@ -174,13 +188,15 @@ SELECT E.EmployeeID,E.EmployeeCode,E.FullName,E.NickName,
            JOIN dbo.TDADUser U ON U.UserID=UE.UserID AND U.CompanyID=UE.CompanyID
            WHERE UE.CompanyID=E.CompanyID AND UE.EmployeeID=E.EmployeeID
              AND UE.IsActive=1 AND U.IsActive=1
-       ) THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END HasActiveLogin
+       ) THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END HasActiveLogin,
+       EC.CardNumber,CONVERT(varchar(16),EC.RowVersion,2) CardRowVersion
 {fromSql}
 ORDER BY E.EmployeeCode,E.EmployeeID
 OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY;
 """, connection);
         BindFilters(command, companyId, userId, search, isActive, requirementCode,
             divisionOrgUnitId, departmentOrgUnitId);
+        BindMultipleFilters(command, activeValues, requirementValues, divisionValues, departmentValues);
         command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
         command.Parameters.Add("@Take", SqlDbType.Int).Value = pageSize;
 
@@ -209,6 +225,8 @@ OFFSET @Offset ROWS FETCH NEXT @Take ROWS ONLY;
                 deviceCodeEffectiveFrom = DateTimeValue(reader, 15),
                 deviceCodeRowVersion = Text(reader, 16),
                 hasActiveLogin = reader.GetBoolean(17),
+                cardNumber = Text(reader, 18),
+                cardRowVersion = Text(reader, 19),
             });
         }
 
@@ -285,7 +303,8 @@ ORDER BY A.OccurredDate DESC,A.EmployeeTimeSettingAuditID DESC;
         var reason = Clean(request.Reason);
         var auditReason = reason ?? "ไม่ระบุเหตุผล";
         var deviceCode = Clean(request.DeviceCode);
-        if (auditReason.Length > 1000 || deviceCode?.Length > 100)
+        var cardNumber = Clean(request.CardNumber);
+        if (auditReason.Length > 1000 || deviceCode?.Length > 100 || cardNumber?.Length > 100)
             return BadRequest(new { message = "ข้อมูลยาวเกินกำหนด" });
         if (request.EffectiveFrom < ThailandBusinessDate())
             return BadRequest(new { message = "วันที่เริ่มใช้ต้องไม่ย้อนหลัง" });
@@ -321,16 +340,51 @@ ORDER BY A.OccurredDate DESC,A.EmployeeTimeSettingAuditID DESC;
                     companyId, employeeId, request.EffectiveFrom, userId, token);
             await SaveDeviceCode(connection, transaction, companyId, employeeId,
                 deviceCode, effectiveAt, userId, current, token);
+            string? previousCardNumber = null;
+            if (request.UpdateCard)
+            {
+                await using (var previousCard = new SqlCommand("""
+                    SELECT CardNumber FROM dbo.TDTMEmployeeAttendanceCard WITH (UPDLOCK,HOLDLOCK)
+                    WHERE CompanyID=@CompanyID AND EmployeeID=@EmployeeID
+                    """, connection, transaction))
+                {
+                    Add(previousCard, "@CompanyID", SqlDbType.BigInt, companyId);
+                    Add(previousCard, "@EmployeeID", SqlDbType.BigInt, employeeId);
+                    previousCardNumber = (await previousCard.ExecuteScalarAsync(token)) as string;
+                }
+                await using var card = new SqlCommand("""
+                    DECLARE @ExistingVersion varchar(16);
+                    SELECT @ExistingVersion=CONVERT(varchar(16),RowVersion,2)
+                    FROM dbo.TDTMEmployeeAttendanceCard WITH (UPDLOCK,HOLDLOCK)
+                    WHERE CompanyID=@CompanyID AND EmployeeID=@EmployeeID;
+                    IF ISNULL(@ExistingVersion,'')<>ISNULL(@Version,'')
+                        THROW 52901,N'ข้อมูลบัตรเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่',1;
+                    IF @ExistingVersion IS NULL
+                        INSERT dbo.TDTMEmployeeAttendanceCard(CompanyID,EmployeeID,CardNumber,UpdateBy)
+                        VALUES(@CompanyID,@EmployeeID,@CardNumber,@UserID);
+                    ELSE
+                        UPDATE dbo.TDTMEmployeeAttendanceCard SET CardNumber=@CardNumber,UpdateBy=@UserID,UpdateDate=SYSDATETIME()
+                        WHERE CompanyID=@CompanyID AND EmployeeID=@EmployeeID;
+                    """, connection, transaction);
+                Add(card, "@CompanyID", SqlDbType.BigInt, companyId);
+                Add(card, "@EmployeeID", SqlDbType.BigInt, employeeId);
+                Add(card, "@UserID", SqlDbType.BigInt, userId);
+                Add(card, "@CardNumber", SqlDbType.NVarChar, cardNumber, 100);
+                Add(card, "@Version", SqlDbType.VarChar, request.CardRowVersion, 16);
+                await card.ExecuteNonQueryAsync(token);
+            }
 
             var before = JsonSerializer.Serialize(new
             {
                 requiresAttendance = current.RequirementCode != "EXEMPT",
                 current.DeviceCode,
+                cardNumber = previousCardNumber,
             });
             var after = JsonSerializer.Serialize(new
             {
                 request.RequiresAttendance,
                 deviceCode,
+                cardNumber = request.UpdateCard ? cardNumber : null,
                 effectiveFrom = request.EffectiveFrom,
             });
             await using var audit = new SqlCommand("""
@@ -357,6 +411,11 @@ VALUES
             {
                 message = "รหัสที่เครื่องหรือช่วงวันที่ซ้ำกับข้อมูลที่มีอยู่",
             });
+        }
+        catch (SqlException exception) when (exception.Number == 52901)
+        {
+            await transaction.RollbackAsync(token);
+            return Conflict(new { message = exception.Message });
         }
     }
 
@@ -665,6 +724,14 @@ VALUES
 
     private static bool Matches(string? supplied, string? current) =>
         supplied is null || string.Equals(supplied, current, StringComparison.OrdinalIgnoreCase);
+
+    private static void BindMultipleFilters(SqlCommand command, string? active, string? requirement, string? division, string? department)
+    {
+        Add(command, "@ActiveValues", SqlDbType.VarChar, Clean(active), -1);
+        Add(command, "@RequirementValues", SqlDbType.VarChar, Clean(requirement), -1);
+        Add(command, "@DivisionValues", SqlDbType.VarChar, Clean(division), -1);
+        Add(command, "@DepartmentValues", SqlDbType.VarChar, Clean(department), -1);
+    }
 
     private static void BindFilters(
         SqlCommand command,

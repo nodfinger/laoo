@@ -19,11 +19,11 @@ public sealed partial class EmployeeSchedulesController
     }
 
     private async Task<IActionResult?> WriteOverride(SqlConnection connection, SqlTransaction transaction,
-        long companyId,long userId,OverrideRequest request,CancellationToken cancellationToken,bool isWeeklyRoster = false)
+        long companyId,long userId,OverrideRequest request,CancellationToken cancellationToken,bool isWeeklyRoster = false, bool allowUnassigned = false)
     {
         if (request.WorkDate < DateOnly.FromDateTime(DateTime.Today) ||
             (request.IsDayOff && request.ShiftTemplateId != null) ||
-            (!request.IsDayOff && request.ShiftTemplateId == null))
+            (!request.IsDayOff && request.ShiftTemplateId == null && !allowUnassigned))
             return BadRequest(new { message = "ข้อมูลตารางเฉพาะวันไม่ถูกต้อง" });
         if (!isWeeklyRoster && await IsDutyDate(connection,transaction,companyId,request.EmployeeId,request.WorkDate,cancellationToken))
             return Conflict(new {message="พนักงานในกลุ่มเข้าเวรต้องจัดกะผ่านปุ่มจัดเวร"});
@@ -66,7 +66,7 @@ public sealed partial class EmployeeSchedulesController
               VALUES(@C,@E,@D,@Off,@Shift,@Branch,@Reason,@Weekly,1,@User);
             INSERT dbo.TDTMScheduleOverrideHistory
               (CompanyID,EmployeeID,WorkDate,OldShiftTemplateID,OldIsDayOff,NewShiftTemplateID,NewIsDayOff,Reason,ChangedBy)
-              VALUES(@C,@E,@D,@OldShift,@OldOff,@Shift,@Off,@Reason,@User);
+              VALUES(@C,@E,@D,@OldShift,@OldOff,@Shift,CASE WHEN @Shift IS NULL AND @Off=0 THEN NULL ELSE @Off END,@Reason,@User);
             """;
         await using var command = new SqlCommand(write, connection, transaction);
         Add(command, "@C", SqlDbType.BigInt, companyId);

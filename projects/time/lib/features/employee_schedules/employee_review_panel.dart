@@ -34,7 +34,8 @@ class _ReviewState extends State<EmployeeReviewPanel> {
   List<ReviewRow> people = [], days = [];
   int? employee, filter;
   String criterion = 'แผนก', query = '', problem = '', cycleName = '';
-  bool cycle = true, offOnly = false, photos = false, loading = true;
+  bool cycle = false, offOnly = false, photos = false, loading = true;
+  bool dutyEditable = false;
   int loadId = 0, directoryId = 0;
   final images = <int, Future<Uint8List?>>{};
   @override
@@ -42,7 +43,17 @@ class _ReviewState extends State<EmployeeReviewPanel> {
     super.initState();
     filter = widget.options.departments.firstOrNull?.id;
     permissions();
+    dutyPermissions();
     directory();
+  }
+
+  Future<void> dutyPermissions() async {
+    try {
+      final result = await widget.api.get('$path/duty-roster/lookups') as Map;
+      if (mounted) setState(() => dutyEditable = result['canEdit'] == true);
+    } catch (_) {
+      if (mounted) setState(() => dutyEditable = false);
+    }
   }
 
   Future<void> permissions() async {
@@ -85,7 +96,8 @@ class _ReviewState extends State<EmployeeReviewPanel> {
                 query: {
                   'from': scheduleDate(start),
                   'to': scheduleDate(end),
-                  if (route.endsWith('/roster')) 'regularOnly': 'true',
+                  if (route.endsWith('/roster')) 'includeAll': 'true',
+                  if (route.endsWith('/review')) 'includeDuty': 'true',
                 },
               )
               as List)
@@ -341,12 +353,13 @@ class _ReviewState extends State<EmployeeReviewPanel> {
   );
   Future<void> edit(ReviewRow row) async {
     final id = employee!;
+    final isDuty = row['isOnDuty'] == true;
     final display = shown(people.firstWhere((p) => p['employeeId'] == id));
     final original = row['off'] == true ? -1 : row['shiftId'] as int?;
     final options = {
       for (final s in widget.options.shifts) s.id: s.name,
       -1: 'วันหยุด',
-      if (row['version'] != '') -2: 'คืนตารางตามกลุ่มและวันหยุดสาขา',
+      if (!isDuty && row['version'] != '') -2: 'คืนตารางตามกลุ่มและวันหยุดสาขา',
     };
     int? shift = options.containsKey(original) ? original : null;
     var note = (row['reason'] ?? '').toString(), busy = false, error = '';
@@ -406,8 +419,15 @@ class _ReviewState extends State<EmployeeReviewPanel> {
                       });
                       try {
                         await widget.api.post(
-                          '$path/employees/$id/review',
-                          body: {
+                          isDuty ? '$path/duty-roster' : '$path/employees/$id/review',
+                          body: isDuty ? [{
+                            'employeeId': id,
+                            'workDate': row['date'],
+                            'shiftTemplateId': shift! < 0 ? null : shift,
+                            'isDayOff': shift == -1,
+                            'rowVersion': row['version'],
+                            'reason': note.trim(),
+                          }] : {
                             'restore': shift == -2,
                             'workDate': row['date'],
                             'shiftTemplateId': shift! < 0 ? null : shift,
@@ -601,7 +621,15 @@ class _ReviewState extends State<EmployeeReviewPanel> {
                               ),
                             )
                           : null,
-                      title: Text(shown(p)),
+                      title: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        Text(shown(p)),
+                        if (p['isOnDuty'] == true)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: timeUiTokens.primaryColor.withValues(alpha: .12), borderRadius: BorderRadius.circular(4)),
+                            child: Text('เวร', style: TextStyle(color: timeUiTokens.primaryColor)),
+                          ),
+                      ]),
                       subtitle: Text(p['groupName'] ?? 'ยังไม่มีกลุ่ม'),
                       onTap: () {
                         employee = id;
@@ -862,7 +890,7 @@ class _ReviewState extends State<EmployeeReviewPanel> {
                                   d['locked'] == true
                                       ? const Text('ปิดงวดแล้ว')
                                       : day(d['date']).isBefore(today) ||
-                                            !widget.editable
+                                            !(d['isOnDuty'] == true ? dutyEditable : widget.editable)
                                       ? const Text('อ่านอย่างเดียว')
                                       : TextButton(
                                           onPressed: () => edit(d),

@@ -106,6 +106,18 @@ class _State extends State<ScheduleGroupPage> {
         onTap: canEdit ? () => edit(group) : null,
         child: Text(group.name),
       ),
+      if (group.isFixedWeekly)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: timeUiTokens.primaryColor.withAlpha(30),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            'คงที่',
+            style: TextStyle(color: timeUiTokens.primaryColor),
+          ),
+        ),
       if (group.isOnDuty)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -135,6 +147,7 @@ class _State extends State<ScheduleGroupPage> {
             description: source.description,
             active: source.active,
             isOnDuty: source.isOnDuty,
+            isFixedWeekly: source.isFixedWeekly,
             members: source.members,
             rowVersion: source.rowVersion,
           );
@@ -159,28 +172,51 @@ class _State extends State<ScheduleGroupPage> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('สถานะ'),
-                      const SizedBox(width: 8),
                       StatefulBuilder(
-                        builder: (c, set) => Switch(
+                        builder: (c, set) => Checkbox(
                           value: x.active,
-                          onChanged: (v) => set(() => x.active = v),
+                          activeColor: timeUiTokens.primaryColor,
+                          onChanged: (v) => set(() => x.active = v ?? false),
                         ),
                       ),
+                      const Text('สถานะใช้งาน'),
                     ],
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('เข้าเวร'),
-                      const SizedBox(width: 8),
-                      StatefulBuilder(
-                        builder: (c, set) => Switch(
-                          value: x.isOnDuty,
-                          onChanged: (value) => set(() => x.isOnDuty = value),
+                  StatefulBuilder(
+                    builder: (context, set) => Wrap(
+                      spacing: 24,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: x.isOnDuty,
+                              activeColor: timeUiTokens.primaryColor,
+                              onChanged: (value) => set(() {
+                                x.isOnDuty = value ?? false;
+                                if (x.isOnDuty) x.isFixedWeekly = false;
+                              }),
+                            ),
+                            const Text('เข้าเวร'),
+                          ],
                         ),
-                      ),
-                    ],
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: x.isFixedWeekly,
+                              activeColor: timeUiTokens.primaryColor,
+                              onChanged: (value) => set(() {
+                                x.isFixedWeekly = value ?? false;
+                                if (x.isFixedWeekly) x.isOnDuty = false;
+                              }),
+                            ),
+                            const Text('คงที่ประจำสัปดาห์'),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -195,8 +231,7 @@ class _State extends State<ScheduleGroupPage> {
               SizedBox(height: timeUiTokens.popupFieldSpacing),
               TextFormField(
                 initialValue: x.description,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'รายละเอียด'),
+                decoration: const InputDecoration(labelText: 'หมายเหตุ'),
                 onChanged: (v) => x.description = v,
               ),
             ],
@@ -210,6 +245,12 @@ class _State extends State<ScheduleGroupPage> {
           ),
           FilledButton.icon(
             onPressed: () {
+              if (x.isOnDuty && x.isFixedWeekly) {
+                ScaffoldMessenger.of(c).showSnackBar(
+                  const SnackBar(content: Text('กรุณาเลือกเข้าเวรหรือคงที่ประจำสัปดาห์อย่างใดอย่างหนึ่ง')),
+                );
+                return;
+              }
               if (key.currentState!.validate()) Navigator.pop(c, true);
             },
             icon: const Icon(Icons.save_outlined),
@@ -1752,6 +1793,20 @@ class _State extends State<ScheduleGroupPage> {
                 children: [
                   if (canEdit)
                     IconButton(
+                      tooltip: 'แก้ไข',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => edit(data.items[index]),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  if (canDelete)
+                    IconButton(
+                      tooltip: 'ลบ',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => remove(data.items[index]),
+                      icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                    ),
+                  if (canEdit)
+                    IconButton(
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 36,
@@ -1900,6 +1955,18 @@ class _State extends State<ScheduleGroupPage> {
                                       if (canEdit || canDelete)
                                         Wrap(
                                           children: [
+                                            if (canEdit)
+                                              IconButton(
+                                                tooltip: 'แก้ไข',
+                                                onPressed: () => edit(x),
+                                                icon: const Icon(Icons.edit_outlined),
+                                              ),
+                                            if (canDelete)
+                                              IconButton(
+                                                tooltip: 'ลบ',
+                                                onPressed: () => remove(x),
+                                                icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                                              ),
                                             if (canEdit)
                                               IconButton(
                                                 tooltip: 'กำหนดสมาชิก',

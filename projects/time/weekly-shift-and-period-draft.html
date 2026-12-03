@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>รอบการลงเวลาและงวดคำนวณ</title>
+<style>
+:root{--accent:#673ab7;--tint:#f2edf9;--line:#e4deec;color:#232a28;font:16px/1.5 Tahoma,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f6f7f9}main{max-width:1250px;margin:auto;padding:16px}nav,header,footer,.tools,.fields{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav,section,dialog{background:white;border-radius:5px}nav,section{padding:16px;margin-bottom:10px}button,input,select{font:inherit}button,select,input:not([type=checkbox]){background:white;color:inherit;border:1px solid var(--line);border-radius:4px;padding:8px 12px}button{cursor:pointer;color:var(--accent)}button[aria-current=page],.primary{background:var(--accent);color:white}button:disabled{opacity:.45;cursor:default}input{accent-color:var(--accent)}h1,h2,h3,p{margin:0}h1,h2{font-size:21px}h3{font-size:16px}header{justify-content:space-between}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{text-align:left;padding:12px;border-bottom:.6px solid var(--line)}th,.badge,.preview{background:var(--tint)}.badge{padding:3px 8px;border-radius:4px;font-size:14px}.week{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:18px}.day{text-align:center;background:var(--tint);padding:10px;border-radius:4px}.off{background:#fbe9ea;color:#ad262a}dialog{border:0;padding:0;width:min(850px,94vw);color:inherit;max-height:92vh}dialog::backdrop{background:#0007}dialog header,footer{padding:14px 20px;border-bottom:.6px solid var(--line)}footer{justify-content:flex-end;border-top:.6px solid var(--line)}.body{padding:18px 20px;overflow:auto;max-height:65vh}.fields{margin:12px 0}.fields label{display:grid;gap:5px}.group{display:block;padding:10px 0;border-bottom:.6px solid var(--line)}.preview{padding:14px;border-radius:4px;margin:14px 0;white-space:pre-line}small{color:#646c67}.tools{margin:12px 0}#notice{color:#225f42}[hidden]{display:none!important}@media(max-width:650px){.week{grid-template-columns:repeat(4,1fr)}th,td{padding:8px}.body{padding:12px}}
+.period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.period-fields label{position:relative;padding-top:8px}.period-fields span{position:absolute;top:-4px;left:10px;background:white;padding:0 5px;color:var(--accent);font-size:14px}.period-fields input,.period-fields select{width:100%;min-height:46px}#cutLabel{grid-column:1/-1}#preview::first-line{font-weight:bold}@media(max-width:520px){.period-fields{grid-template-columns:1fr}}
+</style>
+<main><nav aria-label="เมนู"><button id="weeklyNav">รอบการลงเวลา</button><button id="periodNav">กำหนดงวดคำนวณ</button><button id="calcNav">คำนวณเวลาทำงาน</button><small>ต้นแบบ HTML · ข้อมูลจำลอง</small></nav>
+<section id="settings"><header><h1 id="caption"></h1><button id="assign" class="primary">กำหนดรอบคำนวณ</button></header><div class="scroll" id="content"></div><p id="notice" role="status"></p></section>
+<section id="calc" hidden><h1>คำนวณเวลาทำงาน</h1><div class="fields">
+<label>เลือกช่วงคำนวณ<select id="calcMode"><option value="dates">กำหนดวันที่เอง</option><option value="period">ตามงวดที่บันทึกไว้</option></select></label>
+<label id="periodChoice" hidden>งวดคำนวณ<select id="calcPeriod"></select></label></div>
+<div class="fields"><label>ตั้งแต่วันที่<input type="date" id="calcFrom" value="2026-12-01"></label><label>ถึงวันที่<input type="date" id="calcTo" value="2026-12-15"></label></div>
+<p id="calcPreview" class="preview" aria-live="polite"></p><button class="primary" id="calculate">ทดลองคำนวณ</button><p id="calcResult" role="status"></p></section></main>
+<dialog id="popup"><form id="editor"><header><h2 id="title"></h2><button type="button" id="cross" aria-label="ปิด">×</button></header><div class="body">
+<div id="week" class="week"></div>
+<h3 id="periodHeading">รอบคำนวณเวลา</h3><div class="fields period-fields"><label><span id="dateLabel"></span><input required type="date" id="effective"></label><label id="schemeLabel"><span>รูปแบบงวด</span><select id="scheme"><option value="monthly">ตัดงวดรายเดือน</option><option value="half">แบ่งครึ่งเดือน</option><option value="custom">กำหนดวันที่เอง</option></select></label><label id="cutLabel"><span>วันที่ตัดงวด</span><select id="cut"></select></label></div>
+<div id="custom"><div id="ranges"></div><button type="button" id="add">เพิ่มงวด</button></div><div class="preview" id="preview" aria-live="polite"></div></div>
+<footer><button type="button" id="close">ปิด</button><button class="primary" id="save"></button></footer></form></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let assignment=null;
+let weekly=true;
+const fmt=s=>s.split('-').reverse().join('/');
+const iso=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
+const weekdays=['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];
+$('week').innerHTML=weekdays.map((day,i)=>'<div class="day '+(i>4?'off':'')+'"><strong>'+day+'</strong><br>'+(i>4?'วันหยุด':'สำนักงาน-กรุงเทพฯ')+'</div>').join('');
+function render(){
+  $('settings').hidden=false;$('calc').hidden=true;$('calcNav').setAttribute('aria-current','false');
+  $('weeklyNav').setAttribute('aria-current',weekly?'page':'false');
+  $('periodNav').setAttribute('aria-current',weekly?'false':'page');
+  $('caption').textContent=weekly?'รอบการลงเวลา':'กำหนดงวดคำนวณ';
+  $('assign').hidden=weekly;
+  const summary=assignment?assignment.name+' · เริ่ม '+fmt(assignment.effective):'ยังไม่กำหนด';
+  if(weekly){
+    $('content').innerHTML='<table><thead><tr><th>จัดการ</th><th>ชื่อรูปแบบ</th><th>รอบคำนวณเวลา</th></tr></thead><tbody><tr><td><button id="calendar" aria-label="กำหนดรอบคำนวณเวลา" title="กำหนดรอบคำนวณเวลา">▦</button></td><td>คงที่รายสัปดาห์</td><td>'+summary+'</td></tr></tbody></table>';
+    $('calendar').onclick=openEditor;
+  }else $('content').textContent=summary;
+}
+function addRange(start='',end=''){
+  const row=document.createElement('div');row.className='fields';
+  row.innerHTML='<label>ตั้งแต่วันที่<input type="date"></label><label>ถึงวันที่<input type="date"></label><button type="button">ลบ</button>';
+  const inputs=row.querySelectorAll('input');inputs[0].value=start;inputs[1].value=end;
+  row.querySelector('button').onclick=()=>{row.remove();update()};$('ranges').append(row);
+}
+for(let day=1;day<=27;day++)$('cut').add(new Option(day,day));
+function getPeriods(){
+  if($('scheme').value==='custom')return [...$('ranges').children].map(row=>[...row.querySelectorAll('input')].map(x=>x.value)).sort((a,b)=>a[0].localeCompare(b[0]));
+  const rows=[];let cursor=$('effective').value;
+  for(let i=0;cursor&&i<3;i++){
+    const [y,m,d]=cursor.split('-').map(Number), half=$('scheme').value==='half';
+    const start=cursor, cut=Number($('cut').value);
+    const end=half?(d<=15?iso(y,m-1,15):iso(y,m,0)):iso(y,m-(d<=cut?1:0),cut);
+    rows.push([start,end]);const [ey,em,ed]=end.split('-').map(Number);cursor=iso(ey,em-1,ed+1);
+  }
+  return rows;
+}
+function update(){
+  $('custom').hidden=$('scheme').value!=='custom';
+  $('cutLabel').hidden=$('scheme').value!=='monthly';
+  const date=$('effective').value;
+  const rows=getPeriods();
+  const invalid=!date||!rows.length||rows.some(([s,e],i)=>!s||!e||s>e||e<date||(i>0&&s<=rows[i-1][1]));
+  $('save').disabled=invalid;
+  $('preview').textContent=invalid?'กรุณาระบุช่วงวันที่ให้ครบ เรียงวันเริ่มก่อนวันสิ้นสุด และตรวจว่างวดไม่ซ้อนกัน':
+    'ตัวอย่างช่วงวันที่\n'+rows.map(([s,e])=>fmt(s)+' – '+fmt(e)).join('\n');
+}
+function openEditor(){
+  const prior=assignment;
+  $('week').hidden=!weekly;
+  $('title').textContent='กำหนดรอบคำนวณเวลาทำงาน';
+  $('dateLabel').textContent='วันที่เริ่มใช้';
+  $('cut').value=prior?.cut||'25';
+  $('effective').value=prior?.effective||'2026-12-03';
+  $('scheme').value=prior?prior.mode:'monthly';
+  $('ranges').replaceChildren();
+  if(prior?.mode==='custom')prior.rows.forEach(([s,e])=>addRange(s,e));else addRange('2026-12-01','2026-12-15');
+  $('save').textContent='บันทึกรอบคำนวณ';update();$('popup').showModal();
+}
+$('editor').oninput=update;
+$('editor').onsubmit=e=>{
+  e.preventDefault();update();if($('save').disabled)return;
+  const date=$('effective').value;
+  assignment={mode:$('scheme').value,cut:$('cut').value,name:$('scheme').value==='monthly'?'ตัดงวดรายเดือน วันที่ '+$('cut').value:$('scheme').selectedOptions[0].text,effective:date,rows:getPeriods()};
+  $('popup').close();render();$('notice').textContent='บันทึกรอบคำนวณแล้ว';
+};
+$('weeklyNav').onclick=()=>{weekly=true;$('notice').textContent='';render()};
+$('periodNav').onclick=()=>{weekly=false;$('notice').textContent='';render()};
+function previewCalculation(){
+  const start=$('calcFrom').value,end=$('calcTo').value;
+  const valid=start && end && start<=end;
+  $('calculate').disabled=!valid;
+  $('calcPreview').textContent=valid
+    ? 'ช่วงที่จะคำนวณ '+fmt(start)+' – '+fmt(end)
+    : $('calcMode').value==='period' && !$('calcPeriod').options.length
+      ? 'ยังไม่มีงวดที่บันทึกไว้ กรุณากำหนดงวดหรือเลือกกำหนดวันที่เอง'
+      : 'กรุณาเลือกวันที่เริ่มและวันที่สิ้นสุดตามลำดับ';
+  $('calcResult').textContent='';
+}
+function setCalculationPeriod(){
+  const range=$('calcPeriod').value.split('|');
+  $('calcFrom').value=range[0]||'';$('calcTo').value=range[1]||'';
+  previewCalculation();
+}
+function updateCalculationMode(){
+  const usePeriod=$('calcMode').value==='period';
+  $('periodChoice').hidden=!usePeriod;
+  $('calcFrom').readOnly=$('calcTo').readOnly=usePeriod;
+  if(!usePeriod){previewCalculation();return;}
+
+  $('calcPeriod').replaceChildren();
+  if(assignment)for(const [start,end] of assignment.rows){
+    const effectiveStart=start<assignment.effective?assignment.effective:start;
+    if(effectiveStart<=end)$('calcPeriod').add(new Option(fmt(start)+' – '+fmt(end),effectiveStart+'|'+end));
+  }
+  setCalculationPeriod();
+}
+$('calcNav').onclick=()=>{
+  $('settings').hidden=true;$('calc').hidden=false;
+  for(const id of ['weeklyNav','periodNav','calcNav'])$(id).setAttribute('aria-current',id==='calcNav'?'page':'false');
+  updateCalculationMode();
+};
+$('calcMode').onchange=updateCalculationMode;
+$('calcPeriod').onchange=setCalculationPeriod;
+$('calcFrom').oninput=$('calcTo').oninput=previewCalculation;
+$('calculate').onclick=()=>{
+  const days=1+(Date.parse($('calcTo').value)-Date.parse($('calcFrom').value))/86400000;
+  $('calcResult').textContent='ผลทดลอง · '+'ช่วงวันที่เลือกครอบคลุม '+days+' วัน';
+};
+$('add').onclick=()=>{addRange();update()};$('assign').onclick=openEditor;
+$('close').onclick=$('cross').onclick=()=>$('popup').close();render();
+</script></html>

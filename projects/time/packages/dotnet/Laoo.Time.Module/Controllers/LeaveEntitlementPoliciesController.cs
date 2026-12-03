@@ -107,16 +107,34 @@ public sealed class LeaveEntitlementPoliciesController(IConfiguration configurat
         if (name is null || name.Length > 200 || request.EntitlementQuantity < 0 || request.EffectiveTo < request.EffectiveFrom || (rules is not null && !IsJson(rules))) return BadRequest(new { message = "ข้อมูลเกณฑ์สิทธิ์ลาไม่ถูกต้อง" });
         if (versionId.HasValue && !RowVersion(request.RowVersion)) return BadRequest(new { message = "ไม่พบ Version ของข้อมูล กรุณาโหลดใหม่" });
         await using var c = await Open(token); if (!await Can(c, versionId.HasValue ? "EDIT" : "CREATE", token)) return Forbid();
-        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(token);
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable, token);
         try
         {
             var unit = await LeaveTypeUnit(c, tx, companyId, request.LeaveTypeId, token);
             if (unit is null) throw new InvalidOperationException("ไม่พบประเภทลาที่ใช้งานอยู่");
+            var tiers = LeaveServiceTiers.Parse(rules);
+            if (tiers is not null && unit != "DAY")
+                throw new InvalidOperationException("ขั้นอายุงานรองรับประเภทลาที่มีหน่วยเป็นวัน");
             if (versionId.HasValue)
             {
                 await using var close = new SqlCommand("UPDATE dbo.TDTMLeaveEntitlementPolicyVersion SET EffectiveTo=DATEADD(day,-1,@From),UpdateDate=SYSDATETIME(),UpdateBy=@U WHERE CompanyID=@C AND LeaveEntitlementPolicyVersionID=@ID AND RowVersion=CONVERT(binary(8),@V,2) AND EffectiveFrom<@From", c, tx);
                 Add(close, "@C", SqlDbType.BigInt, companyId); Add(close, "@ID", SqlDbType.BigInt, versionId.Value); Add(close, "@V", SqlDbType.VarChar, request.RowVersion, 32); Add(close, "@From", SqlDbType.Date, request.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(close, "@U", SqlDbType.BigInt, userId);
                 if (await close.ExecuteNonQueryAsync(token) != 1) return Conflict(new { message = "วันที่เริ่มใช้ต้องใหม่กว่ารายการเดิม และข้อมูลต้องไม่ถูกแก้ไขแล้ว" });
+            }
+            if (request.IsActive)
+            {
+                await using var overlap = new SqlCommand("""
+                    SELECT COUNT(*) FROM dbo.TDTMLeaveEntitlementPolicyVersion WITH (UPDLOCK,HOLDLOCK)
+                    WHERE CompanyID=@C AND LeaveTypeID=@Type AND IsActive=1
+                      AND EffectiveFrom<=COALESCE(@To,CONVERT(date,'99991231',112))
+                      AND (EffectiveTo IS NULL OR EffectiveTo>=@From)
+                    """, c, tx);
+                Add(overlap,"@C",SqlDbType.BigInt,companyId);
+                Add(overlap,"@Type",SqlDbType.BigInt,request.LeaveTypeId);
+                Add(overlap,"@From",SqlDbType.Date,request.EffectiveFrom.ToDateTime(TimeOnly.MinValue));
+                Add(overlap,"@To",SqlDbType.Date,request.EffectiveTo?.ToDateTime(TimeOnly.MinValue));
+                if (Convert.ToInt32(await overlap.ExecuteScalarAsync(token)) > 0)
+                    return Conflict(new { message = "ช่วงวันที่มีผลของเกณฑ์สิทธิ์ซ้ำกัน" });
             }
             await using var insert = new SqlCommand("INSERT dbo.TDTMLeaveEntitlementPolicyVersion(CompanyID,LeaveTypeID,PolicyName,UnitCode,EntitlementQuantity,EligibilityRuleJson,EffectiveFrom,EffectiveTo,IsActive,CreateBy)VALUES(@C,@Type,@Name,@Unit,@Qty,@Rules,@From,@To,@Active,@U)", c, tx);
             Add(insert, "@C", SqlDbType.BigInt, companyId); Add(insert, "@Type", SqlDbType.BigInt, request.LeaveTypeId); Add(insert, "@Name", SqlDbType.NVarChar, name, 200); Add(insert, "@Unit", SqlDbType.VarChar, unit, 10); Add(insert, "@Qty", SqlDbType.Decimal, request.EntitlementQuantity); insert.Parameters["@Qty"].Precision = 18; insert.Parameters["@Qty"].Scale = 4; Add(insert, "@Rules", SqlDbType.NVarChar, rules, -1); Add(insert, "@From", SqlDbType.Date, request.EffectiveFrom.ToDateTime(TimeOnly.MinValue)); Add(insert, "@To", SqlDbType.Date, request.EffectiveTo?.ToDateTime(TimeOnly.MinValue)); Add(insert, "@Active", SqlDbType.Bit, request.IsActive); Add(insert, "@U", SqlDbType.BigInt, userId);

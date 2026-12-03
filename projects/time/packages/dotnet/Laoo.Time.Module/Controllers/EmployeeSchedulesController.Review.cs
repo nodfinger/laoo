@@ -65,7 +65,7 @@ public sealed partial class EmployeeSchedulesController
     }
 
     [HttpGet("employees/{employeeId:long}/review")]
-    public async Task<IActionResult> Review(long employeeId, DateOnly from, DateOnly to, CancellationToken token)
+    public async Task<IActionResult> Review(long employeeId, DateOnly from, DateOnly to, CancellationToken token, bool includeDuty=false)
     {
         if (!Scope(out var company, out _)) return Forbid();
         if (from == default || to < from || to.DayNumber - from.DayNumber > 365)
@@ -77,7 +77,7 @@ public sealed partial class EmployeeSchedulesController
         var sql = """
             WITH Days AS (SELECT @F WorkDate UNION ALL SELECT DATEADD(day,1,WorkDate) FROM Days WHERE WorkDate<@T)
             SELECT D.WorkDate,S.ShiftID,T.ShiftName,S.DayOff,S.SourceName,S.Reason,S.VersionToken,
-            """ + " CASE WHEN " + ClosedPeriod + " THEN 1 ELSE 0 END, Hours.Times,S.RuleCode,S.RuleAnchorDate,S.RuleIntervalDays,S.RuleBoundaries,S.EffectiveFrom,S.EffectiveTo,P.PatternName " +
+            """ + " CASE WHEN " + ClosedPeriod + " THEN 1 ELSE 0 END, Hours.Times,S.RuleCode,S.RuleAnchorDate,S.RuleIntervalDays,S.RuleBoundaries,S.EffectiveFrom,S.EffectiveTo,P.PatternName, " + DutyFlag("@E","D.WorkDate") + " " +
             " FROM Days D CROSS APPLY (SELECT " + EffectiveScheduleSql.Shift + """
              ShiftID,COALESCE(O.IsDayOff,CASE WHEN HD.BranchHolidayID IS NOT NULL THEN CAST(1 AS bit) ELSE RD.IsDayOff END) DayOff,
              CASE WHEN O.IsDayOff=0 AND O.ShiftTemplateID IS NULL THEN N'ยังไม่กำหนด' WHEN O.IsDayOff IS NOT NULL THEN CASE WHEN COALESCE(O.IsWeeklyRoster,CASE WHEN O.Reason=N'จัดเวรรายสัปดาห์' THEN 1 ELSE 0 END)=1 THEN N'จัดเวรรายสัปดาห์' ELSE N'เปลี่ยนกะเฉพาะวัน' END
@@ -96,13 +96,14 @@ public sealed partial class EmployeeSchedulesController
               CASE WHEN R.ScheduledOutDayOffset=1 THEN N' (+1)' END),N', ') WITHIN GROUP (ORDER BY R.SequenceNo) Times
               FROM dbo.TDTMAttendanceSessionRule R WHERE R.CompanyID=@C AND R.ShiftTemplateVersionID=V.ShiftTemplateVersionID AND R.SessionTypeCode='WORK') Hours
             """ + " WHERE " + DutyFlag("@E","D.WorkDate") + """
-            =0 ORDER BY D.WorkDate OPTION (MAXRECURSION 366)
+            =0 OR @IncludeDuty=1 ORDER BY D.WorkDate OPTION (MAXRECURSION 366)
             """;
         await using var cmd = new SqlCommand(sql.Replace("@D","D.WorkDate"), c);
         Add(cmd,"@C",SqlDbType.BigInt,company);
         Add(cmd,"@E",SqlDbType.BigInt,employeeId);
         Add(cmd,"@F",SqlDbType.Date,from.ToDateTime(TimeOnly.MinValue));
         Add(cmd,"@T",SqlDbType.Date,to.ToDateTime(TimeOnly.MinValue));
+        Add(cmd,"@IncludeDuty",SqlDbType.Bit,includeDuty);
         await using var r=await cmd.ExecuteReaderAsync(token);
         var rows=new List<object>();
         while(await r.ReadAsync(token))
@@ -111,7 +112,7 @@ public sealed partial class EmployeeSchedulesController
             DateOnly? Date(int i)=>r.IsDBNull(i)?null:DateOnly.FromDateTime(r.GetDateTime(i));
             rows.Add(new { date=Date(0),shiftId=Value(1),shiftName=Value(2),off=Value(3),source=Value(4),
                 reason=Value(5),version=Value(6)??"",locked=r.GetInt32(7)==1,times=Value(8),
-                rule=Value(9),anchor=Date(10),interval=Value(11),cuts=Value(12),start=Date(13),end=Date(14),pattern=Value(15) });
+                rule=Value(9),anchor=Date(10),interval=Value(11),cuts=Value(12),start=Date(13),end=Date(14),pattern=Value(15),isOnDuty=Convert.ToBoolean(r.GetValue(16)) });
         }
         return Ok(rows);
     }

@@ -249,56 +249,59 @@ class _LeaveBalancePageState extends State<LeaveBalancePage> {
                 ? const Center(child: CircularProgressIndicator())
                 : _items.isEmpty
                 ? const Center(child: Text('ไม่พบข้อมูลสิทธิ์ลา'))
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: LaooWorkspaceDataTable(
-                          tokens: timeUiTokens.workspace,
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: .10),
+                : Padding(
+                    padding: timeUiTokens.cardPadding,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          columns: [
-                            LaooWorkspaceTableColumns.id,
-                            if (!widget.mine)
-                              const DataColumn(label: Text('พนักงาน')),
-                            const DataColumn(label: Text('ประเภทการลา')),
-                            const DataColumn(
-                              label: Text('คงเหลือ'),
-                              numeric: true,
+                          child: LaooWorkspaceDataTable(
+                            tokens: timeUiTokens.workspace,
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: .10),
                             ),
-                          ],
-                          rows: List.generate(_items.length, (index) {
-                            final row = _items[index];
-                            return DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    '${(_page - 1) * timePageSize + index + 1}',
-                                  ),
-                                ),
-                                if (!widget.mine)
+                            columns: [
+                              LaooWorkspaceTableColumns.id,
+                              if (!widget.mine)
+                                const DataColumn(label: Text('พนักงาน')),
+                              const DataColumn(label: Text('ประเภทการลา')),
+                              const DataColumn(
+                                label: Text('คงเหลือ'),
+                                numeric: true,
+                              ),
+                            ],
+                            rows: List.generate(_items.length, (index) {
+                              final row = _items[index];
+                              return DataRow(
+                                cells: [
                                   DataCell(
                                     Text(
-                                      '${row['employeeCode']} — ${row['fullName']}',
+                                      '${(_page - 1) * timePageSize + index + 1}',
                                     ),
                                   ),
-                                DataCell(
-                                  Text(
-                                    '${row['leaveTypeCode']} — ${row['leaveTypeName']}',
+                                  if (!widget.mine)
+                                    DataCell(
+                                      Text(
+                                        '${row['employeeCode']} — ${row['fullName']}',
+                                      ),
+                                    ),
+                                  DataCell(
+                                    Text(
+                                      '${row['leaveTypeCode']} — ${row['leaveTypeName']}',
+                                    ),
                                   ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${row['balance']} ${row['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
+                                  DataCell(
+                                    Text(
+                                      '${row['balance']} ${row['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
+                                    ),
                                   ),
-                                ),
-                              ],
-                            );
-                          }),
+                                ],
+                              );
+                            }),
+                          ),
                         ),
                       ),
                     ),

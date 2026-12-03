@@ -19,7 +19,7 @@ public sealed partial class RotationPatternsController
         var editable = await Can(c,"EDIT",token) && await CrudScreen(c,token)
             && await CompanyMenuAccess.IsAllowedAsync(c,User,"27004","EDIT",token);
         await using var q = new SqlCommand("""
-SELECT A.PeriodStart, COUNT(*) FROM dbo.TDTMPeriodGroupShift A JOIN dbo.TDTMWorkScheduleGroup G ON G.CompanyID=A.CompanyID AND G.WorkScheduleGroupID=A.WorkScheduleGroupID AND G.IsOnDuty=0
+SELECT A.PeriodStart, COUNT(*) FROM dbo.TDTMPeriodGroupShift A JOIN dbo.TDTMWorkScheduleGroup G ON G.CompanyID=A.CompanyID AND G.WorkScheduleGroupID=A.WorkScheduleGroupID AND G.IsOnDuty=0 AND G.IsFixedWeekly=0
 WHERE A.CompanyID=@C AND RotationPatternID=@P GROUP BY PeriodStart
 """,c);
         Add(q,"@C",SqlDbType.BigInt,company);
@@ -41,7 +41,7 @@ SELECT G.WorkScheduleGroupID,G.GroupName,A.ShiftTemplateID,CONVERT(varchar(16),A
 FROM dbo.TDTMWorkScheduleGroup G LEFT JOIN dbo.TDTMPeriodGroupShift A ON A.CompanyID=G.CompanyID AND A.WorkScheduleGroupID=G.WorkScheduleGroupID
  AND A.RotationPatternID=@P AND A.PeriodStart=@F AND A.PeriodEnd=@T
 LEFT JOIN dbo.TDTMShiftTemplate S ON S.CompanyID=G.CompanyID AND S.ShiftTemplateID=A.ShiftTemplateID
-WHERE G.CompanyID=@C AND G.IsOnDuty=0 AND (G.IsActive=1 OR A.WorkScheduleGroupID IS NOT NULL)
+WHERE G.CompanyID=@C AND G.IsOnDuty=0 AND G.IsFixedWeekly=0 AND (G.IsActive=1 OR A.WorkScheduleGroupID IS NOT NULL)
 ORDER BY G.GroupName,G.WorkScheduleGroupID
 """,c);
         BindPeriod(q,company,id,start,end);
@@ -121,7 +121,7 @@ IF EXISTS(SELECT 1 FROM dbo.TDTMPeriodGroupShift WITH(UPDLOCK,HOLDLOCK) WHERE Co
  RETURN; END;
 DECLARE @Old varchar(16)=(SELECT CONVERT(varchar(16),RowVersion,2) FROM dbo.TDTMPeriodGroupShift WITH(UPDLOCK,HOLDLOCK) WHERE CompanyID=@C AND WorkScheduleGroupID=@G AND PeriodStart=@F);
 IF ISNULL(@Old,'')<>ISNULL(@RV,'') BEGIN SELECT N'ข้อมูลถูกแก้ไขแล้ว กรุณาเปิดช่วงวันที่ใหม่'; RETURN; END;
-IF EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A JOIN dbo.TDTMEmployeeAttendancePeriodAssignment E ON E.EmployeeID=A.EmployeeID AND E.CompanyID=A.CompanyID
+IF EXISTS(SELECT 1 FROM dbo.TDTMWorkScheduleGroupAssignment A JOIN dbo.VWTMEffectivePeriodAssignment E ON E.EmployeeID=A.EmployeeID AND E.CompanyID=A.CompanyID
  JOIN dbo.TDTMAttendancePeriod P ON P.CompanyID=@C AND P.AttendancePeriodSchemeID=E.AttendancePeriodSchemeID AND P.PeriodStatusCode='FINALIZED'
  WHERE A.CompanyID=@C AND A.IsActive=1 AND A.WorkScheduleGroupID=@G AND
  (SELECT MAX(d) FROM (VALUES(@F),(A.EffectiveFrom),(E.EffectiveFrom),(P.PeriodStartDate)) V(d)) <=

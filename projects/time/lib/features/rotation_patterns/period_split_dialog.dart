@@ -402,7 +402,7 @@ class _PeriodSplitDialogState extends State<PeriodSplitDialog> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const Text(
-              'กะของแต่ละกลุ่ม',
+              'กะของกลุ่มตารางทำงาน',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             if (widget.editable)
