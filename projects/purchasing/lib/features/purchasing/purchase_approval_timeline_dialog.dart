@@ -110,9 +110,6 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
         .whereType<Map>()
         .toList();
     final history = (data['history'] as List? ?? []).whereType<Map>().toList();
-    final previous = (data['previousRoutes'] as List? ?? [])
-        .whereType<Map>()
-        .toList();
     final primary = Theme.of(context).colorScheme.primary;
     final firstPending = steps.indexWhere((s) => s['decision'] == null);
     Widget meta(String name, String value) => Column(
@@ -204,35 +201,6 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
           ),
         if (steps.isEmpty && future.isEmpty && data['previewNotice'] == null)
           const Text('ไม่มีข้อมูลสายอนุมัติ'),
-        if (previous.isNotEmpty) ...[
-          const Text(
-            'สายอนุมัติรอบก่อน',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          for (var i = 0; i < previous.length; i++)
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: Text('รอบที่ ${i + 1}'),
-              subtitle: Text(date(previous[i]['archivedAt'])),
-              children: [
-                for (final s
-                    in (previous[i]['steps'] as List? ?? []).whereType<Map>())
-                  ListTile(
-                    title: Text(
-                      'ลำดับ ${s['step'] ?? '-'} · ${s['name'] ?? '-'}',
-                    ),
-                    subtitle: Text(label(s['decision'])),
-                  ),
-                for (final f
-                    in (previous[i]['futureSegments'] as List? ?? [])
-                        .whereType<Map>())
-                  ListTile(
-                    title: Text('ขั้นถัดไป ${f['segment'] ?? '-'}'),
-                    subtitle: Text((f['labels'] as List? ?? []).join(', ')),
-                  ),
-              ],
-            ),
-        ],
       ],
     );
     final columns = LayoutBuilder(
@@ -258,7 +226,7 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 740, maxHeight: 850),
+        constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 850),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -307,7 +275,6 @@ class PurchaseApprovalTimelineDialog extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(height: 1, thickness: .6),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Row(

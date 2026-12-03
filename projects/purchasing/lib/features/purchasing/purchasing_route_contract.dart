@@ -5,6 +5,7 @@ abstract final class PurchasingProject {
 }
 
 abstract final class PurchasingMenuCodes {
+  static const performance = '69005';
   static const settings = '69001';
   static const requests = '69002';
   static const responsibleQueue = '69003';
@@ -12,6 +13,7 @@ abstract final class PurchasingMenuCodes {
 }
 
 abstract final class PurchasingRouteNames {
+  static const performance = 'mySystemPurchasePerformance';
   static const settings = 'mySystemPurchaseSettings';
   static const requests = 'mySystemPurchaseScRequest';
   static const responsibleQueue = 'mySystemPurchaseResponsibleQueue';
@@ -19,6 +21,7 @@ abstract final class PurchasingRouteNames {
 }
 
 abstract final class PurchasingRoutePaths {
+  static const performance = '/company/my-system/purchase-performance';
   static const settings = '/company/my-system/purchase-settings';
   static const requests = '/company/my-system/purchase-sc-request';
   static const responsibleQueue =
@@ -29,6 +32,13 @@ abstract final class PurchasingRoutePaths {
 
 abstract final class PurchasingRoutes {
   static const all = <FeatureRouteContract>[
+    FeatureRouteContract(
+      projectCode: PurchasingProject.code,
+      menuCode: PurchasingMenuCodes.performance,
+      screenType: 3,
+      routeName: PurchasingRouteNames.performance,
+      routePath: PurchasingRoutePaths.performance,
+    ),
     FeatureRouteContract(
       projectCode: PurchasingProject.code,
       menuCode: PurchasingMenuCodes.settings,
