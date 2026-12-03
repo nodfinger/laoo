@@ -59,10 +59,8 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
   final _searchFieldKey = GlobalKey();
   double? _searchFieldHeight;
   int? _companyId;
-  int? _divisionId;
-  int? _departmentId;
-  bool? _active;
-  int? _birthMonth;
+  Set<int> _divisions = {}, _departments = {}, _months = {};
+  Set<bool> _statuses = {};
   int _sortColumn = 4;
   bool _sortAscending = true;
   bool _cardMode = false;
@@ -80,8 +78,8 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
         (unit) =>
             unit.unitType == OrganizationUnitTypes.department &&
             (widget.organizationMode != 2 ||
-                _divisionId == null ||
-                unit.parentOrgUnitId == _divisionId),
+                _divisions.isEmpty ||
+                _divisions.contains(unit.parentOrgUnitId)),
       )
       .toList(growable: false);
 
@@ -108,10 +106,10 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
   void initState() {
     super.initState();
     _companyId = controller.companyId;
-    _divisionId = controller.divisionId;
-    _departmentId = controller.departmentId;
-    _active = controller.isActive;
-    _birthMonth = controller.birthMonth;
+    _divisions = controller.divisionIds.toSet();
+    _departments = controller.departmentIds.toSet();
+    _statuses = controller.activeValues.toSet();
+    _months = controller.birthMonths.toSet();
     _search.text = controller.search;
     controller.addListener(_changed);
   }
@@ -139,21 +137,21 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
 
   Future<void> _applyFilters() => controller.applyFilters(
     searchText: _search.text,
-    division: _divisionId,
-    department: _departmentId,
+    divisions: _divisions.toList(),
+    departments: _departments.toList(),
     company: _companyId,
-    active: _active,
-    month: widget.canFilterBirthday ? _birthMonth : null,
+    statuses: _statuses.toList(),
+    months: widget.canFilterBirthday ? _months.toList() : [],
   );
 
   Future<void> _clearFilters() async {
     _search.clear();
     setState(() {
       _companyId = null;
-      _divisionId = null;
-      _departmentId = null;
-      _active = null;
-      _birthMonth = null;
+      _divisions.clear();
+      _departments.clear();
+      _statuses.clear();
+      _months.clear();
     });
     await controller.clearFilters();
   }
@@ -358,68 +356,157 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
             changed: (value) => setState(() => _companyId = value),
           ),
         if (widget.organizationMode == 2)
-          _dropdown<int?>(
-            width: constraints.maxWidth < 180 ? constraints.maxWidth : 180,
-            label: 'ฝ่าย',
-            value: _divisionId,
-            items: _organizationItems(divisions),
-            changed: (value) => setState(() {
-              _divisionId = value;
-              _departmentId = null;
-            }),
-          ),
-        _dropdown<int?>(
-          width: constraints.maxWidth < 180 ? constraints.maxWidth : 180,
-          label: 'แผนก',
-          value: _departmentId,
-          items: _organizationItems(departments),
-          changed: (value) => setState(() => _departmentId = value),
-        ),
-        _dropdown<bool?>(
-          width: constraints.maxWidth < 140 ? constraints.maxWidth : 140,
-          label: 'สถานะ',
-          value: _active,
-          items: const [
-            DropdownMenuItem<bool?>(value: null, child: Text('ทั้งหมด')),
-            DropdownMenuItem<bool?>(value: true, child: Text('เปิดใช้งาน')),
-            DropdownMenuItem<bool?>(value: false, child: Text('ปิดใช้งาน')),
-          ],
-          changed: (value) => setState(() => _active = value),
-        ),
-        if (widget.canFilterBirthday)
-          _dropdown<int?>(
-            width: constraints.maxWidth < 150 ? constraints.maxWidth : 150,
-            label: 'เดือนเกิด',
-            value: _birthMonth,
-            items: [
-              const DropdownMenuItem<int?>(value: null, child: Text('ทั้งหมด')),
-              for (final entry in const [
-                'มกราคม',
-                'กุมภาพันธ์',
-                'มีนาคม',
-                'เมษายน',
-                'พฤษภาคม',
-                'มิถุนายน',
-                'กรกฎาคม',
-                'สิงหาคม',
-                'กันยายน',
-                'ตุลาคม',
-                'พฤศจิกายน',
-                'ธันวาคม',
-              ].asMap().entries)
-                DropdownMenuItem<int?>(
-                  value: entry.key + 1,
-                  child: Text(entry.value),
-                ),
-            ],
-            changed: (value) {
-              setState(() => _birthMonth = value);
-              _applyFilters();
+          _multi<int>(
+            'ฝ่าย',
+            {
+              for (final u in divisions)
+                u.orgUnitId: '${u.unitCode} - ${u.nameTh}',
+            },
+            _divisions,
+            () {
+              _departments.removeWhere(
+                (id) => !departments.any((d) => d.orgUnitId == id),
+              );
             },
           ),
+        _multi<int>('แผนก', {
+          for (final u in departments)
+            u.orgUnitId: '${u.unitCode} - ${u.nameTh}',
+        }, _departments),
+        _multi<bool>('สถานะ', {
+          true: 'เปิดใช้งาน',
+          false: 'ปิดใช้งาน',
+        }, _statuses),
+        if (widget.canFilterBirthday)
+          _multi<int>('เดือนเกิด', {
+            for (final e in const [
+              'มกราคม',
+              'กุมภาพันธ์',
+              'มีนาคม',
+              'เมษายน',
+              'พฤษภาคม',
+              'มิถุนายน',
+              'กรกฎาคม',
+              'สิงหาคม',
+              'กันยายน',
+              'ตุลาคม',
+              'พฤศจิกายน',
+              'ธันวาคม',
+            ].asMap().entries)
+              e.key + 1: e.value,
+          }, _months),
       ],
     ),
   );
+
+  Widget _multi<T>(
+    String label,
+    Map<T, String> options,
+    Set<T> selected, [
+    VoidCallback? afterChange,
+  ]) {
+    return SizedBox(
+      width: 180,
+      child: InkWell(
+        onTap: () async {
+          final next = {...selected};
+          var query = '';
+          final result = await showDialog<Set<T>>(
+            context: context,
+            builder: (dialog) => StatefulBuilder(
+              builder: (context, update) => AlertDialog(
+                title: Text('เลือก$label'),
+                content: SizedBox(
+                  width: 440,
+                  height: 360,
+                  child: Column(
+                    children: [
+                      TextField(
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: 'ค้นหา$label',
+                          prefixIcon: const Icon(Icons.search),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        onChanged: (v) =>
+                            update(() => query = v.trim().toLowerCase()),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView(
+                          children: [
+                            for (final entry in options.entries.where(
+                              (e) => e.value.toLowerCase().contains(query),
+                            ))
+                              Column(
+                                children: [
+                                  CheckboxListTile(
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    title: Text(entry.value),
+                                    value: next.contains(entry.key),
+                                    onChanged: (v) => update(() {
+                                      if (v == true) {
+                                        next.add(entry.key);
+                                      } else {
+                                        next.remove(entry.key);
+                                      }
+                                    }),
+                                  ),
+                                  const Divider(height: .6, thickness: .6),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, <T>{}),
+                    child: const Text('แสดงทั้งหมด'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('ยกเลิก'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialog, next),
+                    child: const Text('เลือก'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (result != null && mounted) {
+            setState(() {
+              selected
+                ..clear()
+                ..addAll(result);
+              afterChange?.call();
+            });
+            await _applyFilters();
+          }
+        },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: const Icon(Icons.arrow_drop_down),
+          ),
+          child: Text(
+            selected.isEmpty
+                ? 'ทั้งหมด'
+                : selected.map((v) => options[v] ?? '').join(', '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+    );
+  }
 
   ButtonStyle get _filterButtonStyle => ButtonStyle(
     minimumSize: WidgetStatePropertyAll(
@@ -439,21 +526,6 @@ class _EmployeeListWorkspaceState extends State<EmployeeListWorkspace> {
       ),
     ),
   );
-
-  List<DropdownMenuItem<int?>> _organizationItems(
-    List<OrganizationUnitRecord> values,
-  ) => [
-    const DropdownMenuItem<int?>(value: null, child: Text('ทั้งหมด')),
-    ...values.map(
-      (unit) => DropdownMenuItem<int?>(
-        value: unit.orgUnitId,
-        child: Text(
-          '${unit.unitCode} - ${unit.nameTh}',
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ),
-  ];
 
   Widget _dropdown<T>({
     required double width,

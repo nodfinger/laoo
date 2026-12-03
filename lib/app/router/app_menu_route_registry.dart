@@ -163,6 +163,7 @@ abstract final class AppMenuRouteRegistry {
       path: PurchasingRoutePaths.requesterFollowUp,
       scope: AppMenuScope.company,
     ),
+    '70001': AppMenuRouteSpec(menuCode: '70001', databaseRouteName: 'mySystemLegalSettings', goRouteName: 'mySystemLegalSettings', path: '/company/my-system/legal-settings', scope: AppMenuScope.company),
     '70002': AppMenuRouteSpec(
       menuCode: '70002',
       databaseRouteName: 'mySystemLegalDocumentRequest',

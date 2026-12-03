@@ -1,4 +1,6 @@
 import 'package:go_router/go_router.dart';
+import '../../features/my_system/legal_settings_page.dart';
+import '../../features/my_system/legal_request_page.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/support/document_number_format/document_number_format_page.dart';
@@ -596,11 +598,12 @@ final List<GoRoute> _placeholderRoutes = [
     name: 'travelDashboard',
     builder: (context, state) => const TravelDashboardPage(),
   ),
+  GoRoute(path: '/company/my-system/legal-settings', name: 'mySystemLegalSettings', builder: (context, state) => const LegalSettingsPage()),
   GoRoute(
     path: '/company/my-system/legal-document-request',
     name: 'mySystemLegalDocumentRequest',
     builder: (context, state) =>
-        const MySystemPlaceholderPage(menuCode: '70002'),
+        const LegalRequestPage(),
   ),
   GoRoute(
     path: '/company/my-system/legal-document-types',

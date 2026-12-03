@@ -104,12 +104,26 @@ ORDER BY Seq, Name;";
         await using var connection = await OpenConnectionAsync(cancellationToken);
         if (!await HasPermissionAsync(connection, "DELETE", cancellationToken, screenCode)) return Forbid();
         var scope = ResolveOwner();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        if (screenCode == LegalDocumentTypesScreenCode && scope.Company.HasValue)
+        {
+            await using var lockCommand = new SqlCommand("DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000; SELECT @result;", connection, transaction);
+            lockCommand.Parameters.AddWithValue("@resource", $"legal-document-group:{scope.Company.Value}:{code.Trim()}");
+            if (Convert.ToInt32(await lockCommand.ExecuteScalarAsync(cancellationToken)) < 0)
+                return Conflict(new { message = "ข้อมูลกำลังถูกแก้ไข กรุณาลองใหม่" });
+            await using var children = new SqlCommand("SELECT COUNT(*) FROM dbo.TDSTLegalDocumentItem WHERE CompanyID=@company AND GroupCode=@code", connection, transaction);
+            children.Parameters.AddWithValue("@company", scope.Company.Value);
+            children.Parameters.Add("@code", SqlDbType.NVarChar, 10).Value = code.Trim();
+            if (Convert.ToInt32(await children.ExecuteScalarAsync(cancellationToken)) > 0)
+                return Conflict(new { message = "กรุณาลบรายการเอกสารในกลุ่มก่อนลบประเภทเอกสาร" });
+        }
         const string sql = "DELETE FROM dbo.TDSTMaster WHERE MasterGroupCode=@GroupCode AND MasterCode=@Code AND OwnerType=@OwnerType AND ISNULL(OwnerPartnerID,0)=ISNULL(@PartnerID,0) AND ISNULL(OwnerCompanyID,0)=ISNULL(@CompanyID,0);";
-        await using var command = new SqlCommand(sql, connection);
+        await using var command = new SqlCommand(sql, connection, transaction);
         AddScope(command, scope);
         command.Parameters.Add("@GroupCode", SqlDbType.NVarChar, 10).Value = groupCode.Trim();
         command.Parameters.Add("@Code", SqlDbType.NVarChar, 10).Value = code.Trim();
         if (await command.ExecuteNonQueryAsync(cancellationToken) == 0) return NotFound();
+        await transaction.CommitAsync(cancellationToken);
         return NoContent();
     }
 
@@ -173,6 +187,10 @@ ORDER BY Seq, Name;";
 
     private async Task<bool> HasPermissionAsync(SqlConnection connection, string action, CancellationToken cancellationToken, string screenCode = ScreenCode)
     {
+        if (screenCode == LegalDocumentTypesScreenCode)
+            return await Laoo.Shared.Contracts.CompanyMenuAccess.IsAllowedForProjectAsync(
+                connection, User, "LAOO_MY", screenCode, action, cancellationToken);
+
         var legacyScreenCode = screenCode == ScreenCode ? LegacyScreenCode : screenCode;
         if (string.Equals(User.FindFirstValue("user_type"), "PARTNER_USER", StringComparison.OrdinalIgnoreCase))
         {

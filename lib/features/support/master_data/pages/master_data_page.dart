@@ -15,6 +15,7 @@ import '../../../../app/theme/workspace_theme_presets.dart';
 import '../../../../core/company_setup/company_setup_controller.dart';
 import '../data/master_data_api.dart';
 import 'simple_master_search_dialog.dart';
+import 'legal_document_items_dialog.dart';
 import '../../../support/presentation/widgets/support_workspace_shell.dart';
 import '../../../profile/data/user_profile_repository.dart';
 
@@ -91,6 +92,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
   ListDisplayPreferences? _displayPreferences;
   final List<_MasterGroup> _groups = [];
   final Map<String, List<_MasterRow>> _rows = {};
+  Map<String, dynamic>? _legalDocumentCounts;
   bool _loading = true;
   bool _canCreate = false;
   bool _canEdit = false;
@@ -206,6 +208,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
           ? _selectedGroup
           : _groups.first.code;
       await _loadRows();
+      if (widget.menuCode == '70003') await _loadLegalDocumentCounts();
       if (mounted) setState(() => _loading = false);
     } catch (error) {
       if (mounted) {
@@ -232,6 +235,18 @@ class _MasterDataPageState extends State<MasterDataPage> {
           ),
         )
         .toList();
+  }
+
+  Future<void> _loadLegalDocumentCounts() async {
+    try {
+      final result = await _displayApi.get('/api/legal-document-items/counts');
+      if (mounted)
+        setState(
+          () => _legalDocumentCounts = Map<String, dynamic>.from(result as Map),
+        );
+    } catch (_) {
+      if (mounted) setState(() => _legalDocumentCounts = null);
+    }
   }
 
   @override
@@ -479,6 +494,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
       }
       rethrow;
     }
+    if (!mounted) return;
     setState(() {
       if (adding) {
         final next = ((_rows[_selectedGroup]?.length ?? 0) + 1)
@@ -491,7 +507,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
           seq: (_rows[_selectedGroup]?.length ?? 0) + 1,
         );
       } else {
-        _editing = row;
+        _editing = widget.menuCode == '70003' ? null : row;
         _isAdding = false;
       }
       _message = 'บันทึกข้อมูลกลุ่ม${_group.name}สำเร็จ';
@@ -832,23 +848,57 @@ class _MasterDataPageState extends State<MasterDataPage> {
                           ),
                         ),
                       );
-                      final searchButton = FilledButton.icon(
-                        onPressed: _applySearch,
-                        icon: const Icon(Icons.search),
-                        label: const Text('ค้นหา'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: accent,
-                          foregroundColor: theme.colorScheme.onPrimary,
-                        ).merge(filterActionHeightStyle(height)),
+                      final searchButton = SizedBox(
+                        height: widget.menuCode == '70003' ? 46 : null,
+                        child: FilledButton.icon(
+                          onPressed: _applySearch,
+                          icon: const Icon(Icons.search),
+                          label: const Text('ค้นหา'),
+                          style:
+                              FilledButton.styleFrom(
+                                backgroundColor: accent,
+                                foregroundColor: theme.colorScheme.onPrimary,
+                              ).merge(
+                                widget.menuCode == '70003'
+                                    ? const ButtonStyle(
+                                        minimumSize: WidgetStatePropertyAll(
+                                          Size(0, 46),
+                                        ),
+                                        maximumSize: WidgetStatePropertyAll(
+                                          Size(double.infinity, 46),
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      )
+                                    : filterActionHeightStyle(height),
+                              ),
+                        ),
                       );
-                      final clearButton = OutlinedButton.icon(
-                        onPressed: _clearFilters,
-                        icon: const Icon(Icons.filter_alt_off_outlined),
-                        label: const Text('ล้าง Filter'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: accent,
-                          side: BorderSide(color: accent),
-                        ).merge(filterActionHeightStyle(height)),
+                      final clearButton = SizedBox(
+                        height: widget.menuCode == '70003' ? 46 : null,
+                        child: OutlinedButton.icon(
+                          onPressed: _clearFilters,
+                          icon: const Icon(Icons.filter_alt_off_outlined),
+                          label: const Text('ล้าง Filter'),
+                          style:
+                              OutlinedButton.styleFrom(
+                                foregroundColor: accent,
+                                side: BorderSide(color: accent),
+                              ).merge(
+                                widget.menuCode == '70003'
+                                    ? const ButtonStyle(
+                                        minimumSize: WidgetStatePropertyAll(
+                                          Size(0, 46),
+                                        ),
+                                        maximumSize: WidgetStatePropertyAll(
+                                          Size(double.infinity, 46),
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      )
+                                    : filterActionHeightStyle(height),
+                              ),
+                        ),
                       );
                       if (compact) {
                         return Column(
@@ -960,7 +1010,9 @@ class _MasterDataPageState extends State<MasterDataPage> {
                               if (!preferences.actionOnRight)
                                 DataCell(
                                   SizedBox(
-                                    width: 100,
+                                    width: widget.menuCode == '70003'
+                                        ? 200
+                                        : 100,
                                     child: _rowActions(context, row),
                                   ),
                                 ),
@@ -969,7 +1021,9 @@ class _MasterDataPageState extends State<MasterDataPage> {
                               if (preferences.actionOnRight)
                                 DataCell(
                                   SizedBox(
-                                    width: 100,
+                                    width: widget.menuCode == '70003'
+                                        ? 200
+                                        : 100,
                                     child: _rowActions(context, row),
                                   ),
                                 ),
@@ -1053,6 +1107,38 @@ class _MasterDataPageState extends State<MasterDataPage> {
             tooltip: 'ไม่มีสิทธิ์ลบ',
             icon: Icon(Icons.lock_outline),
           ),
+        if (widget.menuCode == '70003') ...[
+          IconButton(
+            tooltip: 'รายการเอกสาร',
+            onPressed: () async {
+              await showDialog<void>(
+                context: context,
+                builder: (_) => LegalDocumentItemsDialog(
+                  groupCode: row.code,
+                  groupName: row.name,
+                  canCreate: _canCreate,
+                  canEdit: _canEdit,
+                  canDelete: _canDelete,
+                ),
+              );
+              if (mounted) await _loadLegalDocumentCounts();
+            },
+            icon: Icon(Icons.note_add_outlined, color: accent),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              _legalDocumentCounts == null
+                  ? '—'
+                  : '${_legalDocumentCounts![row.code] ?? 0}',
+              style: TextStyle(color: accent),
+            ),
+          ),
+        ],
       ],
     );
   }

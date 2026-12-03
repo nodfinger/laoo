@@ -7,7 +7,7 @@ public static class PurchaseSpecialApprovalResolver
 {
     public static async Task<IReadOnlyList<ApprovalPositionResolver.Stage>> ResolveAsync(SqlConnection db, SqlTransaction tx,
         long companyId, long claimId, long ownerUserId, SpecialApprovalInstanceStore.Instance instance,
-        int firstStep, CancellationToken token)
+        int firstStep, CancellationToken token, bool legalRequest = false)
     {
         long ownerEmployeeId;
         await using (var owner = new SqlCommand("""
@@ -23,7 +23,10 @@ WHERE UE.CompanyID=@company AND UE.UserID=@user AND UE.IsActive=1;
             if (await reader.ReadAsync(token)) throw new InvalidOperationException("บัญชีผู้จัดทำเชื่อมกับพนักงานหลายคน");
         }
         var earlier = new HashSet<long>();
-        await using (var previous = new SqlCommand("""
+        await using (var previous = new SqlCommand(legalRequest ? """
+SELECT DISTINCT s.EmployeeID FROM dbo.TDSTLegalRequestStep s JOIN dbo.TDSTLegalRequest r ON r.Id=s.RequestID
+WHERE r.CompanyID=@company AND r.Id=@claim AND s.StepNo<@first;
+""" : """
 SELECT DISTINCT EmployeeID FROM dbo.TDSTPurchaseApprovalCandidate
 WHERE CompanyID=@company AND RequestID=@claim AND StepNo<@first;
 """, db, tx))

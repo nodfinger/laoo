@@ -36,6 +36,12 @@ const masterDataDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'shortCode', label: 'รหัสย่อ'),
 ];
 
+const legalRequestDisplayFields = <ListDisplayField>[
+  ListDisplayField(key:'number', label:'เลขที่เอกสาร', requiredVisible:true),
+  ListDisplayField(key:'date', label:'วันที่ขอ'),
+  ListDisplayField(key:'status', label:'สถานะ'),
+];
+
 const travelClaimDisplayFields = <ListDisplayField>[
   ListDisplayField(key: 'number', label: 'เลขที่เอกสาร', requiredVisible: true),
   ListDisplayField(key: 'status', label: 'สถานะ (แสดงก่อนเลขที่เอกสาร)'),

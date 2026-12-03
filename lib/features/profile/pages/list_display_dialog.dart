@@ -18,6 +18,7 @@ const _fields = <String, List<ListDisplayField>>{
   '10008': aiCapabilityDisplayFields,
   '05002': masterDataDisplayFields,
   '66001': travelClaimDisplayFields,
+  '70002': legalRequestDisplayFields,
   '38003': gatePassDisplayFields,
   '43002': intranetContentDisplayFields,
   '43007': intranetBirthdayCardFields,

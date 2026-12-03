@@ -304,7 +304,7 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
           Card(
             child: Row(
               children: [
-                for (final tab in [0, 1, 2, 3])
+                for (final tab in [0, 1, 2, 3, 4])
                   TextButton(
                     onPressed: () => setState(() => selectedTab = tab),
                     style: TextButton.styleFrom(
@@ -318,6 +318,7 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                         'การเข้าถึงข้อมูล',
                         'กำหนดการอนุมัติ',
                         'เวลามาตรฐาน',
+                        'ลำดับข้อมูล',
                       ][tab],
                     ),
                   ),
@@ -368,6 +369,13 @@ class _PurchasingSettingsPageState extends State<PurchasingSettingsPage> {
                       const Text('???????????????????????????????????'),
                 );
               },
+            )
+          else if (selectedTab == 4)
+            SizedBox(
+              height: MediaQuery.sizeOf(context).height.clamp(500.0, 1200.0),
+              child:
+                  purchasingNumberFormatBuilder?.call() ??
+                  const Text('ไม่สามารถเปิดลำดับข้อมูลได้'),
             )
           else if (selectedTab == 3)
             if (!primaryLoading && !primaryLoaded)
