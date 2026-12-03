@@ -503,11 +503,13 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'การเข้าถึงข้อมูล · ${row['name']}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const Divider(),
+                  if (widget.menuCode != '66001') ...[
+                    Text(
+                      'การเข้าถึงข้อมูล · ${row['name']}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const Divider(),
+                  ],
                   if (worker && row['hasOverride'] != true)
                     const Text('ยังไม่ได้กำหนดสิทธิ์ฝ่ายดำเนินงาน'),
                   AbsorbPointer(
@@ -616,7 +618,6 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Divider(thickness: .6),
                   Wrap(
                     alignment: WrapAlignment.end,
                     spacing: 8,

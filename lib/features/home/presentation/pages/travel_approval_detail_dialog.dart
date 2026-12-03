@@ -440,30 +440,6 @@ class _TravelApprovalDetailDialogState
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          OutlinedButton.icon(
-                            onPressed: () => showDialog<void>(
-                              context: context,
-                              builder: (_) => TravelEmployeeHistoryDialog(
-                                api: widget.api,
-                                claimId: (widget.summary['id'] as num).toInt(),
-                                openDetail: (context, item) => showDialog<void>(
-                                  context: context,
-                                  builder: (_) => TravelApprovalDetailDialog(
-                                    api: widget.api,
-                                    summary: {
-                                      'ownerName': widget.summary['ownerName'],
-                                      'department':
-                                          widget.summary['department'],
-                                      ...item,
-                                    },
-                                    readOnly: true,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            icon: const Icon(Icons.history),
-                            label: const Text('ตรวจสอบประวัติ'),
-                          ),
                           if (widget.readOnly &&
                               widget.summary['canResume'] == true)
                             OutlinedButton(
@@ -506,6 +482,29 @@ class _TravelApprovalDetailDialogState
                       runSpacing: 8,
                       alignment: WrapAlignment.end,
                       children: [
+                        OutlinedButton.icon(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => TravelEmployeeHistoryDialog(
+                              api: widget.api,
+                              claimId: (widget.summary['id'] as num).toInt(),
+                              openDetail: (context, item) => showDialog<void>(
+                                context: context,
+                                builder: (_) => TravelApprovalDetailDialog(
+                                  api: widget.api,
+                                  summary: {
+                                    'ownerName': widget.summary['ownerName'],
+                                    'department': widget.summary['department'],
+                                    ...item,
+                                  },
+                                  readOnly: true,
+                                ),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.history),
+                          label: const Text('ตรวจสอบประวัติ'),
+                        ),
                         if (!widget.readOnly)
                           FilledButton(
                             onPressed: canDecide ? () => decide(true) : null,
@@ -856,13 +855,6 @@ class _TravelApprovalDetailDialogState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!image)
-                      Text(
-                        '${f['name']}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
                     Text(
                       'กดเพื่อดูตัวอย่าง',
                       style: Theme.of(context).textTheme.bodySmall,

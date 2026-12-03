@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>กำหนดความรับผิดชอบ · เบิกค่าเดินทาง</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f7fa; color: #27332f; font: 16px Tahoma, sans-serif; }
+  main { max-width: 1500px; margin: auto; padding: 16px; }
+  .caption, .panel, .tabs { background: white; border-radius: 4px; }
+  .caption { padding: 22px; font-size: 22px; }
+  .tabs { display: flex; gap: 4px; overflow-x: auto; margin-top: 12px; }
+  .tab { padding: 16px; white-space: nowrap; color: #1494a2; }
+  .tab.active { background: #e4f4f5; border-radius: 4px; }
+  .layout { display: grid; grid-template-columns: minmax(280px, 40%) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  .panel { padding: 18px; align-self: start; }
+  h2 { font-size: 18px; font-weight: normal; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid #d1dadd; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  .unit { border: 0; border-bottom: 1px solid #e0e7e8; background: white; width: 100%; padding: 15px 12px; display: flex; justify-content: space-between; text-align: left; color: inherit; }
+  .unit.selected { background: #e4f4f5; color: #087c89; }
+  .status { color: #657a80; font-size: 14px; }
+  .status.set { color: #087c89; }
+  .selected-name { margin-bottom: 18px; color: #64767a; }
+  .selected-name span { color: #087c89; background: #e4f4f5; padding: 5px 9px; border-radius: 4px; }
+  label.field { position: relative; display: block; border: 1px solid #d0dfe1; border-radius: 4px; margin-top: 18px; }
+  label.field > span { position: absolute; left: 12px; top: -10px; padding: 0 5px; background: white; color: #1394a2; font-size: 14px; }
+  .field button { width: 100%; padding: 14px; background: transparent; color: #27332f; text-align: left; border: 0; display: flex; justify-content: space-between; }
+  .departments { margin-top: 18px; }
+  .department { display: flex; gap: 12px; align-items: center; padding: 14px 4px; border-bottom: 1px solid #e0e7e8; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: #1494a2; }
+  .actions { display: flex; justify-content: flex-end; border-top: 1px solid #d1dadd; margin-top: 16px; padding-top: 16px; }
+  .save { background: #1494a2; color: white; border: 0; border-radius: 4px; padding: 12px 20px; }
+  dialog { width: min(480px, 90vw); border: 0; border-radius: 4px; padding: 20px; box-shadow: 0 8px 28px #0003; }
+  dialog::backdrop { background: #0007; }
+  dialog input { width: 100%; border: 1px solid #c9d7d9; border-radius: 4px; padding: 12px; margin-bottom: 10px; }
+  dialog .choice { width: 100%; background: white; border: 0; border-bottom: 1px solid #e0e7e8; padding: 12px; text-align: left; }
+  dialog .close { margin-top: 14px; background: white; border: 1px solid #aebdbf; border-radius: 4px; padding: 10px 18px; float: right; }
+  #message { color: #087c89; margin-right: auto; align-self: center; }
+  @media(max-width: 700px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body><main>
+  <div class="caption">กำหนดค่าระบบ</div>
+  <nav class="tabs" aria-label="แท็บกำหนดค่าระบบ"><div class="tab active">กำหนดความรับผิดชอบ</div><div class="tab">ข้อมูลทั่วไป</div><div class="tab">อัตราค่าน้ำมัน/กม./ประเภทรถ</div><div class="tab">อัตราค่าห้องพัก</div><div class="tab">การเข้าถึงข้อมูล</div><div class="tab">กำหนดการอนุมัติ</div></nav>
+  <div class="layout">
+    <section class="panel"><h2>ฝ่ายและแผนกผู้ขอ</h2><div id="units"></div></section>
+    <section class="panel"><h2>ฝ่าย / แผนกที่รับผิดชอบ</h2><div class="selected-name">กำหนดสำหรับ <span id="unit-name"></span></div>
+      <label class="field"><span>ฝ่ายที่รับผิดชอบ</span><button type="button" id="select-division"><span id="division-name">เลือกฝ่าย</span><span aria-hidden="true">⌕</span></button></label>
+      <div class="departments">แผนกที่รับผิดชอบ<div id="departments"></div></div>
+      <div class="actions"><span id="message" role="status"></span><button class="save" id="save" type="button">บันทึก</button></div>
+    </section>
+  </div>
+</main>
+<dialog id="picker"><h2>เลือกฝ่ายที่รับผิดชอบ</h2><input id="search" type="search" placeholder="ค้นหาฝ่าย"><div id="choices"></div><button class="close" type="button" id="close">ปิด</button></dialog>
+<script>
+  const requesterUnits = ['ฝ่ายพัฒนาธุรกิจ', 'ฝ่ายวิศวกรรม', 'ฝ่ายการเงิน', 'Information', 'ฝ่ายบริหาร'];
+  const allUnits = 'ทุกฝ่าย';
+  const divisions = {'ฝ่ายการเงิน': ['การเงิน', 'บัญชี'], 'ฝ่ายบริหาร': ['ธุรการ', 'บริหาร'], 'Information': ['IT']};
+  const saved = {};
+  let selected = requesterUnits[0], division = null, departments = new Set();
+  const units = document.querySelector('#units'), unitName = document.querySelector('#unit-name');
+  const divisionName = document.querySelector('#division-name'), departmentList = document.querySelector('#departments');
+  const message = document.querySelector('#message'), picker = document.querySelector('#picker');
+  function renderUnits() {
+    units.replaceChildren();
+    [allUnits, ...requesterUnits].forEach(name => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = `unit${name === selected ? ' selected' : ''}`;
+      const nameLabel = document.createElement('span'); nameLabel.textContent = name;
+      const state = document.createElement('span'); state.className = `status${saved[name] ? ' set' : ''}`; state.textContent = name === allUnits ? 'กำหนดพร้อมกัน' : saved[name] ? 'กำหนดแล้ว' : 'ยังไม่กำหนด';
+      button.append(nameLabel, state); button.onclick = () => { selected = name; const item = saved[name]; division = item?.division ?? null; departments = new Set(item?.departments ?? []); message.textContent = ''; render(); }; units.append(button);
+    });
+  }
+  function render() {
+    renderUnits(); unitName.textContent = selected; divisionName.textContent = division ?? 'เลือกฝ่าย'; departmentList.replaceChildren();
+    if (!division) { const empty = document.createElement('p'); empty.className = 'status'; empty.textContent = 'เลือกฝ่ายเพื่อแสดงแผนก'; departmentList.append(empty); return; }
+    divisions[division].forEach(name => { const label = document.createElement('label'); label.className = 'department'; const input = document.createElement('input'); input.type = 'checkbox'; input.checked = departments.has(name); input.onchange = () => input.checked ? departments.add(name) : departments.delete(name); const text = document.createElement('span'); text.textContent = name; label.append(input, text); departmentList.append(label); });
+  }
+  function renderChoices(query = '') { const choices = document.querySelector('#choices'); choices.replaceChildren(); Object.keys(divisions).filter(name => name.toLowerCase().includes(query.toLowerCase())).forEach(name => { const button = document.createElement('button'); button.type = 'button'; button.className = 'choice'; button.textContent = name; button.onclick = () => { if (division !== name) { division = name; departments.clear(); } picker.close(); message.textContent = ''; render(); }; choices.append(button); }); }
+  document.querySelector('#select-division').onclick = () => { renderChoices(); picker.showModal(); };
+  document.querySelector('#search').oninput = event => renderChoices(event.target.value);
+  document.querySelector('#close').onclick = () => picker.close();
+  document.querySelector('#save').onclick = () => { if (!division) { message.textContent = 'กรุณาเลือกฝ่ายที่รับผิดชอบ'; return; } const targets = selected === allUnits ? requesterUnits : [selected]; targets.forEach(name => { saved[name] = {division, departments: [...departments]}; }); message.textContent = selected === allUnits ? 'บันทึกตัวอย่างสำหรับทุกฝ่ายแล้ว' : 'บันทึกตัวอย่างแล้ว'; renderUnits(); };
+  render();
+</script></body></html>

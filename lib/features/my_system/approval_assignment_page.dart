@@ -15,8 +15,13 @@ import 'approval_ending_dialog.dart';
 import 'post_approval_events_dialog.dart';
 
 class ApprovalAssignmentPage extends StatefulWidget {
-  const ApprovalAssignmentPage({super.key, this.embedded = false});
+  const ApprovalAssignmentPage({
+    super.key,
+    this.embedded = false,
+    this.menuCode,
+  });
   final bool embedded;
+  final String? menuCode;
   @override
   State<ApprovalAssignmentPage> createState() => _ApprovalAssignmentPageState();
 }
@@ -485,7 +490,11 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
         rows = (data['rows'] as List)
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
-            .where((row) => !widget.embedded || row['project'] == 'ระบบจัดซื้อ')
+            .where(
+              (row) => widget.menuCode != null
+                  ? row['code'].toString() == widget.menuCode
+                  : !widget.embedded || row['project'] == 'ระบบจัดซื้อ',
+            )
             .toList();
         patterns = (data['patterns'] as List)
             .whereType<Map>()
@@ -882,12 +891,6 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
                       ),
                     ),
                     const SizedBox(height: LaooLayout.cardSpacing),
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        'ค่าการเปิด–ปิดจะนำไปใช้เมื่อเชื่อมขั้นตอนอนุมัติของแต่ละเมนูแล้ว',
-                      ),
-                    ),
                   ],
                   Expanded(
                     child: Card(

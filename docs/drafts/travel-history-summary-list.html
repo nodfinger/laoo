@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตัวอย่างสรุปประวัติการเบิก</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; background: #eff2f3; color: #26332f; font-family: Tahoma, sans-serif; font-size: 16px; }
+    .dialog { max-width: 1320px; margin: auto; background: white; border-radius: 4px; box-shadow: 0 4px 18px #0002; }
+    header { padding: 20px 24px; border-bottom: 1px solid #d4ddda; font-size: 22px; }
+    main { padding: 22px 24px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .range { display: flex; align-items: center; gap: 12px; }
+    button { font: inherit; border: 1px solid #9aa9a4; border-radius: 4px; background: white; color: #18715d; padding: 10px 14px; }
+    .total { padding: 10px 16px; border: 1px solid #b3d9ce; border-radius: 4px; background: #e6f4ef; text-align: right; }
+    .total strong { display: block; color: #18715d; font-size: 20px; font-weight: normal; }
+    .tabs { display: flex; gap: 8px; margin-top: 20px; border-bottom: 1px solid #d4ddda; }
+    .tabs button { border: 0; border-radius: 4px 4px 0 0; }
+    .tabs .active { background: #e6f4ef; color: #18715d; border-bottom: 2px solid #18715d; }
+    .note { margin: 14px 0; color: #66736e; font-size: 14px; }
+    .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .group { border: 1px solid #cbdad5; border-radius: 4px; overflow: hidden; }
+    summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; background: #edf6f3; color: #18715d; cursor: pointer; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: '⌄'; font-size: 20px; }
+    details[open] summary { border-bottom: 1px solid #cbdad5; }
+    details[open] summary::after { content: '⌃'; }
+    .item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid #e5ebe8; }
+    .item:last-child { border-bottom: 0; }
+    .amount { color: #18715d; background: #e6f4ef; padding: 4px 9px; border-radius: 4px; white-space: nowrap; }
+    .percent { color: #18715d; font-size: 14px; white-space: nowrap; }
+    .graphs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .graph-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .graph-options { border: 1px solid #cbdad5; border-radius: 4px; padding: 12px; }
+    .graph-options-title { color: #18715d; margin-bottom: 8px; }
+    .graph-option { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid #e5ebe8; cursor: pointer; }
+    .graph-option:last-child { border-bottom: 0; }
+    .graph-option input { accent-color: #18715d; width: 17px; height: 17px; margin: 0; }
+    .graph-card { border: 1px solid #cbdad5; border-radius: 4px; padding: 14px; }
+    .graph-card h2 { margin: 0 0 12px; color: #18715d; font-size: 16px; font-weight: normal; }
+    .graph-row { margin: 10px 0; }
+    .graph-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+    .bar-track { height: 10px; background: #e6f4ef; border-radius: 3px; overflow: hidden; }
+    .bar { height: 100%; background: #18715d; }
+    [hidden] { display: none !important; }
+    .recent { margin-top: 24px; border-bottom: 1px solid #d4ddda; padding-bottom: 10px; font-size: 18px; }
+    footer { text-align: right; padding: 18px 24px; }
+    @media (max-width: 700px) { body { padding: 8px; } main { padding: 16px; } .range { flex-wrap: wrap; } .item { flex-wrap: wrap; } .groups, .graphs, .graph-layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<div class="dialog">
+  <header>ตรวจสอบประวัติการเบิก</header>
+  <main>
+    <div class="top"><div class="range"><span>วันที่ขอเบิก</span><button type="button">01/01/2026 – 03/12/2026</button></div><div class="total">รวมเงินทั้งสิ้น<strong>9,600 บาท</strong></div></div>
+    <div class="tabs"><button class="active" type="button" id="summary-tab">สรุปข้อมูล</button><button type="button" id="graph-tab">กราฟ</button></div>
+    <p class="note">สรุปยอดตามเอกสารในช่วงที่เลือก · ทุกสถานะ · ไม่รวมเอกสารปัจจุบัน</p>
+    <div class="groups">
+      <details class="group"><summary>ประจำเดือน</summary><div class="item"><span>2569-11</span><span class="amount">9,600 บาท</span></div></details>
+      <details class="group"><summary>ประจำเดือน · จำนวนครั้ง</summary><div class="item"><span>2569-11</span><span class="amount">10 ครั้ง</span></div></details>
+      <details class="group"><summary>ตามวัตถุประสงค์</summary><div class="item"><span>อบรมการใช้ระบบ</span><span class="amount">8,800 บาท</span></div><div class="item"><span>ทดสอบระบบ</span><span class="amount">800 บาท</span></div></details>
+      <details class="group"><summary>สถานที่ปฏิบัติงาน</summary><div class="item"><span>โรงงานอัมพวา</span><span class="amount">9,600 บาท</span></div></details>
+      <details class="group"><summary>ประเภทค่าใช้จ่าย</summary><div class="item"><span>ค่าน้ำมัน / ค่าเดินทาง</span><span class="amount">8,800 บาท</span></div><div class="item"><span>ค่าทางด่วน</span><span class="amount">480 บาท</span></div><div class="item"><span>ค่าจอดรถ</span><span class="amount">320 บาท</span></div><div class="item"><span>ค่าที่พัก</span><span class="amount">0 บาท</span></div><div class="item"><span>ค่าพาหนะสาธารณะ</span><span class="amount">0 บาท</span></div></details>
+    </div>
+    <div class="graph-layout" id="graph-layout" hidden>
+      <aside class="graph-options" aria-label="เลือกกราฟที่แสดง"><div class="graph-options-title">กราฟที่แสดง</div><div id="graph-options"></div></aside>
+      <div class="graphs" id="graphs"></div>
+    </div>
+    <div class="recent">รายการที่ผ่านมา (10 รายการ)</div>
+  </main>
+  <footer><button type="button">ปิด</button></footer>
+</div>
+<script>
+  const groups = document.querySelector('.groups');
+  const graphs = document.querySelector('#graphs');
+  const graphLayout = document.querySelector('#graph-layout');
+  const graphOptions = document.querySelector('#graph-options');
+  const summaryTab = document.querySelector('#summary-tab');
+  const graphTab = document.querySelector('#graph-tab');
+  for (const group of groups.querySelectorAll('details')) {
+    const items = [...group.querySelectorAll('.item')];
+    const values = items.map(item => Number(item.querySelector('.amount').textContent.replace(/[^0-9.]/g, '')));
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const card = document.createElement('section');
+    card.className = 'graph-card';
+    const heading = document.createElement('h2');
+    heading.textContent = group.querySelector('summary').textContent;
+    card.append(heading);
+    const option = document.createElement('label');
+    option.className = 'graph-option';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = true;
+    checkbox.addEventListener('change', () => { card.hidden = !checkbox.checked; });
+    const optionLabel = document.createElement('span');
+    optionLabel.textContent = heading.textContent;
+    option.append(checkbox, optionLabel);
+    graphOptions.append(option);
+    items.forEach((item, index) => {
+      const ratio = total > 0 ? values[index] / total * 100 : 0;
+      const percentage = `${new Intl.NumberFormat('th-TH', { maximumFractionDigits: 1 }).format(ratio)}%`;
+      const badge = document.createElement('span');
+      badge.className = 'percent';
+      badge.textContent = `(${percentage})`;
+      item.append(badge);
+      const row = document.createElement('div');
+      row.className = 'graph-row';
+      const label = document.createElement('div');
+      label.className = 'graph-label';
+      label.append(item.firstElementChild.cloneNode(true), item.querySelector('.amount').cloneNode(true), badge.cloneNode(true));
+      const track = document.createElement('div');
+      track.className = 'bar-track';
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.width = `${ratio}%`;
+      track.append(bar);
+      row.append(label, track);
+      card.append(row);
+    });
+    graphs.append(card);
+  }
+  function selectTab(showGraph) {
+    groups.hidden = showGraph;
+    graphLayout.hidden = !showGraph;
+    summaryTab.classList.toggle('active', !showGraph);
+    graphTab.classList.toggle('active', showGraph);
+  }
+  summaryTab.addEventListener('click', () => selectTab(false));
+  graphTab.addEventListener('click', () => selectTab(true));
+</script>
+</body>
+</html>

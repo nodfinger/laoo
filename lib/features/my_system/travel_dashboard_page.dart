@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../app/theme/laoo_design_tokens.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/app_auth_controller.dart';
 import '../../core/widgets/chart_display_preferences.dart';
@@ -22,12 +23,20 @@ class TravelDashboardPage extends StatefulWidget {
 class _TravelDashboardPageState extends State<TravelDashboardPage> {
   final api = ApiClient();
   final prefs = SharedPreferencesAsync();
-  final keys = ['division', 'department', 'employee', 'route', 'vehicle'];
+  final keys = [
+    'division',
+    'department',
+    'employee',
+    'route',
+    'non_flat_route',
+    'vehicle',
+  ];
   final labels = const {
     'division': 'ฝ่าย',
     'department': 'แผนก',
     'employee': 'พนักงาน',
     'route': 'เส้นทางเหมาจ่าย',
+    'non_flat_route': 'เส้นทางไม่เหมาจ่าย',
     'vehicle': 'ประเภทรถ',
   };
   final selections = <String, Set<String>>{
@@ -47,10 +56,12 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
   late List<String> order;
   List<TravelDashboardRow> all = [];
   bool loading = true, failed = false, filtersOpen = true;
+  bool groupGraph = false;
+  String groupChartMode = 'horizontal';
+  final selectedGroups = <String>{'employee'};
   DateTimeRange? dateRange;
   int top = 10;
   int graphColumns = 2;
-  String? selectedStatus;
   static const statusLabels = <String, String>{
     'DRAFT': 'ฉบับร่าง',
     'PENDING': 'รออนุมัติ',
@@ -69,6 +80,7 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
   @override
   void initState() {
     super.initState();
+    dateRange = _currentMonth();
     order = List.of(keys);
     userDefaultChartModeNotifier.addListener(_chartDefaultChanged);
     _load();
@@ -105,7 +117,10 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
     try {
       final response = await api.get('/api/company/travel-claims/dashboard');
       final items = (response['items'] as List).cast<Map<String, dynamic>>();
-      final rows = items.map(TravelDashboardRow.fromJson).toList();
+      final rows = items
+          .map(TravelDashboardRow.fromJson)
+          .where((row) => row.status == 'APPROVED')
+          .toList();
       if (mounted) {
         setState(() {
           all = rows;
@@ -174,6 +189,7 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
     'department' => r.department,
     'employee' => r.employee,
     'route' => r.route,
+    'non_flat_route' => r.route,
     'vehicle' => r.vehicle,
     'type' => r.flatFare ? 'เหมาจ่าย' : 'ตามระยะทาง',
     _ => '',
@@ -281,13 +297,70 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
     if (result == true && mounted) setState(() => selections[key] = pending);
   }
 
-  Future<void> _date() async {
+  DateTimeRange _currentMonth() {
     final now = DateTime.now();
-    final result = await showDateRangePicker(
+    return DateTimeRange(
+      start: DateTime(now.year, now.month),
+      end: DateTime(now.year, now.month + 1, 0),
+    );
+  }
+
+  Future<void> _date() async {
+    DateTime? start = dateRange?.start;
+    DateTime? end = dateRange?.end;
+    final result = await showDialog<DateTimeRange>(
       context: context,
-      firstDate: DateTime(now.year - 10),
-      lastDate: DateTime(now.year + 2),
-      initialDateRange: dateRange,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('เลือกช่วงวันที่เดินทาง'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  start == null
+                      ? 'เลือกวันที่เริ่มต้น'
+                      : end == null
+                      ? 'เลือกวันที่สิ้นสุด'
+                      : '${DateFormat('dd/MM/yyyy').format(start!)} – ${DateFormat('dd/MM/yyyy').format(end!)}',
+                ),
+                CalendarDatePicker(
+                  initialDate: start ?? DateTime.now(),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(9998, 12, 31),
+                  onDateChanged: (value) => update(() {
+                    if (start == null || end != null) {
+                      start = value;
+                      end = null;
+                    } else if (value.isBefore(start!)) {
+                      end = start;
+                      start = value;
+                    } else {
+                      end = value;
+                    }
+                  }),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('ยกเลิก'),
+            ),
+            TextButton(
+              onPressed: start == null || end == null
+                  ? null
+                  : () => Navigator.pop(
+                      context,
+                      DateTimeRange(start: start!, end: end!),
+                    ),
+              child: const Text('เลือก'),
+            ),
+          ],
+        ),
+      ),
     );
     if (result != null && mounted) setState(() => dateRange = result);
   }
@@ -459,7 +532,11 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
   }
 
   Widget _card(String key, List<TravelDashboardRow> rows) {
-    final scoped = key == 'route' ? rows.where((r) => r.flatFare) : rows;
+    final scoped = switch (key) {
+      'route' => rows.where((r) => r.flatFare),
+      'non_flat_route' => rows.where((r) => !r.flatFare),
+      _ => rows,
+    };
     final ranked = rankTravelAmounts(scoped, (r) => value(r, key), top);
     return Card(
       key: ValueKey(key),
@@ -477,7 +554,7 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                   Expanded(
                     child: Text(
                       'สรุป${labels[key]}',
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
                   IconButton(
@@ -497,6 +574,7 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                     icon: const Icon(Icons.arrow_downward, size: 20),
                   ),
                   DropdownButton<String>(
+                    style: Theme.of(context).textTheme.bodyMedium,
                     value: normalizeChartMode(
                       modes[key] ?? userDefaultChartModeNotifier.value,
                     ),
@@ -558,12 +636,90 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
     );
   }
 
+  Widget _groupSummary(List<TravelDashboardRow> rows, String selectedGroup) {
+    final scoped = switch (selectedGroup) {
+      'route' => rows.where((row) => row.flatFare),
+      'non_flat_route' => rows.where((row) => !row.flatFare),
+      _ => rows,
+    };
+    final entries = rankTravelAmounts(
+      scoped,
+      (row) => value(row, selectedGroup),
+      scoped.length,
+    );
+    if (groupGraph) {
+      return Container(
+        constraints: const BoxConstraints(maxWidth: 470),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('สรุป${labels[selectedGroup]}'),
+            _graph(entries, groupChartMode),
+            if (groupChartMode != 'horizontal')
+              for (var i = 0; i < entries.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.square,
+                        size: 12,
+                        color: groupChartMode == 'circle'
+                            ? Colors.primaries[i % Colors.primaries.length]
+                            : Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(entries[i].key)),
+                      Text(NumberFormat('#,##0.##').format(entries[i].value)),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        headingRowColor: WidgetStatePropertyAll(
+          Theme.of(context).colorScheme.primary.withValues(alpha: .12),
+        ),
+        columns: [
+          DataColumn(label: Text(labels[selectedGroup]!)),
+          const DataColumn(label: Text('จำนวนเอกสาร'), numeric: true),
+          const DataColumn(label: Text('ยอดรวม (บาท)'), numeric: true),
+        ],
+        rows: [
+          for (final entry in entries)
+            DataRow(
+              cells: [
+                DataCell(Text(entry.key)),
+                DataCell(
+                  Text(
+                    '${scoped.where((row) => value(row, selectedGroup).trim() == entry.key).length}',
+                  ),
+                ),
+                DataCell(Text(NumberFormat('#,##0.##').format(entry.value))),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _sectionHeader(String title, String key) => InkWell(
     onTap: () => setState(() {
       if (!collapsed.add(key)) collapsed.remove(key);
     }),
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           Expanded(
@@ -588,57 +744,11 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
     _savePrefs();
   }
 
-  Widget _statusCard(String? code, List<TravelDashboardRow> rows) {
-    final count = code == null
-        ? rows.length
-        : rows.where((r) => r.status == code).length;
-    final colors = Theme.of(context).colorScheme;
-    final active = selectedStatus == code;
-    return InkWell(
-      onTap: () => setState(() => selectedStatus = code),
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: active
-              ? colors.primaryContainer.withValues(alpha: .45)
-              : colors.surface,
-          border: Border.all(
-            color: active ? colors.primary : colors.outlineVariant,
-            width: active ? 1.5 : .6,
-          ),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(code == null ? 'ทั้งหมด' : statusLabels[code] ?? code),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Text(
-                  '$count',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                const Text('เอกสาร'),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final allRows = filtered.where((r) => r.status == 'APPROVED').toList();
     final rows = allRows;
-    final listedRows = selectedStatus == null
-        ? allRows
-        : allRows.where((r) => r.status == selectedStatus).toList();
+    final listedRows = allRows;
     final total = rows.fold<double>(0, (a, b) => a + b.total);
     return SupportWorkspaceShell(
       pageTitle: 'Dashboard เบิกค่าเดินทาง',
@@ -654,11 +764,12 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
               ),
             )
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(LaooLayout.cardMargin),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Card(
+                    margin: EdgeInsets.zero,
                     child: ListTile(
                       title: const WorkspacePageTitle(
                         title: 'Dashboard เบิกค่าเดินทาง',
@@ -678,14 +789,24 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                       ),
                     ),
                   ),
-                  if (filtersOpen)
+                  if (filtersOpen) ...[
+                    const SizedBox(height: 8),
                     Card(
+                      margin: EdgeInsets.zero,
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            OutlinedButton(
+                              onPressed: _date,
+                              child: Text(
+                                dateRange == null
+                                    ? 'ช่วงวันที่เดินทาง'
+                                    : 'วันที่เดินทาง: ${DateFormat('dd/MM/yyyy').format(dateRange!.start)} – ${DateFormat('dd/MM/yyyy').format(dateRange!.end)}',
+                              ),
+                            ),
                             for (final k in [
                               'division',
                               'department',
@@ -701,19 +822,11 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                                 ),
                               ),
                             OutlinedButton(
-                              onPressed: _date,
-                              child: Text(
-                                dateRange == null
-                                    ? 'ช่วงวันที่เดินทาง'
-                                    : '${DateFormat('dd/MM/yyyy').format(dateRange!.start)} – ${DateFormat('dd/MM/yyyy').format(dateRange!.end)}',
-                              ),
-                            ),
-                            OutlinedButton(
                               onPressed: () => setState(() {
                                 for (final s in selections.values) {
                                   s.clear();
                                 }
-                                dateRange = null;
+                                dateRange = _currentMonth();
                               }),
                               child: const Text('ล้างตัวกรอง'),
                             ),
@@ -721,271 +834,229 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                         ),
                       ),
                     ),
+                  ],
                   const SizedBox(height: 8),
                   Card(
+                    margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _sectionHeader(
-                            'ภาพรวมเอกสารตามสถานะ',
-                            'section_status',
-                          ),
-                          if (!collapsed.contains('section_status')) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'แสดงสถานะที่มีข้อมูลตามตัวกรอง',
-                              style: Theme.of(context).textTheme.bodySmall,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Text(
+                              'สรุปค่าเดินทางที่อนุมัติแล้ว',
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                            const SizedBox(height: 10),
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final count = constraints.maxWidth < 600
-                                    ? 2
-                                    : constraints.maxWidth < 1000
-                                    ? 3
-                                    : 5;
-                                final width =
-                                    ((constraints.maxWidth - (count - 1) * 12) /
-                                            count)
-                                        .clamp(0.0, 190.0);
-                                return Wrap(
-                                  spacing: 12,
-                                  runSpacing: 12,
-                                  children: [
+                          ),
+                          Text(
+                            'ยอดเงินและกราฟคิดเฉพาะเอกสารอนุมัติแล้ว',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final count = constraints.maxWidth < 600
+                                  ? 1
+                                  : constraints.maxWidth < 950
+                                  ? 2
+                                  : 4;
+                              final width =
+                                  (constraints.maxWidth - (count - 1) * 12) /
+                                  count;
+                              return Wrap(
+                                spacing: 12,
+                                runSpacing: 12,
+                                children: [
+                                  for (final p in [
+                                    (
+                                      'ยอดรวม',
+                                      '${NumberFormat('#,##0.##').format(total)} บาท',
+                                    ),
+                                    ('เอกสาร', '${rows.length} รายการ'),
+                                    (
+                                      'พนักงาน',
+                                      '${rows.map((r) => r.employee).toSet().length} คน',
+                                    ),
+                                    (
+                                      'เฉลี่ยต่อเอกสาร',
+                                      '${NumberFormat('#,##0.##').format(rows.isEmpty ? 0 : total / rows.length)} บาท',
+                                    ),
+                                  ])
                                     SizedBox(
                                       width: width,
-                                      child: _statusCard(null, allRows),
+                                      child: Card(
+                                        margin: EdgeInsets.zero,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          side: BorderSide(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.outlineVariant,
+                                            width: .6,
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(18),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(p.$1),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                p.$2,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleLarge
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                    for (final code in statusLabels.keys)
-                                      if (allRows.any((r) => r.status == code))
-                                        SizedBox(
-                                          width: width,
-                                          child: _statusCard(code, allRows),
-                                        ),
-                                    for (final code
-                                        in allRows.map((r) => r.status).toSet())
-                                      if (!statusLabels.containsKey(code))
-                                        SizedBox(
-                                          width: width,
-                                          child: _statusCard(code, allRows),
-                                        ),
-                                  ],
-                                );
-                              },
-                            ),
-                          ],
+                                ],
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Card(
+                    margin: EdgeInsets.zero,
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _sectionHeader(
-                            'สรุปค่าเดินทางที่อนุมัติแล้ว',
-                            'section_summary',
-                          ),
-                          if (!collapsed.contains('section_summary')) ...[
-                            Text(
-                              'ยอดเงินและกราฟคิดเฉพาะเอกสารอนุมัติแล้ว',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 8),
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final count = constraints.maxWidth < 600
-                                    ? 1
-                                    : constraints.maxWidth < 950
-                                    ? 2
-                                    : 4;
-                                final width =
-                                    (constraints.maxWidth - (count - 1) * 12) /
-                                    count;
-                                return Wrap(
-                                  spacing: 12,
-                                  runSpacing: 12,
-                                  children: [
-                                    for (final p in [
-                                      (
-                                        'ยอดรวม',
-                                        '${NumberFormat('#,##0.##').format(total)} บาท',
+                          _sectionHeader('สรุปตามกลุ่ม', 'section_groups'),
+                          if (!collapsed.contains('section_groups')) ...[
+                            const Divider(),
+                            Row(
+                              children: [
+                                for (final graph in [false, true])
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      border: Border(
+                                        bottom: BorderSide(
+                                          color: groupGraph == graph
+                                              ? Theme.of(
+                                                  context,
+                                                ).colorScheme.primary
+                                              : Colors.transparent,
+                                          width: 3,
+                                        ),
                                       ),
-                                      ('เอกสาร', '${rows.length} รายการ'),
-                                      (
-                                        'พนักงาน',
-                                        '${rows.map((r) => r.employee).toSet().length} คน',
-                                      ),
-                                      (
-                                        'เฉลี่ยต่อเอกสาร',
-                                        '${NumberFormat('#,##0.##').format(rows.isEmpty ? 0 : total / rows.length)} บาท',
-                                      ),
-                                    ])
-                                      SizedBox(
-                                        width: width,
-                                        child: Card(
-                                          margin: EdgeInsets.zero,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                            side: BorderSide(
-                                              color: Theme.of(
+                                    ),
+                                    child: TextButton(
+                                      onPressed: () =>
+                                          setState(() => groupGraph = graph),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: groupGraph == graph
+                                            ? Theme.of(
                                                 context,
-                                              ).colorScheme.outlineVariant,
-                                              width: .6,
-                                            ),
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(18),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(p.$1),
-                                                const SizedBox(height: 8),
-                                                Text(
-                                                  p.$2,
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .titleLarge
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
+                                              ).colorScheme.primary
+                                            : Theme.of(
+                                                context,
+                                              ).colorScheme.onSurfaceVariant,
                                       ),
-                                  ],
-                                );
-                              },
+                                      child: Text(graph ? 'กราฟ' : 'ตาราง'),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _sectionHeader(
-                            'เปรียบเทียบค่าเดินทาง',
-                            'section_charts',
-                          ),
-                          if (!collapsed.contains('section_charts')) ...[
-                            const SizedBox(height: 12),
+                            const Divider(height: 1),
+                            const SizedBox(height: 16),
+                            if (groupGraph) ...[
+                              SizedBox(
+                                width: 220,
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: groupChartMode,
+                                  decoration: const InputDecoration(
+                                    labelText: 'รูปแบบกราฟ',
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.all(
+                                        Radius.circular(4),
+                                      ),
+                                    ),
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: 'horizontal',
+                                      child: Text('แท่งแนวนอน'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'vertical',
+                                      child: Text('แท่งแนวตั้ง'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'circle',
+                                      child: Text('วงกลม'),
+                                    ),
+                                  ],
+                                  onChanged: (value) {
+                                    if (value != null)
+                                      setState(() => groupChartMode = value);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final key in [
+                                  'employee',
+                                  'division',
+                                  'department',
+                                  'route',
+                                  'non_flat_route',
+                                  'vehicle',
+                                ])
+                                  OutlinedButton(
+                                    onPressed: () => setState(() {
+                                      if (!selectedGroups.add(key)) {
+                                        selectedGroups.remove(key);
+                                      }
+                                    }),
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor:
+                                          selectedGroups.contains(key)
+                                          ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                                .withValues(alpha: .12)
+                                          : null,
+                                    ),
+                                    child: Text(labels[key]!),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
                             Wrap(
                               spacing: 12,
                               runSpacing: 12,
-                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                SizedBox(
-                                  width: 180,
-                                  child: DropdownButtonFormField<int>(
-                                    initialValue: top,
-                                    decoration: const InputDecoration(
-                                      labelText: 'จำนวนอันดับ',
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(4),
-                                        ),
-                                      ),
-                                    ),
-                                    items: [
-                                      for (final n in [5, 10, 20])
-                                        DropdownMenuItem(
-                                          value: n,
-                                          child: Text('$n อันดับ'),
-                                        ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v != null) setState(() => top = v);
-                                    },
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 180,
-                                  child: DropdownButtonFormField<int>(
-                                    initialValue: graphColumns,
-                                    decoration: const InputDecoration(
-                                      labelText: 'กราฟต่อแถว',
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(4),
-                                        ),
-                                      ),
-                                    ),
-                                    items: [
-                                      for (final n in [2, 3, 4])
-                                        DropdownMenuItem(
-                                          value: n,
-                                          child: Text('$n กราฟ'),
-                                        ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setState(() => graphColumns = v);
-                                        _savePrefs();
-                                      }
-                                    },
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 200,
-                                  child: DropdownButtonFormField<String>(
-                                    key: ValueKey(
-                                      'all-chart-mode-${_allChartMode ?? 'mixed'}',
-                                    ),
-                                    initialValue: _allChartMode,
-                                    isExpanded: true,
-                                    decoration: const InputDecoration(
-                                      labelText: 'รูปแบบกราฟ',
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(4),
-                                        ),
-                                      ),
-                                    ),
-                                    hint: const Text('แตกต่างกัน'),
-                                    items: [
-                                      for (final mode in chartModes.keys)
-                                        DropdownMenuItem(
-                                          value: mode,
-                                          child: chartModeLabel(mode),
-                                        ),
-                                    ],
-                                    onChanged: (value) {
-                                      if (value == null) return;
-                                      setState(() {
-                                        for (final key in keys) {
-                                          modes[key] = value;
-                                        }
-                                      });
-                                      _savePrefs();
-                                    },
-                                  ),
-                                ),
-                                for (final k in hidden)
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      setState(() => hidden.remove(k));
-                                      _savePrefs();
-                                    },
-                                    icon: const Icon(Icons.visibility_outlined),
-                                    label: Text('แสดง${labels[k]}'),
-                                  ),
+                                for (final key in [
+                                  'employee',
+                                  'division',
+                                  'department',
+                                  'route',
+                                  'non_flat_route',
+                                  'vehicle',
+                                ])
+                                  if (selectedGroups.contains(key))
+                                    _groupSummary(rows, key),
                               ],
                             ),
                           ],
@@ -994,35 +1065,15 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  if (!collapsed.contains('section_charts'))
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final count = ((constraints.maxWidth + 12) / 332)
-                            .floor()
-                            .clamp(1, graphColumns);
-                        final width =
-                            (constraints.maxWidth - (count - 1) * 12) / count;
-                        return Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            for (final k in order.where(
-                              (k) => !hidden.contains(k),
-                            ))
-                              SizedBox(width: width, child: _card(k, rows)),
-                          ],
-                        );
-                      },
-                    ),
-                  const SizedBox(height: 16),
                   Card(
+                    margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _sectionHeader(
-                            'รายการเอกสาร · ${selectedStatus == null ? 'ทุกสถานะ' : statusLabels[selectedStatus] ?? selectedStatus}',
+                            'รายการเอกสาร · อนุมัติแล้ว',
                             'section_documents',
                           ),
                           if (!collapsed.contains('section_documents')) ...[
@@ -1058,6 +1109,15 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                                           ),
                                           Text(
                                             '${r.route} · ${statusLabels[r.status] ?? r.status}',
+                                          ),
+                                          Text(
+                                            'สถานที่: ${r.workPlace.isEmpty ? '-' : r.workPlace}',
+                                          ),
+                                          Text(
+                                            'วัตถุประสงค์: ${r.purpose.isEmpty ? '-' : r.purpose}',
+                                          ),
+                                          Text(
+                                            'วันที่เดินทาง: ${CompanyDateFormatter.formatDateByYearFormat(r.startDate, companySetupController.current?.yearFormat ?? 'AD')}${r.startTime.isEmpty ? '' : ' ${r.startTime.substring(0, 5)}'} – ${CompanyDateFormatter.formatDateByYearFormat(r.endDate ?? r.startDate, companySetupController.current?.yearFormat ?? 'AD')}${r.endTime.isEmpty ? '' : ' ${r.endTime.substring(0, 5)}'}',
                                           ),
                                         ],
                                       ),
@@ -1099,12 +1159,6 @@ class _TravelDashboardPageState extends State<TravelDashboardPage> {
                                                   ),
                                             ),
                                             child: const Text('ดูประวัติ'),
-                                          ),
-                                          TextButton(
-                                            onPressed: () => _details([
-                                              r,
-                                            ], 'รายละเอียดเอกสาร'),
-                                            child: const Text('ดูรายละเอียด'),
                                           ),
                                         ],
                                       ),

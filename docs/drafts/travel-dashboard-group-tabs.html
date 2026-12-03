@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard เบิกค่าเดินทาง</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7f9; color: #263238; font: 16px Tahoma, sans-serif; }
+    button { font: inherit; cursor: pointer; }
+    main { max-width: 1500px; margin: auto; padding: 16px; }
+    .card { background: white; border-radius: 4px; margin-bottom: 8px; padding: 20px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    h2 { font-size: 18px; font-weight: 400; margin: 0; }
+    .muted { color: #6b7890; font-size: 14px; }
+    .filters, .groups, .metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .button { border: 1px solid #a4b2b3; border-radius: 4px; background: white; color: #0099a9; padding: 14px 18px; }
+    .button.active { background: #e1f1f3; }
+    .metric { flex: 1 1 190px; border: 1px solid #d9e1e3; border-radius: 4px; padding: 16px; }
+    .metric strong { display: block; font-size: 24px; margin-top: 8px; }
+    .section-title { padding-bottom: 15px; border-bottom: 1px solid #cdd8da; }
+    .tabs { display: flex; border-bottom: 1px solid #cdd8da; margin-top: 12px; }
+    .tab { border: 0; background: none; color: #718098; padding: 14px 20px; border-bottom: 3px solid transparent; }
+    .tab.active { color: #0099a9; border-bottom-color: #0099a9; }
+    .table-scroll { overflow-x: auto; margin-top: 16px; }
+    table { border-collapse: collapse; width: 100%; min-width: 620px; text-align: left; }
+    th, td { padding: 16px 20px; border-bottom: 1px solid #d5dfe1; }
+    th { background: #e3f2f4; color: #0099a9; }
+    td:last-child, th:last-child { text-align: right; }
+    .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .chart { border: 1px solid #d5dfe1; border-radius: 4px; padding: 16px; }
+    .chart-row { margin-top: 16px; }
+    .chart-label { display: flex; justify-content: space-between; gap: 8px; }
+    .track { height: 5px; background: #d8edef; margin-top: 8px; }
+    .bar { height: 100%; background: #169ba8; }
+    [hidden] { display: none !important; }
+    @media (max-width: 800px) { .charts { grid-template-columns: 1fr; } main { padding: 8px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card"><h1>▦ &nbsp;Dashboard เบิกค่าเดินทาง &nbsp;☆</h1><div class="muted">ภาพรวมตามสิทธิ์การเข้าถึงและสายผู้บังคับบัญชา</div></div>
+  <div class="card"><div class="filters"><button class="button">วันที่เดินทาง: 01/11/2026 – 15/12/2026</button><button class="button">ฝ่าย: ทั้งหมด</button><button class="button">แผนก: ทั้งหมด</button><button class="button">พนักงาน: ทั้งหมด</button><button class="button">ประเภท: ทั้งหมด</button><button class="button">เส้นทางเหมาจ่าย: ทั้งหมด</button><button class="button">ประเภทรถ: ทั้งหมด</button><button class="button">ล้างตัวกรอง</button></div></div>
+  <div class="card"><h2>สรุปค่าเดินทางที่อนุมัติแล้ว</h2><p class="muted">ยอดเงินและกราฟคิดเฉพาะเอกสารอนุมัติแล้ว</p><div class="metrics"><div class="metric">ยอดรวม<strong>3,700 บาท</strong></div><div class="metric">เอกสาร<strong>4 รายการ</strong></div><div class="metric">พนักงาน<strong>3 คน</strong></div><div class="metric">เฉลี่ยต่อเอกสาร<strong>925 บาท</strong></div></div></div>
+  <section class="card">
+    <div class="section-title"><h2>สรุปตามกลุ่ม</h2></div>
+    <div class="tabs" role="tablist"><button class="tab active" role="tab" aria-selected="true" data-tab="table">ตาราง</button><button class="tab" role="tab" aria-selected="false" data-tab="graph">กราฟ</button></div>
+    <div class="groups" id="groups"></div>
+    <div id="table-view" class="table-scroll"><table><thead><tr><th id="group-heading">พนักงาน</th><th>จำนวนเอกสาร</th><th>ยอดรวม (บาท)</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div id="graph-view" hidden><div class="charts"><div class="chart"><h2 id="chart-heading">สรุปพนักงาน</h2><div id="chart-rows"></div></div></div></div>
+  </section>
+  <section class="card"><div class="section-title"><h2>รายการเอกสาร · อนุมัติแล้ว</h2></div><p>OI26120001<br>วันที่จัดทำ: 03/12/2026 · IT / อริศรา<br>พระราม 2 – โรงงานอัมพวา · อนุมัติแล้ว<br>สถานที่: โรงงานอัมพวา<br>วัตถุประสงค์: อบรมการใช้ระบบ<br>วันที่เดินทาง: 03/12/2026 08:30 – 03/12/2026 17:00</p></section>
+</main>
+<script>
+const groups = {
+  'พนักงาน': [['อริศรา', 2, 2600], ['พรพิสุทธิ์', 1, 800], ['อ้อย', 1, 300]],
+  'ฝ่าย': [['Information', 3, 3400], ['ฝ่ายการเงิน', 1, 300]],
+  'แผนก': [['IT', 3, 3400], ['บัญชี', 1, 300]],
+  'เส้นทางเหมาจ่าย': [['พระราม 2 – โรงงานอัมพวา', 3, 3400]],
+  'เส้นทางไม่เหมาจ่าย': [['กรุงเทพฯ – นครปฐม', 1, 300]],
+  'ประเภทรถ': [['รถยนต์-ดีเซล', 3, 3400], ['มอเตอร์ไซค์', 1, 300]]
+};
+let selected = 'พนักงาน';
+const fmt = n => n.toLocaleString('th-TH');
+function render() {
+  document.getElementById('groups').innerHTML = Object.keys(groups).map(name => `<button class="button ${name === selected ? 'active' : ''}" data-group="${name}">${name}</button>`).join('');
+  document.getElementById('group-heading').textContent = selected;
+  document.getElementById('rows').innerHTML = groups[selected].map(([name, count, total]) => `<tr><td>${name}</td><td>${count}</td><td>${fmt(total)}</td></tr>`).join('');
+  document.getElementById('chart-heading').textContent = 'สรุป' + selected;
+  const max = Math.max(...groups[selected].map(row => row[2]));
+  document.getElementById('chart-rows').innerHTML = groups[selected].map(([name, count, total]) => `<div class="chart-row"><div class="chart-label"><span>${name}</span><span>${fmt(total)} บาท</span></div><div class="track"><div class="bar" style="width:${total / max * 100}%"></div></div></div>`).join('');
+}
+document.getElementById('groups').addEventListener('click', e => { if (e.target.dataset.group) { selected = e.target.dataset.group; render(); } });
+document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(tab => { const active = tab === button; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', active); });
+  document.getElementById('table-view').hidden = button.dataset.tab !== 'table';
+  document.getElementById('graph-view').hidden = button.dataset.tab !== 'graph';
+}));
+render();
+</script>
+</body>
+</html>

@@ -13,16 +13,22 @@ class TravelDashboardRow {
     required this.total,
     this.status = 'APPROVED',
     this.claimDate,
+    this.endDate,
     this.purpose = '',
+    this.workPlace = '',
+    this.startTime = '',
+    this.endTime = '',
   });
 
   final int id;
   final String number, division, department, employee, vehicle, route;
   final DateTime startDate;
+  final DateTime? endDate;
   final DateTime? claimDate;
   final bool flatFare;
   final String status;
   final String purpose;
+  final String workPlace, startTime, endTime;
   final double total;
 
   factory TravelDashboardRow.fromJson(Map<String, dynamic> json) {
@@ -32,6 +38,7 @@ class TravelDashboardRow {
       id: (json['id'] as num).toInt(),
       number: (json['number'] ?? '').toString(),
       startDate: DateTime.parse(json['startDate'].toString()),
+      endDate: DateTime.tryParse('${json['endDate'] ?? ''}'),
       division: (json['division'] ?? '').toString(),
       department: (json['department'] ?? '').toString(),
       employee: nickname.isEmpty ? name : '$name ($nickname)',
@@ -42,6 +49,9 @@ class TravelDashboardRow {
       status: (json['status'] ?? 'DRAFT').toString(),
       claimDate: DateTime.tryParse('${json['claimDate'] ?? ''}'),
       purpose: (json['purpose'] ?? '').toString(),
+      workPlace: (json['workPlace'] ?? '').toString(),
+      startTime: (json['startTime'] ?? '').toString(),
+      endTime: (json['endTime'] ?? '').toString(),
     );
   }
 }
@@ -69,6 +79,8 @@ class TravelDashboardFilter {
       row.startDate.month,
       row.startDate.day,
     );
+    final end = row.endDate ?? row.startDate;
+    final lastDay = DateTime(end.year, end.month, end.day);
     return contains(divisions, row.division) &&
         contains(departments, row.department) &&
         contains(employees, row.employee) &&
@@ -76,7 +88,7 @@ class TravelDashboardFilter {
         contains(routes, row.route) &&
         contains(types, row.flatFare ? 'เหมาจ่าย' : 'ตามระยะทาง') &&
         (from == null ||
-            !day.isBefore(DateTime(from!.year, from!.month, from!.day))) &&
+            !lastDay.isBefore(DateTime(from!.year, from!.month, from!.day))) &&
         (to == null || !day.isAfter(DateTime(to!.year, to!.month, to!.day)));
   }
 }
