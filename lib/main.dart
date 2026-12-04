@@ -1,5 +1,6 @@
 import 'features/my_system/approval_assignment_page.dart' as purchase_approval_settings;
 import 'features/my_system/menu_data_access_page.dart' as purchase_access;
+import 'features/my_system/travel_responsibility_settings.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'features/profile/pages/user_profile_dialog.dart'
@@ -796,6 +797,9 @@ void main() {
   );
   configureTimeFeatureHost(
     _buildMeetingWorkspaceShell,
+    responsibilitySettingsBuilder: (_) => const TravelResponsibilitySettings(
+      apiPath: '/api/time/system-settings/responsibility',
+    ),
     apiClientFactory: ApiClient.new,
     apiClientDisposer: (client) => (client as ApiClient).dispose(),
     errorText: (error) =>
