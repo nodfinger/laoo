@@ -6,6 +6,7 @@
 *{box-sizing:border-box}body{margin:0;background:#f6f7f9}main{max-width:1250px;margin:auto;padding:16px}nav,header,footer,.tools,.fields{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 nav,section,dialog{background:white;border-radius:5px}nav,section{padding:16px;margin-bottom:10px}button,input,select{font:inherit}button,select,input:not([type=checkbox]){background:white;color:inherit;border:1px solid var(--line);border-radius:4px;padding:8px 12px}button{cursor:pointer;color:var(--accent)}button[aria-current=page],.primary{background:var(--accent);color:white}button:disabled{opacity:.45;cursor:default}input{accent-color:var(--accent)}h1,h2,h3,p{margin:0}h1,h2{font-size:21px}h3{font-size:16px}header{justify-content:space-between}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{text-align:left;padding:12px;border-bottom:.6px solid var(--line)}th,.badge,.preview{background:var(--tint)}.badge{padding:3px 8px;border-radius:4px;font-size:14px}.week{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:18px}.day{text-align:center;background:var(--tint);padding:10px;border-radius:4px}.off{background:#fbe9ea;color:#ad262a}dialog{border:0;padding:0;width:min(850px,94vw);color:inherit;max-height:92vh}dialog::backdrop{background:#0007}dialog header,footer{padding:14px 20px;border-bottom:.6px solid var(--line)}footer{justify-content:flex-end;border-top:.6px solid var(--line)}.body{padding:18px 20px;overflow:auto;max-height:65vh}.fields{margin:12px 0}.fields label{display:grid;gap:5px}.group{display:block;padding:10px 0;border-bottom:.6px solid var(--line)}.preview{padding:14px;border-radius:4px;margin:14px 0;white-space:pre-line}small{color:#646c67}.tools{margin:12px 0}#notice{color:#225f42}[hidden]{display:none!important}@media(max-width:650px){.week{grid-template-columns:repeat(4,1fr)}th,td{padding:8px}.body{padding:12px}}
 .period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.period-fields label{position:relative;padding-top:8px}.period-fields span{position:absolute;top:-4px;left:10px;background:white;padding:0 5px;color:var(--accent);font-size:14px}.period-fields input,.period-fields select{width:100%;min-height:46px}#cutLabel{grid-column:1/-1}#preview::first-line{font-weight:bold}@media(max-width:520px){.period-fields{grid-template-columns:1fr}}
+.group-picker{border:1px solid var(--line);border-radius:4px;padding:12px;margin:12px 0 18px}.group-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.group-picker input[type=search]{width:100%;margin-top:10px}.group-list{max-height:170px;overflow:auto}.group-list label{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:.6px solid var(--line)}.group-list label:last-child{border-bottom:0}.group-list input{width:18px;height:18px}
 </style>
 <main><nav aria-label="เมนู"><button id="weeklyNav">รอบการลงเวลา</button><button id="periodNav">กำหนดงวดคำนวณ</button><button id="calcNav">คำนวณเวลาทำงาน</button><small>ต้นแบบ HTML · ข้อมูลจำลอง</small></nav>
 <section id="settings"><header><h1 id="caption"></h1><button id="assign" class="primary">กำหนดรอบคำนวณ</button></header><div class="scroll" id="content"></div><p id="notice" role="status"></p></section>
@@ -16,6 +17,7 @@ nav,section,dialog{background:white;border-radius:5px}nav,section{padding:16px;m
 <p id="calcPreview" class="preview" aria-live="polite"></p><button class="primary" id="calculate">ทดลองคำนวณ</button><p id="calcResult" role="status"></p></section></main>
 <dialog id="popup"><form id="editor"><header><h2 id="title"></h2><button type="button" id="cross" aria-label="ปิด">×</button></header><div class="body">
 <div id="week" class="week"></div>
+<div class="group-picker"><div class="group-heading"><h3>เลือกกลุ่มตารางทำงาน</h3><span class="badge" id="groupCount">เลือกแล้ว 0 กลุ่ม</span></div><input type="search" id="groupSearch" placeholder="⌕  ค้นหาชื่อกลุ่ม"><div class="group-list" id="groupList"></div><small id="groupEmpty" hidden>ไม่พบกลุ่มตารางทำงานประเภทคงที่</small></div>
 <h3 id="periodHeading">รอบคำนวณเวลา</h3><div class="fields period-fields"><label><span id="dateLabel"></span><input required type="date" id="effective"></label><label id="schemeLabel"><span>รูปแบบงวด</span><select id="scheme"><option value="monthly">ตัดงวดรายเดือน</option><option value="half">แบ่งครึ่งเดือน</option><option value="custom">กำหนดวันที่เอง</option></select></label><label id="cutLabel"><span>วันที่ตัดงวด</span><select id="cut"></select></label></div>
 <div id="custom"><div id="ranges"></div><button type="button" id="add">เพิ่มงวด</button></div><div class="preview" id="preview" aria-live="polite"></div></div>
 <footer><button type="button" id="close">ปิด</button><button class="primary" id="save"></button></footer></form></dialog>
@@ -23,6 +25,21 @@ nav,section,dialog{background:white;border-radius:5px}nav,section{padding:16px;m
 const $=id=>document.getElementById(id);
 let assignment=null;
 let weekly=true;
+const groups=[{id:1,name:'สำนักงานโรงงาน-1',fixed:true},{id:2,name:'สำนักงานโรงงาน-2',fixed:true},{id:3,name:'สำนักงานกรุงเทพฯ',fixed:true},{id:4,name:'ผลิตกลุ่มที่ 1',fixed:false},{id:5,name:'เข้าเวร',fixed:false}];
+let selectedGroups=new Set();
+function renderGroups(){
+  const term=$('groupSearch').value.trim().toLowerCase();
+  const visible=groups.filter(group=>group.fixed&&group.name.toLowerCase().includes(term));
+  $('groupList').replaceChildren();
+  for(const group of visible){
+    const label=document.createElement('label'),checkbox=document.createElement('input'),name=document.createElement('span');
+    checkbox.type='checkbox';checkbox.checked=selectedGroups.has(group.id);name.textContent=group.name;
+    checkbox.onchange=()=>{if(checkbox.checked)selectedGroups.add(group.id);else selectedGroups.delete(group.id);$('groupCount').textContent='เลือกแล้ว '+selectedGroups.size+' กลุ่ม'};
+    label.append(checkbox,name);$('groupList').append(label);
+  }
+  $('groupCount').textContent='เลือกแล้ว '+selectedGroups.size+' กลุ่ม';$('groupEmpty').hidden=visible.length>0;
+}
+$('groupSearch').oninput=renderGroups;
 const fmt=s=>s.split('-').reverse().join('/');
 const iso=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
 const weekdays=['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];
@@ -69,7 +86,8 @@ function update(){
 }
 function openEditor(){
   const prior=assignment;
-  $('week').hidden=!weekly;
+  $('week').hidden=true;
+  selectedGroups=new Set(prior?.groups||[]);$('groupSearch').value='';renderGroups();
   $('title').textContent='กำหนดรอบคำนวณเวลาทำงาน';
   $('dateLabel').textContent='วันที่เริ่มใช้';
   $('cut').value=prior?.cut||'25';
@@ -83,7 +101,7 @@ $('editor').oninput=update;
 $('editor').onsubmit=e=>{
   e.preventDefault();update();if($('save').disabled)return;
   const date=$('effective').value;
-  assignment={mode:$('scheme').value,cut:$('cut').value,name:$('scheme').value==='monthly'?'ตัดงวดรายเดือน วันที่ '+$('cut').value:$('scheme').selectedOptions[0].text,effective:date,rows:getPeriods()};
+  assignment={groups:[...selectedGroups],mode:$('scheme').value,cut:$('cut').value,name:$('scheme').value==='monthly'?'ตัดงวดรายเดือน วันที่ '+$('cut').value:$('scheme').selectedOptions[0].text,effective:date,rows:getPeriods()};
   $('popup').close();render();$('notice').textContent='บันทึกรอบคำนวณแล้ว';
 };
 $('weeklyNav').onclick=()=>{weekly=true;$('notice').textContent='';render()};

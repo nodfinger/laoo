@@ -14,7 +14,7 @@ namespace LaooTimeModule.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/time/system-settings")]
-public sealed class TimeSystemSettingsController(IConfiguration configuration)
+public sealed partial class TimeSystemSettingsController(IConfiguration configuration)
     : ControllerBase
 {
     private const string MenuCode = "28002";

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบกำหนดค่าระบบเวลา</title>
+  <style>
+    :root { --primary:#673ab7; --soft:#f1ecf8; --border:#e5dfec; --text:#202826; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#f6f7f9; color:var(--text); font:16px Tahoma,sans-serif; }
+    main { padding:16px; max-width:1600px; margin:auto; }
+    .card { background:#fff; border-radius:4px; padding:16px; margin-bottom:8px; }
+    .caption { display:flex; align-items:center; gap:12px; min-height:68px; }
+    .caption h1 { margin:0; font-size:21px; flex:1; }
+    .icon { color:var(--primary); font-size:24px; }
+    button,select,input { font:inherit; }
+    button { cursor:pointer; }
+    .primary,.outline { border:1px solid var(--primary); border-radius:4px; padding:0 16px; min-height:48px; font-weight:600; }
+    .primary { background:var(--primary); color:white; }
+    .outline { background:white; color:var(--primary); }
+    .workspace { padding:0; overflow:hidden; min-height:600px; }
+    .tabs { display:flex; overflow-x:auto; border-bottom:1px solid var(--border); }
+    .tab { white-space:nowrap; background:white; border:0; border-bottom:3px solid transparent; padding:18px 20px; min-height:60px; color:#505a56; }
+    .tab[aria-selected="true"] { color:var(--primary); border-bottom-color:var(--primary); font-weight:600; }
+    .panel { padding:20px 16px; }
+    .panel[hidden] { display:none; }
+    .section { border:1px solid var(--border); border-radius:4px; padding:18px 16px; margin-bottom:12px; }
+    h2 { font-size:18px; margin:0 0 20px; }
+    h3 { font-size:16px; margin:0 0 14px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:24px 12px; }
+    .field { position:relative; }
+    .field label { position:absolute; top:-10px; left:12px; padding:0 5px; background:#fff; color:var(--primary); font-size:14px; }
+    select,input { width:100%; height:50px; padding:8px 12px; border:1px solid var(--border); border-radius:4px; background:white; color:var(--text); }
+    :focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+    .help { margin:7px 0 0; color:#69736f; font-size:13px; }
+    .description { color:#65706b; font-size:14px; margin:-12px 0 20px; }
+    .columns { display:grid; grid-template-columns:minmax(240px,1fr) minmax(300px,1.5fr); gap:12px; }
+    .list-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:54px; padding:10px 12px; border-bottom:1px solid var(--border); }
+    .list-row:last-child { border-bottom:0; }
+    .list-row.selected { background:var(--soft); }
+    .list-row button { border:0; background:transparent; padding:0; color:inherit; text-align:left; flex:1; }
+    .badge { background:var(--soft); color:var(--primary); border-radius:4px; padding:5px 8px; font-size:13px; }
+    .actions { display:flex; justify-content:flex-end; margin-top:16px; }
+    .check { display:flex; align-items:center; gap:10px; min-height:46px; }
+    .check input { width:20px; height:20px; accent-color:var(--primary); }
+    .notice { color:#65706b; font-size:13px; margin:0 0 14px; }
+    .responsibility-columns { display:grid; grid-template-columns:minmax(240px,1fr) minmax(300px,1fr); gap:40px; }
+    .responsibility-heading { font-size:16px; font-weight:400; padding:0 0 12px; margin:0 0 8px; border-bottom:1px solid var(--border); }
+    .responsibility-columns .list-row { min-height:61px; padding:12px 20px; }
+    .division-picker { width:100%; display:flex; justify-content:space-between; align-items:center; background:white; border:1px solid var(--border); border-radius:4px; padding:0 12px; min-height:50px; font:inherit; color:#65706b; }
+    dialog { width:min(480px,calc(100vw - 32px)); border:0; border-radius:4px; padding:0; box-shadow:0 12px 36px #0004; color:var(--text); }
+    dialog::backdrop { background:#0008; }
+    .dialog-header,.dialog-body,.dialog-footer { padding:16px; }
+    .dialog-header { border-bottom:1px solid var(--border); }
+    .dialog-header h2 { margin:0; }
+    .dialog-list { max-height:300px; overflow:auto; margin-top:10px; }
+    .dialog-footer { display:flex; justify-content:flex-end; border-top:1px solid var(--border); }
+    .table-scroll { width:100%; overflow-x:auto; }
+    table { border-collapse:collapse; width:100%; min-width:1100px; }
+    th,td { padding:14px 10px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
+    th { background:var(--soft); color:var(--primary); font-size:14px; }
+    .table-action { background:transparent; border:0; color:var(--primary); padding:6px; font-size:18px; }
+    .table-scroll select { width:130px; height:40px; }
+    .table-scroll input[type="checkbox"] { width:20px; height:20px; accent-color:var(--primary); }
+    @media(max-width:700px) { main { padding:8px; } .columns,.responsibility-columns { grid-template-columns:1fr; } .responsibility-columns { gap:20px; } .tab { padding:16px 12px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="card caption"><span class="icon" aria-hidden="true">⚙</span><h1>กำหนดค่าระบบเวลา</h1><span class="icon" aria-hidden="true">☆</span></header>
+  <div class="card workspace">
+    <nav class="tabs" role="tablist" aria-label="กำหนดค่าระบบเวลา">
+      <button class="tab" role="tab" id="tab-system" aria-controls="system" aria-selected="true">กำหนดค่าระบบ</button>
+      <button class="tab" role="tab" id="tab-responsibility" aria-controls="responsibility" aria-selected="false">กำหนดความรับผิดชอบ</button>
+      <button class="tab" role="tab" id="tab-access" aria-controls="access" aria-selected="false">การเข้าถึงข้อมูล</button>
+      <button class="tab" role="tab" id="tab-approval" aria-controls="approval" aria-selected="false">กำหนดการอนุมัติ</button>
+    </nav>
+    <section class="panel" id="system" role="tabpanel" aria-labelledby="tab-system">
+      <div class="section"><h2>รูปแบบการอนุมัติ</h2>
+        <div class="grid">
+          <div class="field"><label for="company">ค่าหลักของบริษัท</label><select id="company"><option>แยกผู้ทำและผู้อนุมัติ</option><option>เจ้าของดำเนินการเอง</option></select></div>
+          <div class="field"><label for="leave">การลา</label><select id="leave"><option>ใช้ค่าหลักของบริษัท</option><option>เจ้าของดำเนินการเอง</option><option>แยกผู้ทำและผู้อนุมัติ</option></select></div>
+          <div class="field"><label for="time">การปรับเวลา</label><select id="time"><option>เจ้าของดำเนินการเอง และส่งอนุมัติ</option><option>HR-ดำเนินการ และส่งอนุมัติ</option><option>HR-ดำเนินการ แต่ไม่ต้องส่งอนุมัติ</option></select><p class="help">ระบบเก็บประวัติดำเนินการไว้เสมอ</p></div>
+          <div class="field"><label for="ot">ล่วงเวลา (OT)</label><select id="ot"><option>ใช้ค่าหลักของบริษัท</option><option>เจ้าของดำเนินการเอง</option><option>แยกผู้ทำและผู้อนุมัติ</option></select></div>
+          <div class="field"><label for="entitlement">สิทธิ์การลา</label><select id="entitlement"><option>ใช้ค่าหลักของบริษัท</option><option>เจ้าของดำเนินการเอง</option><option>แยกผู้ทำและผู้อนุมัติ</option></select></div>
+          <div class="field"><label for="period">งวดเวลา</label><select id="period"><option>ใช้ค่าหลักของบริษัท</option><option>เจ้าของดำเนินการเอง</option><option>แยกผู้ทำและผู้อนุมัติ</option></select></div>
+        </div>
+      </div>
+      <div class="section"><h2>งวดปิดผลเริ่มต้น</h2><p class="description">ใช้สร้างการผูกงวดจริงเมื่อเปิดให้พนักงานต้องลงเวลา ค่านี้ไม่ย้ายพนักงานเดิมย้อนหลัง</p><div class="grid"><div class="field"><label for="scheme">รูปแบบงวดปิดผลเริ่มต้น</label><select id="scheme"><option>ยังไม่กำหนด</option><option>รายเดือน</option></select></div></div></div>
+      <div class="section"><h2>ผู้เริ่มคำขอ</h2><p class="description">กำหนดว่าพนักงานทำเอง ผู้ดูแลทำแทน หรือรองรับทั้งสองแบบ</p><div class="grid" id="request-fields"></div></div>
+      <div class="section"><h2>การเริ่มใช้งานและ Audit</h2><p class="description">ทุกการแก้ไขต้องระบุวันที่เริ่มใช้และเหตุผลเพื่อเก็บ Log</p><div class="grid"><div class="field"><label for="effective">วันที่เริ่มใช้ *</label><input id="effective" type="date" value="2026-12-03"></div><div class="field"><label for="reason">เหตุผลในการแก้ไข *</label><input id="reason"></div></div><p><button class="outline" type="button">ดูประวัติการแก้ไข</button></p><div class="actions"><button class="primary" type="button">บันทึก</button></div></div>
+    </section>
+    <section class="panel" id="responsibility" role="tabpanel" aria-labelledby="tab-responsibility" hidden>
+      <p class="notice">ข้อมูลตัวอย่าง</p>
+      <div class="responsibility-columns">
+        <div><h2 class="responsibility-heading">ฝ่ายและแผนกผู้ขอ</h2>
+          <div class="list-row selected"><button type="button" data-requester="ทุกฝ่าย">ทุกฝ่าย</button><span>กำหนดพร้อมกัน</span></div>
+          <div class="list-row"><button type="button" data-requester="Infomation">Infomation</button><span class="badge">กำหนดแล้ว</span></div>
+          <div class="list-row"><button type="button" data-requester="ฝ่าย Supply Chain">ฝ่าย Supply Chain</button><span class="badge">กำหนดแล้ว</span></div>
+          <div class="list-row"><button type="button" data-requester="ฝ่ายการเงิน">ฝ่ายการเงิน</button><span class="badge">กำหนดแล้ว</span></div>
+          <div class="list-row"><button type="button" data-requester="ฝ่ายการตลาด">ฝ่ายการตลาด</button><span class="badge">กำหนดแล้ว</span></div>
+        </div>
+        <div><h2 class="responsibility-heading">ฝ่าย / แผนกที่รับผิดชอบ</h2>
+          <p>กำหนดสำหรับ <span class="badge" id="requester-name">ทุกฝ่าย</span></p>
+          <button class="division-picker" id="choose-division" type="button"><span id="division-name">ฝ่ายที่รับผิดชอบ</span><span aria-hidden="true">⌕</span></button>
+          <h3 style="margin-top:22px;font-weight:400">แผนกที่รับผิดชอบ</h3>
+          <div id="department-list"><p class="notice">เลือกฝ่ายเพื่อแสดงแผนก</p></div>
+          <div class="actions" style="border-top:1px solid var(--border);padding-top:12px"><button class="primary" id="save-responsibility" type="button">บันทึก</button></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" id="access" role="tabpanel" aria-labelledby="tab-access" hidden>
+      <p class="notice">ข้อมูลตัวอย่าง · ระบบบริหารเวลา</p>
+      <div class="table-scroll"><table><thead><tr><th>กำหนดค่า</th><th>ID</th><th>ระบบ</th><th>รับผิดชอบ</th><th>เมนู</th><th>ส่วนกลาง</th><th>พนักงานแก้ไขล่าสุด</th><th>วันที่-เวลาแก้ไขล่าสุด</th></tr></thead><tbody>
+        <tr><td><button class="table-action" type="button" aria-label="กำหนดค่าคำขอปรับเวลา">⚙</button></td><td>26001</td><td>ระบบบริหารเวลา</td><td><button class="table-action" type="button">กำหนด</button></td><td>คำขอปรับเวลา</td><td>ใช้ส่วนกลาง</td><td>—</td><td>—</td></tr>
+        <tr><td><button class="table-action" type="button" aria-label="กำหนดค่าคำขอลา">⚙</button></td><td>26003</td><td>ระบบบริหารเวลา</td><td><button class="table-action" type="button">กำหนด</button></td><td>คำขอลา</td><td>ใช้ส่วนกลาง</td><td>—</td><td>—</td></tr>
+      </tbody></table></div>
+    </section>
+    <section class="panel" id="approval" role="tabpanel" aria-labelledby="tab-approval" hidden>
+      <p class="notice">ข้อมูลตัวอย่าง · ระบบบริหารเวลา</p>
+      <div class="table-scroll"><table><thead><tr><th>เปิดใช้งาน</th><th>กำหนดค่า</th><th>เฉพาะบุคคล</th><th>ระบบ</th><th>อนุมัติทันที</th><th>หลังอนุมัติ</th><th>รูปแบบ</th><th>ส่งแทน</th><th>เมนู</th><th>ลงท้าย</th><th>เงื่อนไข</th><th>ผู้กำหนดค่าล่าสุด</th><th>วันที่-เวลากำหนดล่าสุด</th></tr></thead><tbody>
+        <tr><td><input type="checkbox" checked aria-label="เปิดใช้งานอนุมัติคำขอปรับเวลา"></td><td><button class="table-action" type="button" aria-label="กำหนดค่า">⚙</button></td><td><button class="table-action" type="button">0 คน</button></td><td>ระบบบริหารเวลา</td><td><button class="table-action" type="button">0 คน</button></td><td><button class="table-action" type="button">☷</button></td><td><button class="table-action" type="button">☷</button></td><td><select aria-label="ขอบเขตส่งแทน"><option>แผนกเดียวกัน</option><option>ฝ่ายเดียวกัน</option></select></td><td>คำขอปรับเวลา</td><td><button class="table-action" type="button">✎</button></td><td>ยังไม่กำหนด</td><td>—</td><td>—</td></tr>
+        <tr><td><input type="checkbox" aria-label="เปิดใช้งานอนุมัติคำขอลา"></td><td><button class="table-action" type="button" aria-label="กำหนดค่า">⚙</button></td><td><button class="table-action" type="button">0 คน</button></td><td>ระบบบริหารเวลา</td><td><button class="table-action" type="button">0 คน</button></td><td><button class="table-action" type="button">☷</button></td><td><button class="table-action" type="button">☷</button></td><td><select aria-label="ขอบเขตส่งแทน"><option>แผนกเดียวกัน</option><option>ฝ่ายเดียวกัน</option></select></td><td>คำขอลา</td><td><button class="table-action" type="button">✎</button></td><td>ยังไม่กำหนด</td><td>—</td><td>—</td></tr>
+      </tbody></table></div>
+    </section>
+  </div>
+</main>
+<dialog id="division-dialog" aria-labelledby="division-dialog-title">
+  <div class="dialog-header"><h2 id="division-dialog-title">เลือกฝ่ายที่รับผิดชอบ</h2></div>
+  <div class="dialog-body"><input id="division-search" type="search" placeholder="ค้นหาฝ่าย" aria-label="ค้นหาฝ่าย"><div class="dialog-list" id="division-options"></div></div>
+  <div class="dialog-footer"><button class="outline" id="close-division" type="button">ปิด</button></div>
+</dialog>
+<script>
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function activate(tab) {
+    tabs.forEach(item => {
+      const active = item === tab;
+      item.setAttribute('aria-selected', String(active));
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+    });
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activate(tab));
+    tab.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      activate(next); next.focus();
+    });
+  });
+  document.querySelectorAll('[data-requester]').forEach(button => button.addEventListener('click', () => {
+    document.querySelectorAll('[data-requester]').forEach(item => item.parentElement.classList.remove('selected'));
+    button.parentElement.classList.add('selected');
+    document.getElementById('requester-name').textContent = button.dataset.requester;
+    document.getElementById('division-name').textContent = 'ฝ่ายที่รับผิดชอบ';
+    document.getElementById('department-list').innerHTML = '<p class="notice">เลือกฝ่ายเพื่อแสดงแผนก</p>';
+  }));
+  const divisions = {
+    'Infomation': ['IT', 'พัฒนาระบบ'],
+    'ฝ่าย Supply Chain': ['จัดซื้อ', 'คลังสินค้า'],
+    'ฝ่ายการเงิน': ['บัญชี', 'การเงิน'],
+    'ฝ่ายการตลาด': ['การตลาด']
+  };
+  const dialog = document.getElementById('division-dialog');
+  const divisionSearch = document.getElementById('division-search');
+  function renderDivisions() {
+    const list = document.getElementById('division-options');
+    list.replaceChildren();
+    Object.keys(divisions).filter(name => name.toLowerCase().includes(divisionSearch.value.trim().toLowerCase())).forEach(name => {
+      const row = document.createElement('div'); row.className = 'list-row';
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = name;
+      button.addEventListener('click', () => {
+        document.getElementById('division-name').textContent = name;
+        const departments = document.getElementById('department-list'); departments.replaceChildren();
+        divisions[name].forEach(department => {
+          const label = document.createElement('label'); label.className = 'check';
+          const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+          label.append(checkbox, document.createTextNode(department)); departments.append(label);
+        });
+        dialog.close();
+      });
+      row.append(button); list.append(row);
+    });
+  }
+  document.getElementById('choose-division').addEventListener('click', () => { divisionSearch.value = ''; renderDivisions(); dialog.showModal(); divisionSearch.focus(); });
+  document.getElementById('close-division').addEventListener('click', () => dialog.close());
+  divisionSearch.addEventListener('input', renderDivisions);
+  const requestFields = document.getElementById('request-fields');
+  ['คำขอลา', 'ยกเลิกการลา', 'ขอปรับเวลา', 'ยืนยันเวลาใหม่'].forEach((name, index) => {
+    const field = document.createElement('div'); field.className = 'field';
+    const label = document.createElement('label'); label.htmlFor = `request-${index}`; label.textContent = name;
+    const select = document.createElement('select'); select.id = label.htmlFor;
+    ['พนักงานทำเองและผู้ดูแลทำแทนได้', 'ผู้ดูแลทำแทนเท่านั้น', 'พนักงานต้องทำเอง'].forEach(text => select.add(new Option(text, text)));
+    field.append(label, select); requestFields.append(field);
+  });
+  document.querySelectorAll('.primary, .outline:not(#close-division), .table-action').forEach(button => button.addEventListener('click', () => alert('ต้นแบบสำหรับตรวจหน้าจอ ข้อมูลตัวอย่างยังไม่ถูกบันทึก')));
+</script>
+</body>
+</html>

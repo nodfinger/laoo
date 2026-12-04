@@ -21,6 +21,49 @@ public sealed class AttendanceController(IConfiguration configuration) : Control
     private const string SummaryReportMenuCode = "29004";
     public sealed record EventRequest(string SourceEventId, string DeviceCode, DateTime EventDateTime, string? PayloadHash);
     public sealed record ImportRequest(string IdempotencyKey, string SourceCode, IReadOnlyList<EventRequest> Events);
+    public sealed record EventPeriod(long PatternId, DateOnly Start, DateOnly End);
+
+    [HttpGet("events/rotation-period-options")]
+    public async Task<IActionResult> RotationPeriodOptions(CancellationToken token, [FromQuery] string? screen = null)
+    {
+        if (!Scope(out var company, out _)) return Forbid();
+        await using var connection = await Open(token);
+        if (screen is not (null or "results")) return BadRequest();
+        if (!await Can(connection, screen == "results" ? DailyResultsMenuCode : RawEventsMenuCode, "VIEW", token)) return Forbid();
+        await using var query = new SqlCommand("""
+            SELECT P.RotationPatternID,P.PatternName,P.RuleCode,P.RuleAnchorDate,P.RuleIntervalDays,P.RuleBoundaries,
+                   F.FirstDate,V.CycleDays
+            FROM dbo.TDTMRotationPattern P
+            OUTER APPLY (SELECT MIN(EffectiveFrom) FirstDate FROM dbo.TDTMRotationPatternVersion
+              WHERE CompanyID=P.CompanyID AND RotationPatternID=P.RotationPatternID) F
+            OUTER APPLY (SELECT TOP(1) CycleDays FROM dbo.TDTMRotationPatternVersion
+              WHERE CompanyID=P.CompanyID AND RotationPatternID=P.RotationPatternID AND IsActive=1 AND EffectiveTo IS NULL
+              ORDER BY EffectiveFrom DESC) V
+            WHERE P.CompanyID=@C AND P.IsActive=1 ORDER BY P.PatternName,P.RotationPatternID;
+            SELECT P.RotationPatternID,A.PeriodStartDate,A.PeriodEndDate
+            FROM dbo.TDTMRotationPattern P JOIN dbo.TDTMAttendancePeriodScheme S
+              ON S.CompanyID=P.CompanyID AND S.SchemeCode=CONCAT('WEEKLY-',P.RotationPatternID)
+            JOIN dbo.TDTMAttendancePeriod A ON A.CompanyID=S.CompanyID AND A.AttendancePeriodSchemeID=S.AttendancePeriodSchemeID
+            WHERE P.CompanyID=@C AND P.IsActive=1 AND P.RuleCode='WEEKLY'
+            ORDER BY A.PeriodStartDate;
+            """, connection);
+        Add(query,"@C",SqlDbType.BigInt,company);
+        await using var reader = await query.ExecuteReaderAsync(token);
+        var patterns = new List<object>();
+        while (await reader.ReadAsync(token)) patterns.Add(new {
+            id=reader.GetInt64(0), name=reader.GetString(1), rule=reader.IsDBNull(2)?null:reader.GetString(2),
+            anchor=reader.IsDBNull(3)?(DateOnly?)null:DateOnly.FromDateTime(reader.GetDateTime(3)),
+            interval=reader.IsDBNull(4)?(int?)null:reader.GetInt32(4), boundaries=reader.IsDBNull(5)?null:reader.GetString(5),
+            firstDate=reader.IsDBNull(6)?(DateOnly?)null:DateOnly.FromDateTime(reader.GetDateTime(6)),
+            cycleDays=reader.IsDBNull(7)?(int?)null:reader.GetInt32(7)
+        });
+        await reader.NextResultAsync(token);
+        var periods = new List<object>();
+        while (await reader.ReadAsync(token)) periods.Add(new {
+            patternId=reader.GetInt64(0), start=DateOnly.FromDateTime(reader.GetDateTime(1)), end=DateOnly.FromDateTime(reader.GetDateTime(2))
+        });
+        return Ok(new { patterns, periods });
+    }
 
     [HttpPost("events/import")]
     public async Task<IActionResult> Import(ImportRequest request, CancellationToken token)
@@ -86,7 +129,8 @@ public sealed class AttendanceController(IConfiguration configuration) : Control
         [FromQuery] int pageSize = 30,
         CancellationToken token = default,
         [FromQuery] string? employeeIds = null, [FromQuery] string? divisionIds = null,
-        [FromQuery] string? departmentIds = null, [FromQuery] string? groupIds = null)
+        [FromQuery] string? departmentIds = null, [FromQuery] string? groupIds = null,
+        [FromQuery] string? patternIds = null, [FromQuery] string? periodRanges = null)
     {
         if (!Scope(out var companyId, out var userId)) return Forbid();
         await using var connection = await Open(token);
@@ -134,6 +178,13 @@ WHERE R.CompanyID=@CompanyID AND R.IsCurrent=1
     )
   )
 """;
+        if (!string.IsNullOrWhiteSpace(periodRanges))
+        {
+            try {
+                var ranges = System.Text.Json.JsonSerializer.Deserialize<EventPeriod[]>(periodRanges, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (ranges is not { Length: > 0 } || ranges.Any(r => r is null || r.PatternId <= 0 || r.Start == default || r.End < r.Start)) return BadRequest(new { message = "ช่วงวันที่ที่เลือกไม่ถูกต้อง" });
+            } catch (System.Text.Json.JsonException) { return BadRequest(new { message = "ช่วงวันที่ที่เลือกไม่ถูกต้อง" }); }
+        }
         var filteredWhere = where + """
  AND (@EmployeeIds IS NULL OR E.EmployeeID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@EmployeeIds,',')))
  AND (@DivisionIds IS NULL OR E.DivisionOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DivisionIds,',')))
@@ -143,8 +194,34 @@ WHERE R.CompanyID=@CompanyID AND R.IsCurrent=1
        AND GA.EffectiveFrom<=R.WorkDate AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=R.WorkDate)
      ORDER BY GA.EffectiveFrom DESC,GA.WorkScheduleGroupAssignmentID DESC)
      IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@GroupIds,',')))
+ AND ((@PatternIds IS NULL AND @PeriodRanges IS NULL) OR EXISTS (
+   SELECT 1 FROM (
+     SELECT TOP(1) P.RotationPatternID FROM dbo.TDTMWorkScheduleGroupAssignment GA
+     CROSS APPLY (SELECT TOP(1) X.RotationPatternID FROM (
+       SELECT RotationPatternID,CompanyID,WorkScheduleGroupID,EffectiveFrom,EffectiveTo,0 Priority FROM dbo.TDTMGroupShiftRotation WHERE IsActive=1
+       UNION ALL SELECT RotationPatternID,CompanyID,WorkScheduleGroupID,PeriodStart,PeriodEnd,1 FROM dbo.TDTMPeriodGroupShift
+     ) X JOIN dbo.TDTMRotationPattern P0 ON P0.CompanyID=X.CompanyID AND P0.RotationPatternID=X.RotationPatternID AND P0.IsActive=1
+       WHERE X.CompanyID=GA.CompanyID AND X.WorkScheduleGroupID=GA.WorkScheduleGroupID AND X.EffectiveFrom<=R.WorkDate
+       AND (X.EffectiveTo IS NULL OR X.EffectiveTo>=R.WorkDate) ORDER BY X.Priority DESC,X.EffectiveFrom DESC,X.RotationPatternID DESC) P
+     WHERE GA.CompanyID=R.CompanyID AND GA.EmployeeID=R.EmployeeID AND GA.IsActive=1 AND GA.EffectiveFrom<=R.WorkDate
+       AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=R.WorkDate)
+     ORDER BY GA.EffectiveFrom DESC,GA.WorkScheduleGroupAssignmentID DESC
+   ) CurrentPattern WHERE (@PatternIds IS NULL OR CurrentPattern.RotationPatternID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@PatternIds,',')))
+     AND (@PeriodRanges IS NULL OR EXISTS(SELECT 1 FROM OPENJSON(@PeriodRanges) WITH(PatternId bigint '$.patternId',StartDate date '$.start',EndDate date '$.end') PR
+       WHERE PR.PatternId=CurrentPattern.RotationPatternID AND R.WorkDate BETWEEN PR.StartDate AND PR.EndDate))
+  ) OR EXISTS (
+   SELECT 1 FROM dbo.VWTMEffectivePeriodAssignment A
+   JOIN dbo.TDTMAttendancePeriodScheme S ON S.CompanyID=A.CompanyID AND S.AttendancePeriodSchemeID=A.AttendancePeriodSchemeID
+   JOIN dbo.TDTMRotationPattern P ON P.CompanyID=S.CompanyID AND P.RuleCode='WEEKLY' AND P.IsActive=1
+     AND S.SchemeCode=CONCAT('WEEKLY-',P.RotationPatternID)
+   WHERE A.CompanyID=R.CompanyID AND A.EmployeeID=R.EmployeeID AND A.EffectiveFrom<=R.WorkDate
+     AND (A.EffectiveTo IS NULL OR A.EffectiveTo>=R.WorkDate)
+     AND (@PatternIds IS NULL OR P.RotationPatternID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@PatternIds,',')))
+     AND (@PeriodRanges IS NULL OR EXISTS(SELECT 1 FROM OPENJSON(@PeriodRanges) WITH(PatternId bigint '$.patternId',StartDate date '$.start',EndDate date '$.end') PR
+       WHERE PR.PatternId=P.RotationPatternID AND R.WorkDate BETWEEN PR.StartDate AND PR.EndDate))
+  ))
 """;
-        var total = await CountResults(connection, filteredWhere, companyId, userId, from, to, employeeId, employee, statusCode, token, employeeIds, divisionIds, departmentIds, groupIds);
+        var total = await CountResults(connection, filteredWhere, companyId, userId, from, to, employeeId, employee, statusCode, token, employeeIds, divisionIds, departmentIds, groupIds, patternIds, periodRanges);
         await using var command = new SqlCommand($"""
 SELECT R.AttendanceResultID,R.EmployeeID,E.EmployeeCode,E.FullName,R.WorkDate,R.StatusCode,
        R.ScheduledWorkMinutes,R.ActualWorkMinutes,R.LateMinutes,R.EarlyMinutes,R.UnresolvedReason,R.ResultVersion,
@@ -158,6 +235,7 @@ OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
 """, connection);
         BindResultFilters(command, companyId, userId, from, to, employeeId, employee, statusCode, page, pageSize);
         BindEventMultiFilters(command, employeeIds, divisionIds, departmentIds, groupIds);
+        Add(command,"@PatternIds",SqlDbType.NVarChar,Clean(patternIds),-1); Add(command,"@PeriodRanges",SqlDbType.NVarChar,Clean(periodRanges),-1);
         await using var reader = await command.ExecuteReaderAsync(token);
         var items = new List<object>();
         while (await reader.ReadAsync(token))
@@ -211,9 +289,73 @@ LEFT JOIN dbo.TDTMWorkScheduleGroup WG ON WG.WorkScheduleGroupID=GA.WorkSchedule
             groups=groups.Select(x=>new {id=x.Key,name=x.Value}) });
     }
 
+    [HttpGet("results/{resultId:long}/punches")]
+    public async Task<IActionResult> ResultPunches(long resultId, CancellationToken token)
+    {
+        if (!Scope(out var companyId, out _)) return Forbid();
+        await using var connection = await Open(token);
+        if (!await Can(connection, DailyResultsMenuCode, "VIEW", token) ||
+            !await Can(connection, RawEventsMenuCode, "VIEW", token)) return Forbid();
+
+        await using var resultQuery = new SqlCommand("""
+SELECT R.EmployeeID,R.WorkDate,E.EmployeeCode,E.FullName,E.NickName,
+       COALESCE((SELECT TOP(1) EmployeeNameDisplay FROM dbo.TDSTCompanySetUp WHERE CompanyID=R.CompanyID AND OwnerType='C' AND IsActive=1),'FULL')
+FROM dbo.TDTMAttendanceResult R
+JOIN dbo.TDADEmployee E ON E.CompanyID=R.CompanyID AND E.EmployeeID=R.EmployeeID
+WHERE R.CompanyID=@C AND R.AttendanceResultID=@R AND R.IsCurrent=1
+""", connection);
+        Add(resultQuery,"@C",SqlDbType.BigInt,companyId); Add(resultQuery,"@R",SqlDbType.BigInt,resultId);
+        long employeeId; DateOnly workDate; string employeeCode; string fullName; string nickName; string nameDisplay;
+        await using (var reader = await resultQuery.ExecuteReaderAsync(token))
+        {
+            if (!await reader.ReadAsync(token)) return NotFound();
+            employeeId=reader.GetInt64(0); workDate=DateOnly.FromDateTime(reader.GetDateTime(1));
+            employeeCode=reader.GetString(2); fullName=reader.GetString(3);
+            nickName=reader.IsDBNull(4)?"":reader.GetString(4).Trim(); nameDisplay=reader.GetString(5);
+        }
+
+        // Reuse the daily-results scope check so a caller cannot inspect another employee by guessing an ID.
+        var scoped = await Results(null,null,employeeId,workDate,null,null,1,30,token);
+        if (scoped is not OkObjectResult ok || ok.Value is null) return scoped;
+        var authorized = System.Text.Json.JsonSerializer.SerializeToElement(ok.Value)
+            .GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("attendanceResultId").GetInt64() == resultId);
+        if (!authorized) return NotFound();
+
+        await using var rangeQuery = new SqlCommand("""
+SELECT MIN(DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.InWindowStartDayOffset,CAST(S.InWindowStartTime AS datetime2))),
+       MAX(DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.OutWindowEndDayOffset,CAST(S.OutWindowEndTime AS datetime2)))
+FROM dbo.TDTMAttendanceResult R
+JOIN dbo.TDTMAttendanceSessionRule S ON S.CompanyID=R.CompanyID AND S.ShiftTemplateVersionID=R.ShiftTemplateVersionID
+WHERE R.CompanyID=@C AND R.AttendanceResultID=@R AND R.EmployeeID=@E AND R.IsCurrent=1
+""",connection);
+        Add(rangeQuery,"@C",SqlDbType.BigInt,companyId); Add(rangeQuery,"@R",SqlDbType.BigInt,resultId); Add(rangeQuery,"@E",SqlDbType.BigInt,employeeId);
+        var start=workDate.ToDateTime(TimeOnly.MinValue); var end=start.AddDays(1); var hasSchedule=false;
+        await using (var reader=await rangeQuery.ExecuteReaderAsync(token))
+        {
+            if (await reader.ReadAsync(token) && !reader.IsDBNull(0) && !reader.IsDBNull(1))
+            { start=reader.GetDateTime(0); end=reader.GetDateTime(1); hasSchedule=true; }
+        }
+        await using var eventsQuery = new SqlCommand("""
+SELECT A.EventDateTime FROM dbo.TDTMAttendanceEvent A
+WHERE A.CompanyID=@C AND A.EmployeeID=@E AND A.EventDateTime>=@F
+  AND (A.EventDateTime<@T OR (@InclusiveEnd=1 AND A.EventDateTime=@T))
+  AND EXISTS(SELECT 1 FROM dbo.TDTMAttendanceResult R WHERE R.CompanyID=@C AND R.AttendanceResultID=@R AND R.EmployeeID=@E AND R.IsCurrent=1)
+ORDER BY A.EventDateTime,A.AttendanceEventID
+""",connection);
+        Add(eventsQuery,"@C",SqlDbType.BigInt,companyId); Add(eventsQuery,"@E",SqlDbType.BigInt,employeeId); Add(eventsQuery,"@R",SqlDbType.BigInt,resultId);
+        Add(eventsQuery,"@F",SqlDbType.DateTime2,start); Add(eventsQuery,"@T",SqlDbType.DateTime2,end); Add(eventsQuery,"@InclusiveEnd",SqlDbType.Bit,hasSchedule);
+        var punches=new List<DateTime>();
+        await using (var reader=await eventsQuery.ExecuteReaderAsync(token))
+            while(await reader.ReadAsync(token)) punches.Add(reader.GetDateTime(0));
+        var displayName = nameDisplay == "NICK" && nickName.Length > 0 ? nickName : fullName;
+        if (nameDisplay != "FULL" && nameDisplay != "NICK" && nickName.Length > 0) displayName += $" ({nickName})";
+        return Ok(new { employeeCode,fullName,displayName,workDate,rangeStart=start,rangeEnd=end,hasSchedule,punches });
+    }
+
     private static async Task<long> CountResults(SqlConnection connection, string where,
         long companyId, long userId, DateOnly from, DateOnly to, long? employeeId, string? employee,
-        string? statusCode, CancellationToken token, string? employeeIds, string? divisionIds, string? departmentIds, string? groupIds)
+        string? statusCode, CancellationToken token, string? employeeIds, string? divisionIds, string? departmentIds, string? groupIds, string? patternIds, string? periodRanges)
     {
         await using var command = new SqlCommand($"""
 SELECT COUNT_BIG(1)
@@ -223,6 +365,7 @@ JOIN dbo.TDADEmployee E ON E.EmployeeID=R.EmployeeID AND E.CompanyID=R.CompanyID
 """, connection);
         BindResultFilters(command, companyId, userId, from, to, employeeId, employee, statusCode, 1, 30);
         BindEventMultiFilters(command, employeeIds, divisionIds, departmentIds, groupIds);
+        Add(command,"@PatternIds",SqlDbType.NVarChar,Clean(patternIds),-1); Add(command,"@PeriodRanges",SqlDbType.NVarChar,Clean(periodRanges),-1);
         return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }
 
@@ -465,7 +608,8 @@ ORDER BY BranchCode,BranchID;
         [FromQuery] string? groupIds = null,
         [FromQuery] string view = "detail",
         [FromQuery] string? sort = null,
-        [FromQuery] bool forExport = false, [FromQuery] long? payrollProfileId = null)
+        [FromQuery] bool forExport = false, [FromQuery] long? payrollProfileId = null,
+        [FromQuery] string? patternIds = null, [FromQuery] string? periodRanges = null)
     {
         if (!Scope(out var companyId, out var userId)) return Forbid();
         await using var connection = await Open(token);
@@ -489,9 +633,20 @@ ORDER BY BranchCode,BranchID;
 
         if (view is not ("detail" or "daily" or "firstLast")) return BadRequest();
         var grouped = view != "detail";
+        if (!string.IsNullOrWhiteSpace(periodRanges))
+        {
+            try
+            {
+                var ranges = System.Text.Json.JsonSerializer.Deserialize<EventPeriod[]>(periodRanges,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (ranges is not { Length: > 0 } || ranges.Any(r => r is null || r.PatternId <= 0 || r.Start == default || r.End < r.Start))
+                    return BadRequest(new { message = "ช่วงวันที่ที่เลือกไม่ถูกต้อง" });
+            }
+            catch (System.Text.Json.JsonException) { return BadRequest(new { message = "ช่วงวันที่ที่เลือกไม่ถูกต้อง" }); }
+        }
         var sortColumns = grouped
-            ? new Dictionary<string, string> { ["date"]="WorkDate", ["group"]="GroupName", ["division"]="DivisionName", ["department"]="DepartmentName", ["code"]="EmployeeCode", ["name"]="FullName", ["times"]="PunchTimes", ["first"]="FirstTime", ["last"]="LastTime", ["count"]="PunchCount" }
-            : new Dictionary<string, string> { ["event"]="A.EventDateTime", ["group"]="WG.GroupName", ["division"]="DV.NameTH", ["department"]="DP.NameTH", ["code"]="E.EmployeeCode", ["name"]="E.FullName", ["imported"]="A.CreateDate" };
+            ? new Dictionary<string, string> { ["date"]="WorkDate", ["pattern"]="PatternName", ["group"]="GroupName", ["division"]="DivisionName", ["department"]="DepartmentName", ["code"]="EmployeeCode", ["name"]="FullName", ["times"]="PunchTimes", ["first"]="FirstTime", ["last"]="LastTime", ["count"]="PunchCount" }
+            : new Dictionary<string, string> { ["event"]="A.EventDateTime", ["pattern"]="COALESCE(WP.PatternName,RP.PatternName)", ["group"]="WG.GroupName", ["division"]="DV.NameTH", ["department"]="DP.NameTH", ["code"]="E.EmployeeCode", ["name"]="E.FullName", ["imported"]="A.CreateDate" };
         var orderTerms = new List<string>();
         var seenSorts = new HashSet<string>(StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(sort))
@@ -513,9 +668,7 @@ ORDER BY BranchCode,BranchID;
                 ? (seenSorts.Contains("date") ? ",EmployeeID" : ",WorkDate,EmployeeID")
                 : ",A.AttendanceEventID");
 
-        var datePredicate = grouped
-            ? "A.EventDateTime>=CONVERT(date,@FromDateTime) AND A.EventDateTime<DATEADD(day,2,CONVERT(date,@ToDateTime))"
-            : "A.EventDateTime>=@FromDateTime AND A.EventDateTime<=@ToDateTime";
+        var datePredicate = "A.EventDateTime>=@FromDateTime AND A.EventDateTime<=@ToDateTime";
         var where = $"""
 WHERE A.CompanyID=@CompanyID
   AND {datePredicate}
@@ -525,6 +678,14 @@ WHERE A.CompanyID=@CompanyID
   AND (@EmployeeIds IS NULL OR E.EmployeeID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@EmployeeIds,',')))
   AND (@DivisionIds IS NULL OR E.DivisionOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DivisionIds,',')))
   AND (@DepartmentIds IS NULL OR E.DepartmentOrgUnitID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@DepartmentIds,',')))
+  AND ((@PatternIds IS NULL AND @PeriodRanges IS NULL) OR EXISTS (
+    SELECT 1 FROM (VALUES(RP.RotationPatternID),(WP.RotationPatternID)) Patterns(PatternID)
+    WHERE Patterns.PatternID IS NOT NULL
+      AND (@PatternIds IS NULL OR Patterns.PatternID IN (SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(@PatternIds,',')))
+      AND (@PeriodRanges IS NULL OR EXISTS(SELECT 1 FROM OPENJSON(@PeriodRanges)
+        WITH(PatternId bigint '$.patternId', StartDate date '$.start', EndDate date '$.end') PR
+        WHERE PR.PatternId=Patterns.PatternID AND CONVERT(date,A.EventDateTime) BETWEEN PR.StartDate AND PR.EndDate))
+  ))
   AND (@GroupIds IS NULL OR (SELECT TOP(1) GA.WorkScheduleGroupID
       FROM dbo.TDTMWorkScheduleGroupAssignment GA
       WHERE GA.CompanyID=E.CompanyID AND GA.EmployeeID=E.EmployeeID AND GA.IsActive=1
@@ -571,62 +732,73 @@ LEFT JOIN dbo.TDADOrganizationUnit DP ON DP.CompanyID=E.CompanyID AND DP.OrgUnit
 """;
         const string groupLookup = """
 OUTER APPLY (
- SELECT TOP(1) G.GroupName FROM dbo.TDTMWorkScheduleGroupAssignment GA
+ SELECT TOP(1) G.GroupName,G.WorkScheduleGroupID FROM dbo.TDTMWorkScheduleGroupAssignment GA
  JOIN dbo.TDTMWorkScheduleGroup G ON G.CompanyID=GA.CompanyID AND G.WorkScheduleGroupID=GA.WorkScheduleGroupID
  WHERE GA.CompanyID=E.CompanyID AND GA.EmployeeID=E.EmployeeID AND GA.IsActive=1
-   AND GA.EffectiveFrom<=CONVERT(date,A.EventDateTime)
-   AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=CONVERT(date,A.EventDateTime))
+   AND GA.EffectiveFrom<=@WORKDATE@
+   AND (GA.EffectiveTo IS NULL OR GA.EffectiveTo>=@WORKDATE@)
  ORDER BY GA.EffectiveFrom DESC,GA.WorkScheduleGroupAssignmentID DESC
 ) WG
+OUTER APPLY (
+ SELECT TOP(1) P.RotationPatternID,P.PatternName FROM (
+   SELECT RotationPatternID,CompanyID,WorkScheduleGroupID,EffectiveFrom,EffectiveTo,0 Priority FROM dbo.TDTMGroupShiftRotation WHERE IsActive=1
+   UNION ALL
+   SELECT RotationPatternID,CompanyID,WorkScheduleGroupID,PeriodStart,PeriodEnd,1 FROM dbo.TDTMPeriodGroupShift
+ ) R JOIN dbo.TDTMRotationPattern P ON P.CompanyID=R.CompanyID AND P.RotationPatternID=R.RotationPatternID AND P.IsActive=1
+ WHERE R.CompanyID=E.CompanyID AND R.WorkScheduleGroupID=WG.WorkScheduleGroupID AND R.EffectiveFrom<=@WORKDATE@
+   AND (R.EffectiveTo IS NULL OR R.EffectiveTo>=@WORKDATE@)
+ ORDER BY R.Priority DESC,R.EffectiveFrom DESC,R.RotationPatternID DESC
+) RP
+OUTER APPLY (
+ SELECT TOP(1) P.RotationPatternID,P.PatternName FROM dbo.VWTMEffectivePeriodAssignment PA
+ JOIN dbo.TDTMAttendancePeriodScheme S ON S.CompanyID=PA.CompanyID AND S.AttendancePeriodSchemeID=PA.AttendancePeriodSchemeID
+ JOIN dbo.TDTMRotationPattern P ON P.CompanyID=S.CompanyID AND P.RuleCode='WEEKLY' AND P.IsActive=1
+   AND S.SchemeCode=CONCAT('WEEKLY-',P.RotationPatternID)
+ WHERE PA.CompanyID=E.CompanyID AND PA.EmployeeID=E.EmployeeID AND PA.EffectiveFrom<=@WORKDATE@
+   AND (PA.EffectiveTo IS NULL OR PA.EffectiveTo>=@WORKDATE@)
+ ORDER BY PA.EffectiveFrom DESC,P.RotationPatternID DESC
+) WP
 """;
+        var detailGroupLookup = groupLookup.Replace("@WORKDATE@", "CONVERT(date,A.EventDateTime)");
+        var dailyGroupLookup = groupLookup.Replace("@WORKDATE@", "CONVERT(date,A.EventDateTime)");
         var detailSql = $"""
-SELECT COUNT_BIG(*) {joins} {where};
+SELECT COUNT_BIG(*) {joins} {detailGroupLookup} {where};
 SELECT A.AttendanceEventID,A.EventDateTime,A.DeviceCode,E.EmployeeCode,E.FullName,A.SourceCode,A.SourceEventID,A.CreateDate,E.NickName,
-       WG.GroupName,DV.NameTH,DP.NameTH
+       WG.GroupName,DV.NameTH,DP.NameTH,COALESCE(WP.PatternName,RP.PatternName)
 {joins}
-{groupLookup}
+{detailGroupLookup}
 {where}
 ORDER BY {ordering}
 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
 """;
-        // Match punches to the current calculated shift, including sessions on the following calendar day.
+        // Display punches on their actual calendar date, independent of calculated shifts.
         var timeList = view == "daily"
             ? "STRING_AGG(CONVERT(varchar(max),EventDateTime,126), ',') WITHIN GROUP (ORDER BY EventDateTime,AttendanceEventID)"
             : "CAST(NULL AS varchar(max))";
         var dailySql = $"""
 ;WITH Assigned AS (
  SELECT A.EmployeeID,A.AttendanceEventID,A.EventDateTime,E.EmployeeCode,E.FullName,E.NickName,
-        DV.NameTH DivisionName,DP.NameTH DepartmentName,WG.GroupName,
-        COALESCE(M.WorkDate,CONVERT(date,A.EventDateTime)) WorkDate
+        DV.NameTH DivisionName,DP.NameTH DepartmentName,WG.GroupName,COALESCE(WP.PatternName,RP.PatternName) PatternName,
+        CONVERT(date,A.EventDateTime) WorkDate
  {joins}
- {groupLookup}
- OUTER APPLY (
-   SELECT TOP (1) R.WorkDate
-   FROM dbo.TDTMAttendanceResult R
-   JOIN dbo.TDTMAttendanceSessionRule S ON S.CompanyID=R.CompanyID AND S.ShiftTemplateVersionID=R.ShiftTemplateVersionID
-   WHERE R.CompanyID=A.CompanyID AND R.EmployeeID=A.EmployeeID AND R.IsCurrent=1
-     AND R.WorkDate BETWEEN DATEADD(day,-1,CONVERT(date,A.EventDateTime)) AND CONVERT(date,A.EventDateTime)
-     AND A.EventDateTime BETWEEN DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.InWindowStartDayOffset,CAST(S.InWindowStartTime AS datetime2))
-                             AND DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.OutWindowEndDayOffset,CAST(S.OutWindowEndTime AS datetime2))
-   ORDER BY CASE WHEN A.EventDateTime BETWEEN DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.ScheduledInDayOffset,CAST(S.ScheduledInTime AS datetime2))
-                                          AND DATEADD(day,DATEDIFF(day,0,R.WorkDate)+S.ScheduledOutDayOffset,CAST(S.ScheduledOutTime AS datetime2)) THEN 0 ELSE 1 END,
-            R.WorkDate DESC,S.SequenceNo
- ) M
+ {dailyGroupLookup}
  {where}
 )
 SELECT EmployeeID,WorkDate,MAX(EmployeeCode) EmployeeCode,MAX(FullName) FullName,MAX(NickName) NickName,
-       MAX(DivisionName) DivisionName,MAX(DepartmentName) DepartmentName,MAX(GroupName) GroupName,
+       MAX(DivisionName) DivisionName,MAX(DepartmentName) DepartmentName,MAX(GroupName) GroupName,MAX(PatternName) PatternName,
        MIN(EventDateTime) FirstTime,CASE WHEN COUNT_BIG(*)>1 THEN MAX(EventDateTime) END LastTime,COUNT_BIG(*) PunchCount,{timeList} PunchTimes
 INTO #EmployeeDays FROM Assigned
 WHERE WorkDate BETWEEN CONVERT(date,@FromDateTime) AND CONVERT(date,@ToDateTime)
 GROUP BY EmployeeID,WorkDate;
 SELECT COUNT_BIG(*) FROM #EmployeeDays;
-SELECT WorkDate,EmployeeCode,FullName,NickName,DivisionName,DepartmentName,GroupName,FirstTime,LastTime,PunchCount,PunchTimes
+SELECT WorkDate,EmployeeCode,FullName,NickName,DivisionName,DepartmentName,GroupName,FirstTime,LastTime,PunchCount,PunchTimes,PatternName
 FROM #EmployeeDays ORDER BY {ordering} OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
 """;
         await using var command = new SqlCommand(grouped ? dailySql : detailSql, connection);
         BindEventFilters(command, companyId, userId, from, to, employee, deviceCode, sourceCode, page, pageSize);
         BindEventMultiFilters(command,employeeIds,divisionIds,departmentIds,groupIds);
+        Add(command,"@PatternIds",SqlDbType.NVarChar,Clean(patternIds),-1);
+        Add(command,"@PeriodRanges",SqlDbType.NVarChar,Clean(periodRanges),-1);
         await using var reader = await command.ExecuteReaderAsync(token);
         await reader.ReadAsync(token);
         var total = reader.GetInt64(0);
@@ -643,7 +815,7 @@ FROM #EmployeeDays ORDER BY {ordering} OFFSET @Offset ROWS FETCH NEXT @PageSize 
                     workDate = reader.GetDateTime(0), employeeCode = reader.GetString(1), fullName = reader.GetString(2),
                     nickName = OptionalText(3), divisionName = OptionalText(4), departmentName = OptionalText(5),
                     groupName = OptionalText(6), firstTime = reader.GetDateTime(7), lastTime = reader.IsDBNull(8) ? (DateTime?)null : reader.GetDateTime(8),
-                    punchCount = reader.GetInt64(9), punchTimes = OptionalText(10)?.Split(',')
+                    punchCount = reader.GetInt64(9), punchTimes = OptionalText(10)?.Split(','), patternName=OptionalText(11)
                 });
                 continue;
             }
@@ -658,7 +830,7 @@ FROM #EmployeeDays ORDER BY {ordering} OFFSET @Offset ROWS FETCH NEXT @PageSize 
                 sourceEventId = reader.GetString(6),
                 importedDateTime = reader.GetDateTime(7),
                 nickName = reader.IsDBNull(8) ? null : reader.GetString(8),
-                groupName = OptionalText(9), divisionName = OptionalText(10), departmentName = OptionalText(11),
+                groupName = OptionalText(9), divisionName = OptionalText(10), departmentName = OptionalText(11), patternName=OptionalText(12),
             });
         }
         await reader.CloseAsync();
