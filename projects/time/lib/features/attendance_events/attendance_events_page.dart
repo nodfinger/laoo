@@ -1,3 +1,5 @@
+import '../payroll_exports/choose_payroll_profile.dart';
+import 'dart:typed_data';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,7 +13,9 @@ import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 
 import '../time/time_feature_host.dart';
 import '../time/time_route_contract.dart';
+import '../rotation_patterns/annual_calendar.dart';
 import 'attendance_events_repository.dart';
+import '../time_corrections/time_correction_page.dart';
 
 class AttendanceEventsPage extends StatefulWidget {
   const AttendanceEventsPage({super.key});
@@ -21,12 +25,42 @@ class AttendanceEventsPage extends StatefulWidget {
 }
 
 class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
+  Future<void> _correct([Map<String, dynamic>? row]) async {
+    try {
+      await openAttendanceCorrection(
+        context,
+        _api,
+        onSaved: () {
+          if (mounted) _load();
+        },
+        employeeCode: row?['employeeCode'] as String?,
+        workDate: row == null
+            ? null
+            : DateTime.tryParse('${row['eventDateTime']}'),
+      );
+    } catch (error) {
+      if (mounted) {
+        _show(
+          '${timeErrorText(error)}\nกรุณาตรวจสอบสิทธิ์เมนู ขอบเขตผู้รับผิดชอบ และค่าการปรับเวลาในกำหนดค่าระบบ หรือติดต่อผู้ดูแลระบบ',
+          true,
+        );
+      }
+    }
+  }
+
   static const _pageSize = 30;
   final _employee = TextEditingController();
   late final JsonApiClient _api;
   late final AttendanceEventsRepository _repository;
   late DateTime _fromDate;
   late DateTime _toDate;
+  List<Map<String, dynamic>> _rotationPatterns = [];
+  List<Map<String, dynamic>> _weeklyPeriods = [];
+  List<DateTimeRange> _rotationPeriods = [];
+  final Set<int> _rotationPatternIds = {};
+  List<int> _rotationPeriodPatternIds = [];
+  final Set<String> _selectedPeriodKeys = {};
+  bool _loadingRotations = false;
   Map<String, dynamic>? _actions;
   List<Map<String, dynamic>> _items = const [];
   List<Map<String, dynamic>> _employees = [],
@@ -85,6 +119,9 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
   bool _routeFilterInitialized = false;
   bool _initialized = false;
   String _employeeNameDisplay = 'FULL';
+  bool _canShowPhotos = false;
+  bool _showPhotos = false;
+  final _employeeImages = <int, Future<Uint8List?>>{};
 
   @override
   void initState() {
@@ -124,18 +161,366 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       if (actions['view'] != true) {
         throw StateError('ไม่มีสิทธิ์ดูข้อมูลหน้าจอนี้');
       }
+      try {
+        final points =
+            await _api.get(
+                  '/api/company/sub-permissions/current',
+                  query: {'menuCode': '10001'},
+                )
+                as List;
+        _canShowPhotos =
+            points.contains('*') || points.contains('SHOW_EMPLOYEE_IMAGE');
+      } catch (_) {
+        _canShowPhotos = false;
+      }
       final setup = await _api.get('/api/system/company-setup/runtime') as Map;
       _employeeNameDisplay = setup['employeeNameDisplay']?.toString() ?? 'FULL';
       if (mounted) setState(() => _actions = actions);
       await _load();
+      await _loadRotationOptions();
     } catch (error) {
       _show(timeErrorText(error), true);
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  Future<void> _loadRotationOptions() async {
+    if (!mounted) return;
+    setState(() => _loadingRotations = true);
+    try {
+      final value =
+          await _api.get('/api/time/attendance/events/rotation-period-options')
+              as Map;
+      if (!mounted) return;
+      setState(() {
+        _rotationPatterns = (value['patterns'] as List? ?? [])
+            .map((x) => Map<String, dynamic>.from(x as Map))
+            .toList();
+        _weeklyPeriods = (value['periods'] as List? ?? [])
+            .map((x) => Map<String, dynamic>.from(x as Map))
+            .toList();
+      });
+    } catch (error) {
+      _show('โหลดรูปแบบรอบการลงเวลาไม่สำเร็จ: ${timeErrorText(error)}', true);
+    } finally {
+      if (mounted) setState(() => _loadingRotations = false);
+    }
+  }
+
+  void _selectRotations() {
+    setState(() {
+      _selectedPeriodKeys.clear();
+      _rotationPeriods = [];
+      _rotationPeriodPatternIds = [];
+      for (final pattern in _rotationPatterns.where(
+        (item) => _rotationPatternIds.contains(item['id']),
+      )) {
+        final id = (pattern['id'] as num).toInt();
+        final firstPeriodIndex = _rotationPeriods.length;
+        if (pattern['rule'] == 'WEEKLY') {
+          for (final period in _weeklyPeriods.where(
+            (item) => item['patternId'] == id,
+          )) {
+            final start = DateTime.tryParse(period['start']?.toString() ?? '');
+            final end = DateTime.tryParse(period['end']?.toString() ?? '');
+            if (start != null && end != null && !end.isBefore(start))
+              _rotationPeriods.add(
+                DateTimeRange(start: calendarDay(start), end: calendarDay(end)),
+              );
+          }
+        } else {
+          final first = DateTime.tryParse(
+            pattern['firstDate']?.toString() ?? '',
+          );
+          final anchor = DateTime.tryParse(pattern['anchor']?.toString() ?? '');
+          final days = (pattern['cycleDays'] as num?)?.toInt();
+          final rule = pattern['rule'];
+          final boundaries = (pattern['boundaries']?.toString() ?? '')
+              .split(',')
+              .map((s) => int.tryParse(s.trim()))
+              .whereType<int>()
+              .toList();
+          final interval = (pattern['interval'] as num?)?.toInt();
+          if (first != null &&
+              anchor != null &&
+              days != null &&
+              days > 0 &&
+              (rule == 'INTERVAL' && interval != null && interval > 0 ||
+                  rule == 'MONTHLY' && boundaries.isNotEmpty)) {
+            try {
+              final start = calendarDay(first);
+              final end = start.add(Duration(days: days - 1));
+              final spans = rotationSpans(
+                year: start.year,
+                anchor: calendarDay(anchor),
+                rule: rule == 'INTERVAL'
+                    ? CalendarRule.interval
+                    : CalendarRule.monthly,
+                interval: interval ?? 7,
+                monthlyStarts: rule == 'MONTHLY' ? boundaries : [1],
+              );
+              for (final span in spans.where(
+                (span) => !span.end.isBefore(start) && !span.start.isAfter(end),
+              )) {
+                _rotationPeriods.add(
+                  DateTimeRange(
+                    start: span.start.isBefore(start) ? start : span.start,
+                    end: span.end.isAfter(end) ? end : span.end,
+                  ),
+                );
+              }
+            } catch (_) {}
+          }
+        }
+        _rotationPeriodPatternIds.addAll(
+          List.filled(_rotationPeriods.length - firstPeriodIndex, id),
+        );
+      }
+      final available = {
+        for (var i = 0; i < _rotationPeriods.length; i++)
+          if (!_rotationPeriods[i].start.isAfter(
+            calendarDay(timeUiTokens.businessDate),
+          ))
+            _periodKey(i),
+      };
+      _selectedPeriodKeys.retainAll(available);
+      if (_selectedPeriodKeys.isEmpty) {
+        final today = calendarDay(timeUiTokens.businessDate);
+        final current = _rotationPeriods.indexWhere(
+          (period) =>
+              !period.start.isAfter(today) && !period.end.isBefore(today),
+        );
+        if (current >= 0) _selectedPeriodKeys.add(_periodKey(current));
+      }
+      _updateSelectedDates();
+      if (_rotationPatternIds.isNotEmpty && _selectedPeriodKeys.isEmpty) {
+        _items = [];
+        _total = 0;
+        _loadedQuery = {};
+        _message = _rotationPeriods.isEmpty
+            ? 'ไม่พบช่วงวันที่ของรูปแบบที่เลือก'
+            : 'ไม่พบช่วงปัจจุบัน กรุณาเลือกช่วงวันที่ย้อนหลัง';
+        _messageError = false;
+      }
+    });
+  }
+
+  String _periodKey(int index) =>
+      '${_rotationPeriodPatternIds[index]}|${_rotationPeriods[index].start.toIso8601String().substring(0, 10)}|${_rotationPeriods[index].end.toIso8601String().substring(0, 10)}';
+
+  void _updateSelectedDates() {
+    final selected = [
+      for (var i = 0; i < _rotationPeriods.length; i++)
+        if (_selectedPeriodKeys.contains(_periodKey(i))) _rotationPeriods[i],
+    ];
+    if (selected.isEmpty) return;
+    _fromDate = selected
+        .map((period) => period.start)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    _toDate = selected
+        .map((period) => period.end)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    _fromDate = DateTime(_fromDate.year, _fromDate.month, _fromDate.day);
+    _toDate = DateTime(_toDate.year, _toDate.month, _toDate.day);
+  }
+
+  Future<void> _choosePeriods() async {
+    final draft = Set<String>.from(_selectedPeriodKeys);
+    var search = '';
+    final today = calendarDay(timeUiTokens.businessDate);
+    var selectedYear = today.year;
+    final years = {
+      today.year,
+      for (final period in _rotationPeriods)
+        if (period.start.year <= today.year) period.start.year,
+    }.toList()..sort((a, b) => b.compareTo(a));
+    List<int> visiblePeriods(Map<String, dynamic> pattern) {
+      final indexes = [
+        for (var i = 0; i < _rotationPeriods.length; i++)
+          if (_rotationPeriodPatternIds[i] == pattern['id'] &&
+              _rotationPeriods[i].start.year == selectedYear &&
+              !_rotationPeriods[i].start.isAfter(today) &&
+              '${pattern['name']} ${_dateText(_rotationPeriods[i].start)} ${_dateText(_rotationPeriods[i].end)}'
+                  .toLowerCase()
+                  .contains(search))
+            i,
+      ];
+      indexes.sort(
+        (a, b) =>
+            _rotationPeriods[b].start.compareTo(_rotationPeriods[a].start),
+      );
+      return indexes;
+    }
+
+    final chosen = await showDialog<Set<String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, update) => TimeActionDialog(
+          icon: Icons.search,
+          title: 'ค้นหาช่วงวันที่รอบลงเวลา',
+          maxWidth: 680,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(height: timeUiTokens.popupFieldSpacing),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'ค้นหาชื่อรูปแบบหรือช่วงวันที่',
+                      ),
+                      onChanged: (value) =>
+                          update(() => search = value.trim().toLowerCase()),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 120,
+                    child: DropdownButtonFormField<int>(
+                      value: selectedYear,
+                      decoration: const InputDecoration(labelText: 'ปี'),
+                      dropdownColor: Colors.white,
+                      items: [
+                        for (final year in years)
+                          DropdownMenuItem(value: year, child: Text('$year')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) update(() => selectedYear = value);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text('เลือกแล้ว ${draft.length} ช่วงวันที่'),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: timeUiTokens.borderColor),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                height: 320,
+                child: ListView(
+                  children: [
+                    if (!_rotationPatterns
+                        .where(
+                          (item) => _rotationPatternIds.contains(item['id']),
+                        )
+                        .any((pattern) => visiblePeriods(pattern).isNotEmpty))
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('ไม่พบช่วงวันที่'),
+                      ),
+                    for (final pattern in _rotationPatterns.where(
+                      (item) => _rotationPatternIds.contains(item['id']),
+                    ))
+                      if (visiblePeriods(pattern).isNotEmpty)
+                        ExpansionTile(
+                          key: ValueKey(pattern['id']),
+                          initiallyExpanded: true,
+                          title: Text(
+                            pattern['name'].toString(),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          children: [
+                            for (final i in visiblePeriods(pattern)) ...[
+                              CheckboxListTile(
+                                contentPadding: const EdgeInsets.only(
+                                  left: 32,
+                                  right: 12,
+                                ),
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                activeColor: timeUiTokens.primaryColor,
+                                title: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      '${_dateText(_rotationPeriods[i].start)} – ${_dateText(_rotationPeriods[i].end)}',
+                                    ),
+                                    if (!_rotationPeriods[i].start.isAfter(
+                                          today,
+                                        ) &&
+                                        !_rotationPeriods[i].end.isBefore(
+                                          today,
+                                        ))
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        color: timeUiTokens.primaryColor
+                                            .withAlpha(25),
+                                        child: Text(
+                                          'ช่วงปัจจุบัน',
+                                          style: TextStyle(
+                                            color: timeUiTokens.primaryColor,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                value: draft.contains(_periodKey(i)),
+                                onChanged: (checked) => update(() {
+                                  if (checked == true) {
+                                    draft.add(_periodKey(i));
+                                  } else {
+                                    draft.remove(_periodKey(i));
+                                  }
+                                }),
+                              ),
+                              Divider(
+                                height: 1,
+                                thickness: .6,
+                                color: timeUiTokens.borderColor,
+                              ),
+                            ],
+                          ],
+                        ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, draft),
+              child: const Text('ตกลง'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _selectedPeriodKeys
+        ..clear()
+        ..addAll(chosen);
+      _updateSelectedDates();
+      if (_selectedPeriodKeys.isEmpty) {
+        _items = [];
+        _total = 0;
+        _loadedQuery = {};
+        _message = 'กรุณาเลือกช่วงวันที่';
+        _messageError = false;
+      }
+    });
+  }
+
+  bool _pendingOnly = false;
+  bool _correctionOnly = false;
+
   Future<void> _load({int? page}) async {
     if (!mounted) return;
+    if (_rotationPatternIds.isNotEmpty && _selectedPeriodKeys.isEmpty) return;
     final request = ++_requestId;
     final requestedPage = page ?? 1;
     setState(() {
@@ -156,6 +541,22 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         divisionIds: _divisionIds,
         departmentIds: _departmentIds,
         groupIds: _groupIds,
+        patternIds: _rotationPatternIds,
+        periodRanges: _rotationPatternIds.isEmpty
+            ? null
+            : jsonEncode([
+                for (var i = 0; i < _rotationPeriods.length; i++)
+                  if (_selectedPeriodKeys.contains(_periodKey(i)))
+                    {
+                      'patternId': _rotationPeriodPatternIds[i],
+                      'start': _rotationPeriods[i].start
+                          .toIso8601String()
+                          .substring(0, 10),
+                      'end': _rotationPeriods[i].end
+                          .toIso8601String()
+                          .substring(0, 10),
+                    },
+              ]),
         view: _view,
         sort: _currentSort.entries
             .map((item) => '${item.key}:${item.value ? 'asc' : 'desc'}')
@@ -163,6 +564,9 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         page: requestedPage,
         pageSize: _pageSize,
       );
+      if (_view == 'detail' && _pendingOnly) query['pendingOnly'] = 'true';
+      if (_view == 'detail' && _correctionOnly)
+        query['correctionOnly'] = 'true';
       final value = await _repository.fetch(query);
       if (!mounted || request != _requestId) return;
       setState(() {
@@ -242,30 +646,122 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
               menuCode: TimeMenuCodes.attendanceEvents,
               caption: caption,
             ),
-            filter: Wrap(
-              spacing: timeUiTokens.itemSpacing,
-              runSpacing: timeUiTokens.itemSpacing,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              children: [
-                _dateField(
-                  'ตั้งแต่วันที่',
-                  _fromDate,
-                  () => _pickDate(from: true),
-                ),
-                _dateField('ถึงวันที่', _toDate, () => _pickDate(from: false)),
-                FilledButton.icon(
-                  onPressed: _loading ? null : _load,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+            filter: Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: timeUiTokens.itemSpacing,
+                    runSpacing: timeUiTokens.itemSpacing,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    children: [
+                      _multiFilter(
+                        'ชื่อรูปแบบ',
+                        _rotationPatternIds,
+                        _rotationPatterns,
+                        onSelection: _selectRotations,
+                      ),
+                      if (_rotationPatternIds.isNotEmpty)
+                        SizedBox(
+                          width: 240,
+                          child: InkWell(
+                            onTap: _loading ? null : _choosePeriods,
+                            child: InputDecorator(
+                              decoration: const InputDecoration(
+                                labelText: 'ช่วงวันที่รอบลงเวลา',
+                                suffixIcon: Icon(Icons.search),
+                              ),
+                              child: Text(
+                                _selectedPeriodKeys.isEmpty
+                                    ? 'เลือกช่วงวันที่'
+                                    : _selectedPeriodKeys.length == 1
+                                    ? '${_dateText(_fromDate)} – ${_dateText(_toDate)}'
+                                    : 'เลือกแล้ว ${_selectedPeriodKeys.length} ช่วงวันที่',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_rotationPatternIds.isEmpty) ...[
+                        _dateField(
+                          'ตั้งแต่วันที่',
+                          _fromDate,
+                          () => _pickDate(from: true),
+                        ),
+                        _dateField(
+                          'ถึงวันที่',
+                          _toDate,
+                          () => _pickDate(from: false),
+                        ),
+                      ],
+                      FilledButton.icon(
+                        onPressed:
+                            _loading ||
+                                (_rotationPatternIds.isNotEmpty &&
+                                    _selectedPeriodKeys.isEmpty)
+                            ? null
+                            : _load,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        icon: const Icon(Icons.search, size: 18),
+                        label: const Text('ค้นหา'),
+                      ),
+                      if (_view == 'detail')
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: _pendingOnly,
+                              onChanged: (value) {
+                                setState(() => _pendingOnly = value ?? false);
+                                _load(page: 1);
+                              },
+                            ),
+                            const Text('แสดงที่รออนุมัติ'),
+                            const SizedBox(width: 12),
+                            Checkbox(
+                              value: _correctionOnly,
+                              onChanged: (value) {
+                                setState(
+                                  () => _correctionOnly = value ?? false,
+                                );
+                                _load(page: 1);
+                              },
+                            ),
+                            const Text('แสดงรายการขอปรับ'),
+                          ],
+                        ),
+                      if (_canShowPhotos)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: _showPhotos,
+                              onChanged: (value) =>
+                                  setState(() => _showPhotos = value ?? false),
+                            ),
+                            const Text('แสดงรูป'),
+                          ],
+                        ),
+                    ],
                   ),
-                  icon: const Icon(Icons.search, size: 18),
-                  label: const Text('ค้นหา'),
-                ),
-                _multiFilter('ฝ่าย', _divisionIds, _divisions),
-                _multiFilter('แผนก', _departmentIds, _departments),
-                _multiFilter('กลุ่มพนักงาน', _groupIds, _groups),
-                _multiFilter('พนักงาน', _employeeIds, _employees),
-              ],
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: timeUiTokens.itemSpacing,
+                    runSpacing: timeUiTokens.itemSpacing,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    children: [
+                      _multiFilter('กลุ่มตารางทำงาน', _groupIds, _groups),
+                      _multiFilter('ฝ่าย', _divisionIds, _divisions),
+                      _multiFilter('แผนก', _departmentIds, _departments),
+                      _multiFilter('พนักงาน', _employeeIds, _employees),
+                    ],
+                  ),
+                ],
+              ),
             ),
             table: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,6 +842,14 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: _view == 'detail' && !_loading
+                              ? () => _correct()
+                              : null,
+                          icon: const Icon(Icons.add),
+                          label: const Text('เพิ่มเวลา'),
+                        ),
+                        const SizedBox(width: 8),
                         OutlinedButton(
                           onPressed: _loading || _currentSort.isEmpty
                               ? null
@@ -381,6 +885,12 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                     ),
                   ),
                 ),
+                if (_loading || _loadingRotations || _exporting)
+                  LinearProgressIndicator(
+                    color: timeUiTokens.primaryColor,
+                    backgroundColor: timeUiTokens.primaryColor.withAlpha(30),
+                    semanticsLabel: 'กำลังโหลดหรือประมวลผลข้อมูล',
+                  ),
                 Expanded(
                   child: _loading
                       ? const Center(child: CircularProgressIndicator())
@@ -394,7 +904,9 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                                   padding: timeUiTokens.cardPadding.copyWith(
                                     top: 8,
                                   ),
-                                  child: _table(),
+                                  child: _view == 'daily'
+                                      ? _dailyTable()
+                                      : _table(),
                                 ),
                         ),
                 ),
@@ -442,6 +954,126 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         ),
       );
 
+  Future<void> _deletePending(Map<String, dynamic> item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: Colors.red),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        title: const Text('ยืนยันการลบ', style: TextStyle(color: Colors.red)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('ต้องการลบรายการเวลาที่รออนุมัติหรือไม่'),
+            const SizedBox(height: 12),
+            Text(
+              'วันที่ทำงาน ${_dateText(DateTime.parse(item['correctionWorkDate'] ?? item['eventDateTime']))}',
+            ),
+            Text('เวลาลง ${_dateTimeText(item['eventDateTime'])}'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Text('พนักงาน '),
+                Flexible(child: _employeeName(item)),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('ลบ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _api.post(
+        '/api/time/corrections/${item['correctionRequestId']}/review-delete',
+        body: {'rowVersion': item['correctionRowVersion']},
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      _show('ลบรายการเวลาสำเร็จ', false);
+      await _load();
+    } catch (error) {
+      if (mounted) _show(timeErrorText(error), true);
+    }
+  }
+
+  Widget _detailStamp(Map<String, dynamic> item) => Row(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Text(_dateTimeText(item['eventDateTime'])),
+      const SizedBox(width: 8),
+      if (item['correctionStatus'] == 'PENDING')
+        ActionChip(
+          backgroundColor: Colors.red.shade50,
+          label: const Text('รอ', style: TextStyle(color: Colors.red)),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('รายละเอียดการปรับเวลา'),
+                  SizedBox(height: 12),
+                  Divider(height: 1),
+                ],
+              ),
+              content: Text(
+                'ผู้บันทึก  ${item['recordedBy'] ?? '-'}\n'
+                'วันที่และเวลาบันทึก  ${_dateTimeText(item['importedDateTime'])}\n'
+                'เหตุผลปรับ  ${item['correctionReason'] ?? '-'}\n'
+                'หมายเหตุ  ${item['correctionRemark'] ?? '-'}',
+              ),
+              actions: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Divider(height: 1),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (item['canDeleteCorrection'] == true) ...[
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                            onPressed: () => _deletePending(item),
+                            child: const Text('ลบ'),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        OutlinedButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('ปิด'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
   Widget _cards() => ListView.separated(
     padding: timeUiTokens.cardPadding,
     itemCount: _items.length,
@@ -454,11 +1086,18 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [Text('${item['employeeCode']} - '), _employeeName(item)],
           ),
-          subtitle: Text(
-            'ฝ่าย: ${item['divisionName'] ?? '-'}  แผนก: ${item['departmentName'] ?? '-'}\n'
-            '${_view == 'detail' ? _dateTimeText(item['eventDateTime']) : _dateText(DateTime.parse(item['workDate']))}\n'
-            'กลุ่มพนักงาน: ${item['groupName'] ?? '-'}\n'
-            '${_cardTimes(item)}',
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_view == 'detail') _detailStamp(item),
+              Text(
+                'ฝ่าย: ${item['divisionName'] ?? '-'}  แผนก: ${item['departmentName'] ?? '-'}\n'
+                '${_view == 'detail' ? _dateTimeText(item['eventDateTime']) : _dateText(DateTime.parse(item['workDate']))}\n'
+                'ชื่อรูปแบบ: ${item['patternName'] ?? '-'}\n'
+                'กลุ่มตารางทำงาน: ${item['groupName'] ?? '-'}\n'
+                '${_cardTimes(item)}',
+              ),
+            ],
           ),
         ),
       );
@@ -468,8 +1107,9 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
   Widget _multiFilter(
     String label,
     Set<int> selected,
-    List<Map<String, dynamic>> options,
-  ) {
+    List<Map<String, dynamic>> options, {
+    VoidCallback? onSelection,
+  }) {
     String optionName(Map<String, dynamic> item) {
       final name = (item['name'] as String? ?? '').trim();
       final nick = (item['nickName'] as String? ?? '').trim();
@@ -481,14 +1121,14 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         .map(optionName)
         .toList();
     final summary = selected.isEmpty
-        ? 'ทั้งหมด'
+        ? (label == 'ชื่อรูปแบบ' ? 'กำหนดวันที่อิสระ' : 'ทั้งหมด')
         : names.length == selected.length
         ? names.join(', ')
         : 'เลือก ${selected.length} รายการ';
     return SizedBox(
-      width: label == 'พนักงาน' ? 240 : 200,
+      width: label == 'ชื่อรูปแบบ' ? 250 : 260,
       child: InkWell(
-        onTap: _loading
+        onTap: _loading || (label == 'ชื่อรูปแบบ' && _loadingRotations)
             ? null
             : () async {
                 final draft = Set<int>.from(selected);
@@ -499,6 +1139,7 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                     builder: (dialogContext, update) => TimeActionDialog(
                       icon: Icons.search,
                       title: 'ค้นหา$label',
+                      maxWidth: label == 'ชื่อรูปแบบ' ? 680 : 520,
                       content: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -570,12 +1211,16 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
                   ),
                 );
                 if (result != null && mounted) {
+                  final changed =
+                      selected.length != result.length ||
+                      !selected.containsAll(result);
                   setState(() {
                     selected
                       ..clear()
                       ..addAll(result);
                     if (label == 'พนักงาน') _employee.clear();
                   });
+                  if (changed) onSelection?.call();
                   await _load();
                 }
               },
@@ -590,6 +1235,16 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
     );
   }
 
+  Future<Uint8List?> _employeeImage(int id) async {
+    try {
+      final result = await _api.get('/api/company/employees/$id/image') as Map?;
+      final data = result?['imageDataBase64'];
+      return data is String ? base64Decode(data) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _employeeName(Map<String, dynamic> item) {
     final full = (item['fullName'] as String? ?? '').trim();
     final nick = (item['nickName'] as String? ?? '').trim();
@@ -600,6 +1255,25 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       spacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (_showPhotos && _canShowPhotos && item['employeeId'] is int)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FutureBuilder<Uint8List?>(
+              future: _employeeImages.putIfAbsent(
+                item['employeeId'] as int,
+                () => _employeeImage(item['employeeId'] as int),
+              ),
+              builder: (context, snapshot) => CircleAvatar(
+                radius: 16,
+                backgroundImage: snapshot.data == null
+                    ? null
+                    : MemoryImage(snapshot.data!),
+                child: snapshot.data == null
+                    ? const Icon(Icons.person, size: 18)
+                    : null,
+              ),
+            ),
+          ),
         if (showFull && full.isNotEmpty) Text(full),
         if (showNick)
           Container(
@@ -617,17 +1291,9 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
 
   String _punchTime(Map<String, dynamic> item, Object? value) {
     final at = DateTime.tryParse(value?.toString() ?? '');
-    final day = DateTime.tryParse(item['workDate']?.toString() ?? '');
-    if (at == null || day == null) return '-';
-    final offset = DateTime.utc(
-      at.year,
-      at.month,
-      at.day,
-    ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+    if (at == null) return '-';
     final clock = TimeOfDay.fromDateTime(at);
-    final text =
-        '${clock.hour.toString().padLeft(2, '0')}:${clock.minute.toString().padLeft(2, '0')}';
-    return offset == 0 ? text : '$text (+$offset วัน)';
+    return '${clock.hour.toString().padLeft(2, '0')}:${clock.minute.toString().padLeft(2, '0')}';
   }
 
   String _allTimes(Map<String, dynamic> item) =>
@@ -654,57 +1320,7 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
               as Map;
       final profiles = response['items'] as List;
       if (!mounted || _view != 'detail') return;
-      int? selected = profiles.length == 1 ? profiles.first['id'] as int : null;
-      final id = await showDialog<int>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, update) => TimeActionDialog(
-            title: 'ส่งออกไประบบเงินเดือน',
-            icon: Icons.file_download_outlined,
-            content: SizedBox(
-              width: 380,
-              child: profiles.isEmpty
-                  ? const Text('ไม่มีรูปแบบส่งออกสำหรับเวลาที่ลงจริงแต่ละครั้ง')
-                  : ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final p in profiles)
-                          Column(
-                            children: [
-                              ListTile(
-                                title: Text(p['name']),
-                                selected: selected == p['id'],
-                                trailing: selected == p['id']
-                                    ? const Icon(Icons.check)
-                                    : null,
-                                onTap: () =>
-                                    update(() => selected = p['id'] as int),
-                              ),
-                              Divider(
-                                height: 1,
-                                thickness: .6,
-                                color: timeUiTokens.workspace.borderColor,
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-            ),
-            actions: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('ปิด'),
-              ),
-              FilledButton(
-                onPressed: selected == null
-                    ? null
-                    : () => Navigator.pop(ctx, selected),
-                child: const Text('ส่งออก'),
-              ),
-            ],
-          ),
-        ),
-      );
+      final id = await choosePayrollProfile(context, profiles);
       if (id == null || !mounted) return;
       final file = await _repository.fetch({
         ...query,
@@ -759,7 +1375,8 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         'eventDateTime': 'วันเวลา'
       else
         'workDate': 'วันที่ทำงาน',
-      'groupName': 'กลุ่มพนักงาน',
+      'groupName': 'กลุ่มตารางทำงาน',
+      'patternName': 'ชื่อรูปแบบ',
       'divisionName': 'ฝ่าย',
       'departmentName': 'แผนก',
       'employeeCode': 'รหัสพนักงาน',
@@ -921,17 +1538,126 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
       }
       final from = DateTime.parse(query['fromDateTime']!);
       final to = DateTime.parse(query['toDateTime']!);
+      final periodRanges = query['periodRanges'];
+      final rangeText = periodRanges == null
+          ? '${_dateText(from)} – ${_dateText(to)}'
+          : (jsonDecode(periodRanges) as List)
+                .map((item) {
+                  final pattern = _rotationPatterns
+                      .where((value) => value['id'] == item['patternId'])
+                      .firstOrNull;
+                  return '${pattern?['name'] ?? '-'} ${_dateText(DateTime.parse(item['start']))} – ${_dateText(DateTime.parse(item['end']))}';
+                })
+                .join(' · ');
       await saveAttendanceExport(
         format,
         'ลงเวลา-${_tabs[view]}',
         rows,
-        dateRange: '${_dateText(from)} – ${_dateText(to)}',
+        dateRange: rangeText,
       );
     } catch (e) {
       if (mounted) _show(timeErrorText(e), true);
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
+  }
+
+  Widget _dailyTable() {
+    final headings = <(String, String)>[
+      ('ID', ''),
+      ('วันที่ทำงาน', 'date'),
+      ('รหัสพนักงาน', 'code'),
+      ('เวลาลงเวลาทั้งหมด', 'times'),
+      ('จำนวนครั้ง', 'count'),
+      ('ชื่อพนักงาน', 'name'),
+      ('ชื่อรูปแบบ', 'pattern'),
+      ('กลุ่มตารางทำงาน', 'group'),
+      ('ฝ่าย', 'division'),
+      ('แผนก', 'department'),
+    ];
+    Widget cell(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+      child: child,
+    );
+    return SingleChildScrollView(
+      child: Table(
+        columnWidths: const {
+          0: FlexColumnWidth(.4),
+          1: FlexColumnWidth(1),
+          2: FlexColumnWidth(.9),
+          3: FlexColumnWidth(2),
+          4: FlexColumnWidth(.65),
+          5: FlexColumnWidth(1.7),
+          6: FlexColumnWidth(1.4),
+          7: FlexColumnWidth(1.1),
+          8: FlexColumnWidth(.85),
+          9: FlexColumnWidth(.7),
+        },
+        border: TableBorder(
+          horizontalInside: BorderSide(
+            color: timeUiTokens.workspace.borderColor,
+            width: .6,
+          ),
+        ),
+        children: [
+          TableRow(
+            decoration: BoxDecoration(
+              color: timeUiTokens.primaryColor.withValues(alpha: .10),
+            ),
+            children: [
+              for (final heading in headings)
+                cell(
+                  heading.$2.isEmpty
+                      ? Text(
+                          heading.$1,
+                          style: TextStyle(
+                            color: timeUiTokens.primaryColor,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        )
+                      : _sortLabel(heading.$1, heading.$2),
+                ),
+            ],
+          ),
+          for (var index = 0; index < _items.length; index++)
+            TableRow(
+              children: [
+                cell(Text('${(_page - 1) * _pageSize + index + 1}')),
+                cell(
+                  Text(_dateText(DateTime.parse(_items[index]['workDate']))),
+                ),
+                cell(Text('${_items[index]['employeeCode']}')),
+                cell(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final stamp in _items[index]['punchTimes'] as List)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: timeUiTokens.primaryColor.withAlpha(24),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(_punchTime(_items[index], stamp)),
+                        ),
+                    ],
+                  ),
+                ),
+                cell(Text('${_items[index]['punchCount']}')),
+                cell(_employeeName(_items[index])),
+                cell(Text('${_items[index]['patternName'] ?? '-'}')),
+                cell(Text('${_items[index]['groupName'] ?? '-'}')),
+                cell(Text('${_items[index]['divisionName'] ?? '-'}')),
+                cell(Text('${_items[index]['departmentName'] ?? '-'}')),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _table() => LaooWorkspaceDataTable(
@@ -948,14 +1674,8 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
         ),
       ),
       for (final column in <(String, String)>[
-        ('กลุ่มพนักงาน', 'group'),
-        ('ฝ่าย', 'division'),
-        ('แผนก', 'department'),
         ('รหัสพนักงาน', 'code'),
-        ('ชื่อพนักงาน', 'name'),
-        if (_view == 'detail')
-          ('เวลานำเข้า', 'imported')
-        else ...[
+        if (_view != 'detail') ...[
           if (_view == 'daily')
             ('เวลาลงเวลาทั้งหมด', 'times')
           else ...[
@@ -964,6 +1684,12 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
           ],
           ('จำนวนครั้ง', 'count'),
         ],
+        ('ชื่อพนักงาน', 'name'),
+        ('ชื่อรูปแบบ', 'pattern'),
+        ('กลุ่มตารางทำงาน', 'group'),
+        ('ฝ่าย', 'division'),
+        ('แผนก', 'department'),
+        if (_view == 'detail') ('เวลานำเข้า', 'imported'),
       ])
         DataColumn(label: _sortLabel(column.$1, column.$2)),
     ],
@@ -973,20 +1699,12 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
           cells: [
             DataCell(Text('${(_page - 1) * _pageSize + index + 1}')),
             DataCell(
-              Text(
-                _view == 'detail'
-                    ? _dateTimeText(_items[index]['eventDateTime'])
-                    : _dateText(DateTime.parse(_items[index]['workDate'])),
-              ),
+              _view == 'detail'
+                  ? _detailStamp(_items[index])
+                  : Text(_dateText(DateTime.parse(_items[index]['workDate']))),
             ),
-            DataCell(Text('${_items[index]['groupName'] ?? '-'}')),
-            DataCell(Text(_items[index]['divisionName'] ?? '-')),
-            DataCell(Text(_items[index]['departmentName'] ?? '-')),
             DataCell(Text('${_items[index]['employeeCode']}')),
-            DataCell(_employeeName(_items[index])),
-            if (_view == 'detail') ...[
-              DataCell(Text(_dateTimeText(_items[index]['importedDateTime']))),
-            ] else ...[
+            if (_view != 'detail') ...[
               if (_view == 'daily')
                 DataCell(
                   Row(
@@ -1017,6 +1735,20 @@ class _AttendanceEventsPageState extends State<AttendanceEventsPage> {
               ],
               DataCell(Text('${_items[index]['punchCount']}')),
             ],
+            DataCell(
+              _view == 'detail'
+                  ? InkWell(
+                      onTap: () => _correct(_items[index]),
+                      child: _employeeName(_items[index]),
+                    )
+                  : _employeeName(_items[index]),
+            ),
+            DataCell(Text('${_items[index]['patternName'] ?? '-'}')),
+            DataCell(Text('${_items[index]['groupName'] ?? '-'}')),
+            DataCell(Text(_items[index]['divisionName'] ?? '-')),
+            DataCell(Text(_items[index]['departmentName'] ?? '-')),
+            if (_view == 'detail')
+              DataCell(Text(_dateTimeText(_items[index]['importedDateTime']))),
           ],
         ),
     ],

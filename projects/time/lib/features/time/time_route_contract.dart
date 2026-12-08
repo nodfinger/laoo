@@ -213,7 +213,7 @@ abstract final class TimeRoutes {
   static const timeCorrectionProxy = FeatureRouteContract(
     projectCode: TimeProject.code,
     menuCode: TimeMenuCodes.timeCorrectionProxy,
-    screenType: 4,
+    screenType: 1,
     routeName: TimeRouteNames.timeCorrectionProxy,
     routePath: TimeRoutePaths.timeCorrectionProxy,
     isImplemented: true,

@@ -146,7 +146,9 @@ public sealed partial class PayrollExportsController(IConfiguration configuratio
         if (Convert.ToInt64(await unresolved.ExecuteScalarAsync(token)) > 0) return Conflict(new { message = "ยังมีผลลงเวลาที่รอตรวจสอบ ไม่สามารถส่งออกได้" });
         var rows = await SummaryRows(c, companyId, period.Scheme, period.Start, period.End, token);
         var layout = ReadLayout(profile.Columns);
-        var lines = layout is null ? null : await AttendanceLines(c, companyId, period, layout, profile.Date, token);
+        List<string[]>? lines;
+        try { lines = layout is null ? null : await AttendanceLines(c, companyId, period, layout, profile.Date, token); }
+        catch (InvalidDataException e) { return BadRequest(new {message=e.Message}); }
         var totalRows = lines?.Count ?? rows.Count;
         if (totalRows == 0) return Conflict(new { message = "ไม่พบผลลงเวลาในงวดที่เลือก" });
         var batchId = 0L;

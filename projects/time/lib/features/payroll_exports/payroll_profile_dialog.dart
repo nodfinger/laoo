@@ -17,14 +17,28 @@ class PayrollProfileDialog extends StatefulWidget {
 }
 
 class _ProfileState extends State<PayrollProfileDialog> {
-  static const labels = {
+  int periodCount = 2;
+  Map<String, String> get labels => {
     'employee': 'รหัสพนักงาน',
     'device': 'รหัสเครื่อง',
     'name': 'ชื่อพนักงาน',
     'date': 'วันที่ทำงาน',
     'punch': 'เวลาลงเวลา',
+    'status': 'สถานะ',
+    'absent': 'ขาดงาน',
+    'missingIn': 'ไม่มีเวลาเข้า',
+    'missingOut': 'ไม่มีเวลาออก',
+    'scheduled': 'ตามกะ (นาที)',
+    'worked': 'ทำงาน (นาที)',
+    'late': 'สาย (นาที)',
+    'early': 'ออกก่อน (นาที)',
+    'overtime': 'OT (นาที)',
     'in': 'เวลาเข้า',
     'out': 'เวลาออก',
+    for (var n = 1; n <= periodCount; n++) ...{
+      'in$n': 'เวลาเข้า ช่วงที่ $n',
+      'out$n': 'เวลาออก ช่วงที่ $n',
+    },
   };
   static const dates = {
     'dd/MM/yyyy': '02/12/2026',
@@ -47,12 +61,37 @@ class _ProfileState extends State<PayrollProfileDialog> {
   bool header = false, busy = false;
   late List<Map<String, dynamic>> columns;
   List<Map<String, dynamic>> defaults() => [
-    for (final k in labels.keys.where(
-      (k) => source == 'events' ? k != 'in' && k != 'out' : k != 'punch',
-    ))
+    for (final k in labels.keys.where((k) {
+      if ([
+        'status',
+        'absent',
+        'missingIn',
+        'missingOut',
+        'scheduled',
+        'worked',
+        'late',
+        'early',
+        'overtime',
+      ].contains(k))
+        return source == 'daily';
+      return !k.startsWith('in') && !k.startsWith('out')
+          ? k != 'punch' || source == 'events'
+          : source == 'daily' && k != 'in' && k != 'out';
+    }))
       {
         'key': k,
-        'selected': k != 'name',
+        'selected': ![
+          'name',
+          'status',
+          'absent',
+        'missingIn',
+        'missingOut',
+          'scheduled',
+          'worked',
+          'late',
+          'early',
+          'overtime',
+        ].contains(k),
         'width': k == 'date' ? 10 : 8,
         'spaces': 0,
         'padChar': ' ',
@@ -71,9 +110,30 @@ class _ProfileState extends State<PayrollProfileDialog> {
     final config = jsonDecode(p?['columnMapJson'] ?? '[]');
     if (config is Map) {
       source = config['source'];
+      periodCount = config['periodCount'] ?? 2;
       mode = config['mode'];
       time = config['time'];
       columns = List<Map<String, dynamic>>.from(config['columns']);
+      if (source == 'daily') {
+        final newKeys = {
+          'status',
+          'absent',
+        'missingIn',
+        'missingOut',
+          'scheduled',
+          'worked',
+          'late',
+          'early',
+          'overtime',
+        };
+        columns.addAll(
+          defaults().where(
+            (c) =>
+                newKeys.contains(c['key']) &&
+                !columns.any((old) => old['key'] == c['key']),
+          ),
+        );
+      }
     } else {
       columns = defaults();
     }
@@ -85,13 +145,20 @@ class _ProfileState extends State<PayrollProfileDialog> {
     super.dispose();
   }
 
+  double get fieldWidth {
+    final available = (MediaQuery.sizeOf(context).width - 104)
+        .clamp(120.0, 824.0)
+        .toDouble();
+    return available < 560 ? available : (available - 12) / 2;
+  }
+
   Widget choice(
     String label,
     String value,
     Map<String, String> choices,
     void Function(String) change,
   ) => SizedBox(
-    width: 210,
+    width: fieldWidth,
     child: DropdownButtonFormField<String>(
       initialValue: value,
       isExpanded: true,
@@ -115,8 +182,23 @@ class _ProfileState extends State<PayrollProfileDialog> {
       'punch': '07:55',
       'in': '07:55',
       'out': '17:01',
+      'status': '',
+      'absent': '',
+      'missingIn': '',
+      'missingOut': '',
+      'scheduled': '540',
+      'worked': '510',
+      'late': '30',
+      'early': '0',
+      'overtime': '60',
     };
-    for (final k in ['punch', 'in', 'out']) {
+    for (var n = 1; n <= periodCount; n++) {
+      sample['in$n'] = n == 1 ? '07:00' : '12:00';
+      sample['out$n'] = n == 1 ? '11:00' : '16:00';
+    }
+    for (final k in sample.keys.where(
+      (k) => k == 'punch' || k.startsWith('in') || k.startsWith('out'),
+    )) {
       if (time == 'HHmm') sample[k] = sample[k]!.replaceAll(':', '');
       if (time == 'HH:mm:ss') sample[k] = '${sample[k]}:00';
     }
@@ -130,7 +212,7 @@ class _ProfileState extends State<PayrollProfileDialog> {
         .map((c) {
           var v = values[c['key']] ?? '';
           if (format == 'TEXT' &&
-              !['date', 'punch', 'in', 'out'].contains(c['key'])) {
+              ['employee', 'device', 'name'].contains(c['key'])) {
             if (mode == 'fixed' || c['useWidth'] == true)
               v = c['padChar'] == null
                   ? v.padRight(c['width'], '·')
@@ -168,6 +250,10 @@ class _ProfileState extends State<PayrollProfileDialog> {
             ? widget.item!['columnMapJson']
             : jsonEncode({
                 'source': source,
+                if (source == 'daily' &&
+                    columns.any((c) => RegExp(r'\d$').hasMatch(c['key'])))
+                  'periodCount': periodCount,
+                'screen': source == 'events' ? '25001' : '25002',
                 'mode': mode,
                 'time': time,
                 'columns': columns,
@@ -189,7 +275,7 @@ class _ProfileState extends State<PayrollProfileDialog> {
     child: TimeActionDialog(
       icon: Icons.description_outlined,
       title: widget.title,
-      maxWidth: 850,
+      maxWidth: 900,
       content: AbsorbPointer(
         absorbing: busy,
         child: Column(
@@ -201,18 +287,18 @@ class _ProfileState extends State<PayrollProfileDialog> {
               runSpacing: 14,
               children: [
                 SizedBox(
-                  width: 210,
+                  width: fieldWidth,
                   child: TextField(
                     controller: name,
                     decoration: const InputDecoration(labelText: 'ชื่อรูปแบบ'),
                   ),
                 ),
                 choice(
-                  'แหล่งข้อมูล',
+                  'ใช้ที่หน้าจอ',
                   source,
                   {
-                    'events': 'เวลาที่ลงจริงแต่ละครั้ง',
-                    'daily': 'เวลาเข้า–ออกที่คำนวณแล้ว',
+                    'events': 'ตรวจสอบข้อมูลลงเวลา',
+                    'daily': 'ผลการลงเวลารายวัน',
                   },
                   (v) {
                     source = v;
@@ -256,6 +342,35 @@ class _ProfileState extends State<PayrollProfileDialog> {
                     'UTF8_BOM': 'UTF-8 BOM',
                     'WINDOWS_874': 'ภาษาไทย (Windows-874)',
                   }, (v) => encoding = v),
+                if (source == 'daily')
+                  choice(
+                    'จำนวนช่วง',
+                    columns.any((c) => c['key'] == 'in' || c['key'] == 'out')
+                        ? 'legacy'
+                        : '$periodCount',
+                    {
+                      if (columns.any(
+                        (c) => c['key'] == 'in' || c['key'] == 'out',
+                      ))
+                        'legacy': 'เวลาแรก-สุดท้าย',
+                      for (var n = 1; n <= 4; n++) '$n': '$n',
+                    },
+                    (v) {
+                      if (v == 'legacy') return;
+                      periodCount = int.parse(v);
+                      final allowed = defaults();
+                      columns.removeWhere(
+                        (c) => !allowed.any((a) => a['key'] == c['key']),
+                      );
+                      columns.addAll(
+                        allowed
+                            .where(
+                              (a) => !columns.any((c) => a['key'] == c['key']),
+                            )
+                            .toList(),
+                      );
+                    },
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -310,12 +425,11 @@ class _ProfileState extends State<PayrollProfileDialog> {
                           ),
                           itemBuilder: (_, i) {
                             final c = columns[i];
-                            final isDateTime = [
-                              'date',
-                              'punch',
-                              'in',
-                              'out',
-                            ].contains(c['key']);
+                            final isDateTime =
+                                c['key'] == 'date' ||
+                                c['key'] == 'punch' ||
+                                c['key'].toString().startsWith('in') ||
+                                c['key'].toString().startsWith('out');
                             final hasWidth =
                                 mode == 'fixed' ||
                                 c['key'] == 'employee' ||
@@ -474,18 +588,9 @@ class _ProfileState extends State<PayrollProfileDialog> {
                       ],
                     ),
                   );
-                  if (bounds.maxWidth < 620)
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [fields, const SizedBox(height: 8), example],
-                    );
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 3, child: fields),
-                      const SizedBox(width: 10),
-                      Expanded(flex: 2, child: example),
-                    ],
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [fields, const SizedBox(height: 16), example],
                   );
                 },
               ),

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบผลการลงเวลารายวันและ OT</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f7f9; color: #1c2b29; font: 16px "Segoe UI", Tahoma, sans-serif }
+    main { max-width: 1600px; margin: auto; padding: 20px }
+    .card { background: white; border-radius: 5px; padding: 18px; margin-bottom: 10px }
+    header { display: flex; align-items: center; gap: 12px; min-height: 74px }
+    h1 { margin: 0; font-size: 23px }
+    h2 { margin: 0; font-size: 21px }
+    .accent { color: #1396a5 }
+    .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
+    label { display: grid; gap: 5px; color: #138f9f; font-size: 14px }
+    input, select { height: 44px; min-width: 175px; padding: 0 12px; border: 1px solid #d6e4e6; border-radius: 4px; background: white; color: #24332f; font: inherit }
+    button { border-radius: 4px; padding: 10px 18px; border: 1px solid #1197a5; background: white; color: #078a99; font: inherit; cursor: pointer }
+    button.primary { color: white; background: #1495a3 }
+    .table-wrap { overflow-x: auto }
+    table { width: 100%; border-collapse: collapse; min-width: 950px }
+    th { background: #e7f4f5; color: #0793a3; text-align: left }
+    td, th { padding: 16px 12px; border-bottom: 1px solid #e4ebed }
+    .ot { padding: 5px 10px; border: 0; background: #e6f5f6; font-weight: 600 }
+    .warning { background: #fff1f1; color: #c12727; padding: 5px 8px; border-radius: 4px }
+    dialog { border: 0; border-radius: 5px; padding: 0; width: min(720px, calc(100vw - 28px)); color: inherit; box-shadow: 0 12px 40px #0003 }
+    dialog::backdrop { background: #0008 }
+    .dialog-head, .dialog-body, .dialog-actions { padding: 18px 24px }
+    .dialog-head { border-bottom: 1px solid #dbe6e8; display: flex; align-items: center; justify-content: space-between }
+    .dialog-head button { border: 0; font-size: 22px; padding: 0 4px }
+    .dialog-body { display: grid; gap: 14px }
+    .summary { background: #e8f5f6; padding: 14px; border-radius: 4px; display: flex; flex-wrap: wrap; gap: 20px; font-weight: 600 }
+    .box { border: 1px solid #dbe6e8; border-radius: 4px; padding: 14px }
+    .box h3 { margin: 0 0 10px; font-size: 16px }
+    .row { display: flex; justify-content: space-between; gap: 20px; padding: 7px 0 }
+    .total { border-top: 1px solid #dbe6e8; margin-top: 6px; padding-top: 12px; font-weight: 700 }
+    .dialog-actions { border-top: 1px solid #dbe6e8; display: flex; justify-content: flex-end; gap: 10px }
+    .hint { color: #627579; font-size: 14px }
+    @media (max-width: 650px) { main { padding: 10px } .dialog-head, .dialog-body, .dialog-actions { padding: 14px } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="card"><span class="accent">▦</span><h1>ผลการลงเวลารายวัน</h1><span class="accent">☆</span></header>
+  <section class="card filters" aria-label="ตัวกรอง">
+    <label>ชื่อรูปแบบ<select><option>กำหนดวันที่อิสระ</option></select></label>
+    <label>ตั้งแต่วันที่<input type="date" value="2026-12-04"></label>
+    <label>ถึงวันที่<input type="date" value="2026-12-04"></label>
+    <button class="primary">ค้นหา</button>
+    <label>กลุ่มตารางทำงาน<select><option>ทั้งหมด</option></select></label>
+    <label>ฝ่าย<select><option>ทั้งหมด</option></select></label>
+    <label>แผนก<select><option>ทั้งหมด</option></select></label>
+    <label>พนักงาน<select><option>ทั้งหมด</option></select></label>
+  </section>
+  <section class="card table-wrap">
+    <table>
+      <thead><tr><th>วันที่</th><th>รหัสพนักงาน</th><th>ชื่อพนักงาน</th><th>เวลาตามช่วง</th><th>OT</th><th>สาย</th><th>ออกก่อน</th></tr></thead>
+      <tbody>
+        <tr><td>04/12/2026</td><td>110401</td><td>น.ส.พรพิสุทธิ์ หอมาลัยกุล</td><td>08:00–19:00</td><td><button class="ot" data-row="normal">2 ชม. 00 นาที</button></td><td>0 นาที</td><td>0 นาที</td></tr>
+        <tr><td>04/12/2026</td><td>240604</td><td>นายธนาธิป คำมี</td><td>08:00–18:00</td><td><button class="ot" data-row="review">1 ชม. 00 นาที · ตรวจสอบ</button></td><td>0 นาที</td><td>0 นาที</td></tr>
+        <tr><td>04/12/2026</td><td>230303</td><td>น.ส.อริศรา สาระพร</td><td>08:00–17:00</td><td><button class="ot" data-row="none">0 นาที</button></td><td>0 นาที</td><td>0 นาที</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<dialog id="detail">
+  <div class="dialog-head"><h2><span class="accent">◷</span> รายละเอียด OT</h2><button data-close aria-label="ปิด">×</button></div>
+  <div class="dialog-body">
+    <div class="summary"><span id="employee"></span><span>วันที่ทำงาน 04/12/2026</span></div>
+    <div class="box"><h3>ช่วงเวลาที่นำมาคำนวณ</h3><div class="row"><span>ลงเวลาจริง</span><strong id="attendance"></strong></div><div class="row"><span>ช่วง OT ที่อนุมัติ</span><strong id="approved"></strong></div><div class="row"><span>ช่วงพักที่หัก</span><span>ไม่มี</span></div><div class="row total"><span>OT ที่คำนวณได้</span><strong id="total"></strong></div></div>
+    <div id="issue" class="warning" hidden>มีเวลาทำงานนอกช่วง OT ที่อนุมัติ กรุณาตรวจสอบ</div>
+    <div class="hint">ต้นแบบแสดงข้อมูลตัวอย่าง</div>
+  </div>
+  <div class="dialog-actions"><button data-close>ปิด</button><button id="adjust" class="primary">ขอปรับ OT</button></div>
+</dialog>
+<dialog id="request">
+  <div class="dialog-head"><h2>ขอปรับ OT</h2><button data-request-close aria-label="ปิด">×</button></div>
+  <div class="dialog-body"><div class="summary"><span id="request-employee"></span><span>วันที่ทำงาน 04/12/2026</span></div><div class="hint">รูปแบบการปรับ OT และขั้นตอนอนุมัติจะกำหนดเมื่อยืนยันแนวทางการใช้งาน</div></div>
+  <div class="dialog-actions"><button data-request-close>ปิด</button></div>
+</dialog>
+<script>
+  const examples = {
+    normal: { employee: 'น.ส.พรพิสุทธิ์ หอมาลัยกุล', attendance: '08:00–19:00', approved: '17:00–19:00', total: '2 ชม. 00 นาที', issue: false },
+    review: { employee: 'นายธนาธิป คำมี', attendance: '08:00–18:00', approved: '17:00–18:00', total: '1 ชม. 00 นาที', issue: true },
+    none: { employee: 'น.ส.อริศรา สาระพร', attendance: '08:00–17:00', approved: 'ไม่มี', total: '0 นาที', issue: false }
+  };
+  const detail = document.querySelector('#detail');
+  const request = document.querySelector('#request');
+  document.querySelectorAll('[data-row]').forEach(button => button.addEventListener('click', () => {
+    const row = examples[button.dataset.row];
+    document.querySelector('#employee').textContent = row.employee;
+    document.querySelector('#request-employee').textContent = row.employee;
+    document.querySelector('#attendance').textContent = row.attendance;
+    document.querySelector('#approved').textContent = row.approved;
+    document.querySelector('#total').textContent = row.total;
+    document.querySelector('#issue').hidden = !row.issue;
+    detail.showModal();
+  }));
+  document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => detail.close()));
+  document.querySelectorAll('[data-request-close]').forEach(button => button.addEventListener('click', () => request.close()));
+  document.querySelector('#adjust').addEventListener('click', () => request.showModal());
+</script>
+</body>
+</html>

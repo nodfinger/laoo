@@ -26,6 +26,9 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
   String? rowVersion;
   bool loadFailed = false;
   int loadVersion = 0;
+  List<Map<String, dynamic>> groups = [];
+  final selectedGroups = <int>{};
+  String groupSearch = '';
   String get endpoint =>
       "${EmployeeScheduleRepository.path}/weekly-calculation/${widget.pattern.id}";
   late final ranges = <DateTimeRange>[
@@ -48,6 +51,16 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
     try {
       final data = await widget.repository.api.get(endpoint) as Map;
       if (!mounted || version != loadVersion) return;
+      groups = (data['groups'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      selectedGroups
+        ..clear()
+        ..addAll(
+          groups
+              .where((group) => group['selected'] == true)
+              .map((group) => (group['id'] as num).toInt()),
+        );
       if (data['configured'] == true) {
         effective = DateTime.parse(data['effectiveFrom']);
         mode = data['mode'];
@@ -171,6 +184,7 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
         body: {
           'effectiveFrom': scheduleDate(effective),
           'rowVersion': rowVersion,
+          'groupIds': selectedGroups.toList(),
           'period': {
             'mode': mode,
             if (mode == 'CUT_OFF_DAY') 'cutOffDay': cutoff,
@@ -198,6 +212,100 @@ class _FixedWeeklyGroupDialogState extends State<FixedWeeklyGroupDialog> {
     final periodPanel = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: timeUiTokens.borderColor),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'เลือกกลุ่มตารางทำงาน',
+                    style: timeUiTokens.sectionStyle.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    color: timeUiTokens.primaryColor.withValues(alpha: .08),
+                    child: Text('เลือกแล้ว ${selectedGroups.length} กลุ่ม'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'ค้นหาชื่อกลุ่ม',
+                ),
+                onChanged: (value) =>
+                    setState(() => groupSearch = value.trim().toLowerCase()),
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 170),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final group in groups.where(
+                        (g) => g['name'].toString().toLowerCase().contains(
+                          groupSearch,
+                        ),
+                      ))
+                        Column(
+                          children: [
+                            CheckboxListTile(
+                              controlAffinity: ListTileControlAffinity.leading,
+                              contentPadding: EdgeInsets.zero,
+                              activeColor: timeUiTokens.primaryColor,
+                              title: Text(group['name'].toString()),
+                              value: selectedGroups.contains(
+                                (group['id'] as num).toInt(),
+                              ),
+                              onChanged: (value) => setState(() {
+                                final id = (group['id'] as num).toInt();
+                                if (value == true) {
+                                  selectedGroups.add(id);
+                                } else {
+                                  selectedGroups.remove(id);
+                                }
+                              }),
+                            ),
+                            Divider(
+                              height: 1,
+                              thickness: .6,
+                              color: timeUiTokens.borderColor,
+                            ),
+                          ],
+                        ),
+                      if (groups
+                          .where(
+                            (g) => g['name'].toString().toLowerCase().contains(
+                              groupSearch,
+                            ),
+                          )
+                          .isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('ไม่พบกลุ่มตารางทำงานประเภทคงที่'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
         Text(
           'รอบคำนวณเวลา',
           style: timeUiTokens.sectionStyle.copyWith(

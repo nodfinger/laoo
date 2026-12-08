@@ -11,12 +11,18 @@ class TimeCorrectionRepository {
     await api.get('$path/actions', query: {'mode': mode}) as Map,
   );
 
-  Future<Map<String, dynamic>> lookups() async => Map<String, dynamic>.from(
-    await api.get('$path/lookups', query: {'mode': mode}) as Map,
-  );
+  Future<Map<String, dynamic>> lookups({bool forCreate = false}) async =>
+      Map<String, dynamic>.from(
+        await api.get(
+              '$path/lookups',
+              query: {'mode': mode, if (forCreate) 'forCreate': 'true'},
+            )
+            as Map,
+      );
 
   Future<Map<String, dynamic>> list({
     String? status,
+    Map<String, String> filters = const {},
     int page = 1,
     int pageSize = 30,
   }) async => Map<String, dynamic>.from(
@@ -24,6 +30,7 @@ class TimeCorrectionRepository {
           path,
           query: {
             'mode': mode,
+            ...filters,
             'page': '$page',
             'pageSize': '$pageSize',
             if (status?.isNotEmpty == true) 'status': status!,
@@ -58,7 +65,7 @@ class TimeCorrectionRepository {
 
   Future<Map<String, dynamic>> submit(Map<String, dynamic> body) async =>
       Map<String, dynamic>.from(
-        await api.post('$path/${mode == 'self' ? 'self' : 'proxy'}', body: body)
+        await api.post('$path/${mode == 'review' ? 'review' : mode == 'self' ? 'self' : 'proxy'}', body: body)
             as Map,
       );
 
@@ -75,6 +82,18 @@ class TimeCorrectionRepository {
       'reason': reason,
     },
   );
+
+  Future<void> changePending(
+    int id, {
+    required String rowVersion,
+    required bool cancel,
+    String? remark,
+  }) async {
+    await api.post(
+      '$path/$id/${cancel ? 'owner-delete' : 'owner-edit'}',
+      body: {'rowVersion': rowVersion, 'remark': remark},
+    );
+  }
 
   Future<void> cancel(
     int id, {

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ต้นแบบผลการลงเวลารายวัน · เวลา</title>
+  <style>
+    :root { --primary:#673ab7; --primary-soft:#f0ebf8; --border:#e4ddeb; --text:#202826; --muted:#687487; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#f6f7f9; color:var(--text); font:16px Tahoma, sans-serif; }
+    main { max-width:1600px; padding:20px; margin:auto; }
+    .card { background:#fff; border-radius:4px; padding:16px; margin-bottom:10px; }
+    .caption { display:flex; align-items:center; gap:12px; min-height:64px; }
+    h1 { font-size:20px; margin:0; }
+    .icon { color:var(--primary); font-size:24px; line-height:1; }
+    .filters { display:flex; flex-wrap:wrap; gap:10px; padding-top:24px; }
+    .field { position:relative; border:1px solid var(--border); border-radius:4px; padding:14px 16px; min-width:200px; height:50px; }
+    .field span { position:absolute; top:-10px; left:12px; padding:0 4px; color:var(--primary); background:#fff; font-size:14px; }
+    button { font:inherit; cursor:pointer; border:1px solid var(--primary); border-radius:4px; background:#fff; color:var(--primary); min-height:44px; padding:8px 16px; }
+    button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+    button.primary { background:var(--primary); color:#fff; font-weight:bold; }
+    .scroll { overflow:auto; }
+    table { border-collapse:collapse; width:100%; min-width:880px; }
+    th,td { text-align:left; padding:16px 12px; border-bottom:0.6px solid var(--border); white-space:nowrap; }
+    th { color:var(--primary); background:var(--primary-soft); }
+    .time-action { border:0; padding:4px 12px; min-height:36px; font-size:20px; color:var(--muted); }
+    .time-action:hover { color:var(--primary); background:var(--primary-soft); }
+    .prototype-note { color:var(--muted); font-size:13px; margin:10px 0 0; }
+    dialog { width:min(560px,calc(100vw - 32px)); max-height:min(88vh,700px); padding:0; border:0; border-radius:4px; box-shadow:0 12px 36px #0004; color:var(--text); }
+    dialog::backdrop { background:#0008; }
+    .dialog-header { display:flex; align-items:center; gap:12px; padding:18px 20px; border-bottom:0.6px solid var(--border); }
+    .dialog-header h2 { font-size:18px; margin:0; flex:1; }
+    .close-icon { border:0; color:var(--muted); min-height:34px; padding:0 8px; font-size:24px; }
+    .dialog-body { padding:16px 20px; max-height:calc(88vh - 140px); overflow:auto; }
+    .summary { padding:12px 14px; border-radius:4px; background:var(--primary-soft); display:flex; flex-wrap:wrap; gap:6px 20px; }
+    .summary strong { font-weight:700; }
+    .range { color:var(--muted); font-size:14px; margin:14px 0 8px; line-height:1.5; }
+    .list-header { display:flex; justify-content:space-between; align-items:center; padding:8px 0; }
+    .count { color:var(--primary); background:var(--primary-soft); border-radius:4px; padding:4px 8px; font-size:14px; }
+    .punch { display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:0.6px solid var(--border); }
+    .punch-number { color:var(--muted); min-width:24px; }
+    .punch-date { flex:1; }
+    .punch-time { font-weight:bold; font-size:17px; }
+    .next-day { font-size:13px; background:#fff1dc; color:#8c5400; padding:4px 7px; border-radius:4px; white-space:nowrap; }
+    .dialog-footer { padding:12px 20px; display:flex; justify-content:flex-end; border-top:0.6px solid var(--border); }
+    @media(max-width:600px) { main { padding:10px; } .filters .field { flex:1; } .dialog-body { padding:14px; } .punch { gap:8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card caption"><span class="icon" aria-hidden="true">▣</span><h1>ผลการลงเวลารายวัน</h1><span class="icon" aria-hidden="true">☆</span></section>
+    <section class="card filters" aria-label="ตัวกรอง">
+      <div class="field"><span>ชื่อรูปแบบ</span>กำหนดวันที่อิสระ</div>
+      <div class="field"><span>ตั้งแต่วันที่</span>03/12/2026</div>
+      <div class="field"><span>ถึงวันที่</span>04/12/2026</div>
+      <button class="primary" type="button">⌕ &nbsp;ค้นหา</button>
+    </section>
+    <section class="card scroll">
+      <table>
+        <thead><tr><th>ID</th><th>เวลา</th><th>วันที่</th><th>รหัสพนักงาน</th><th>ชื่อพนักงาน</th><th>สถานะ</th><th>ตามกะ</th><th>ทำงาน</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td><button class="time-action" type="button" data-sample="night" aria-label="ดูเวลา User-1 วันที่ 03/12/2026">▣</button></td><td>03/12/2026</td><td>U1</td><td>User-1 (u1)</td><td>ครบถ้วน</td><td>480 นาที</td><td>480 นาที</td></tr>
+          <tr><td>2</td><td><button class="time-action" type="button" data-sample="day" aria-label="ดูเวลา User-1 วันที่ 04/12/2026">▣</button></td><td>04/12/2026</td><td>U1</td><td>User-1 (u1)</td><td>ครบถ้วน</td><td>480 นาที</td><td>480 นาที</td></tr>
+        </tbody>
+      </table>
+      <p class="prototype-note">ต้นแบบใช้ข้อมูลสมมติ · กดไอคอนในคอลัมน์เวลาเพื่อดูตัวอย่าง</p>
+    </section>
+  </main>
+  <dialog id="punch-dialog" aria-labelledby="dialog-title">
+    <header class="dialog-header"><span class="icon" aria-hidden="true">◷</span><h2 id="dialog-title">เวลาที่บันทึก</h2><button type="button" class="close-icon" aria-label="ปิด">×</button></header>
+    <div class="dialog-body">
+      <div class="summary"><strong id="employee"></strong><strong id="work-date"></strong></div>
+      <p class="range" id="range"></p>
+      <div class="list-header"><strong>รายการลงเวลา</strong><span class="count" id="count"></span></div>
+      <div id="punches"></div>
+    </div>
+    <footer class="dialog-footer"><button type="button" id="close">ปิด</button></footer>
+  </dialog>
+  <script>
+    const samples = {
+      night: { employee: 'User-1 (u1)', workDate: '03/12/2026', range: 'ตัวอย่างช่วงรอบ: 03/12/2026 20:00 – 04/12/2026 08:00', punches: [['03/12/2026','21:55',false],['04/12/2026','00:03',true],['04/12/2026','06:10',true]] },
+      day: { employee: 'User-1 (u1)', workDate: '04/12/2026', range: 'ตัวอย่างช่วงรอบ: 04/12/2026 05:00 – 04/12/2026 19:00', punches: [['04/12/2026','07:55',false],['04/12/2026','12:00',false],['04/12/2026','13:00',false],['04/12/2026','17:05',false]] }
+    };
+    const dialog = document.getElementById('punch-dialog');
+    function showPunches(sample) {
+      document.getElementById('employee').textContent = 'พนักงาน: ' + sample.employee;
+      document.getElementById('work-date').textContent = 'วันที่ทำงาน: ' + sample.workDate;
+      document.getElementById('range').textContent = sample.range;
+      document.getElementById('count').textContent = sample.punches.length + ' ครั้ง';
+      const list = document.getElementById('punches');
+      list.replaceChildren();
+      sample.punches.forEach(([date,time,next],index) => {
+        const row = document.createElement('div'); row.className = 'punch';
+        const number = document.createElement('span'); number.className = 'punch-number'; number.textContent = String(index + 1);
+        const day = document.createElement('span'); day.className = 'punch-date'; day.textContent = date;
+        const clock = document.createElement('span'); clock.className = 'punch-time'; clock.textContent = time;
+        row.append(number,day,clock);
+        if (next) { const badge = document.createElement('span'); badge.className = 'next-day'; badge.textContent = 'วันถัดไป'; row.append(badge); }
+        list.append(row);
+      });
+      dialog.showModal();
+    }
+    document.querySelectorAll('[data-sample]').forEach(button => button.addEventListener('click', () => showPunches(samples[button.dataset.sample])));
+    document.getElementById('close').addEventListener('click', () => dialog.close());
+    document.querySelector('.close-icon').addEventListener('click', () => dialog.close());
+    showPunches(samples.night);
+  </script>
+</body>
+</html>

@@ -32,6 +32,7 @@ class TimeSystemSettings {
     required this.defaultProfileCode,
     required this.processProfiles,
     required this.requestPolicies,
+    this.proxyRules = const {},
     required this.defaultAttendancePeriodSchemeId,
     required this.defaultAttendancePeriodSchemeCode,
     required this.defaultAttendancePeriodSchemeName,
@@ -48,6 +49,7 @@ class TimeSystemSettings {
   final String defaultProfileCode;
   final Map<String, String> processProfiles;
   final Map<String, String> requestPolicies;
+  final Map<String, int> proxyRules;
   final int? defaultAttendancePeriodSchemeId;
   final String? defaultAttendancePeriodSchemeCode;
   final String? defaultAttendancePeriodSchemeName;
@@ -69,6 +71,7 @@ class TimeSystemSettings {
         json['defaultProfileCode']?.toString() ?? 'OWNER_OPERATED',
     processProfiles: _stringMap(json['processProfiles']),
     requestPolicies: _stringMap(json['requestPolicies']),
+    proxyRules: Map<String, int>.from(json['proxyRules'] as Map? ?? {}),
     defaultAttendancePeriodSchemeId:
         (json['defaultAttendancePeriodSchemeId'] as num?)?.toInt(),
     defaultAttendancePeriodSchemeCode: json['defaultAttendancePeriodSchemeCode']
@@ -93,6 +96,7 @@ class TimeSystemSettingsUpdate {
     required this.defaultProfileCode,
     required this.processProfiles,
     required this.requestPolicies,
+    this.proxyRules = const {},
     required this.defaultAttendancePeriodSchemeId,
     required this.defaultHolidayCalendarId,
     required this.reason,
@@ -103,6 +107,7 @@ class TimeSystemSettingsUpdate {
   final String defaultProfileCode;
   final Map<String, String> processProfiles;
   final Map<String, String> requestPolicies;
+  final Map<String, int> proxyRules;
   final int? defaultAttendancePeriodSchemeId;
   final int? defaultHolidayCalendarId;
   final String reason;
@@ -113,6 +118,7 @@ class TimeSystemSettingsUpdate {
     'defaultProfileCode': defaultProfileCode,
     'processProfiles': processProfiles,
     'requestPolicies': requestPolicies,
+    if (proxyRules.isNotEmpty) 'proxyRules': proxyRules,
     'defaultAttendancePeriodSchemeId': defaultAttendancePeriodSchemeId,
     'defaultHolidayCalendarId': defaultHolidayCalendarId,
     'reason': reason.trim(),

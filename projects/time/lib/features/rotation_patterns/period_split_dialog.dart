@@ -356,9 +356,14 @@ class _PeriodSplitDialogState extends State<PeriodSplitDialog> {
       children: [
         const Text('ช่วงวันที่', style: TextStyle(fontWeight: FontWeight.bold)),
         Expanded(
-          child: ListView.builder(
+          child: ListView.separated(
             padding: EdgeInsets.zero,
             itemCount: widget.periods.length,
+            separatorBuilder: (context, index) => Divider(
+              height: 1,
+              thickness: .6,
+              color: timeUiTokens.borderColor,
+            ),
             itemBuilder: (c, i) {
               final x = widget.periods[i];
               final n = widget.counts[iso(x.start)] ?? 0;
