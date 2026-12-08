@@ -14,7 +14,7 @@ namespace LaooTimeModule.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/time/system-settings")]
-public sealed class TimeSystemSettingsController(IConfiguration configuration)
+public sealed partial class TimeSystemSettingsController(IConfiguration configuration)
     : ControllerBase
 {
     private const string MenuCode = "28002";
@@ -32,7 +32,7 @@ public sealed class TimeSystemSettingsController(IConfiguration configuration)
         long? DefaultAttendancePeriodSchemeId,
         long? DefaultHolidayCalendarId,
         string Reason,
-        string StateToken);
+        string StateToken, Dictionary<string, int>? ProxyRules = null);
 
     private sealed record State(
         string DefaultProfileCode,
@@ -45,7 +45,7 @@ public sealed class TimeSystemSettingsController(IConfiguration configuration)
         string? DefaultHolidayCalendarCode,
         string? DefaultHolidayCalendarName,
         int ActiveEmployeeCount,
-        int EmployeeWithoutLoginCount);
+        int EmployeeWithoutLoginCount, Dictionary<string,int> ProxyRules);
 
     [HttpGet("actions")]
     public async Task<IActionResult> Actions(CancellationToken token)
@@ -81,6 +81,7 @@ public sealed class TimeSystemSettingsController(IConfiguration configuration)
             effectiveDate = date,
             state.DefaultProfileCode,
             state.ProcessProfiles,
+            state.ProxyRules,
             state.RequestPolicies,
             state.DefaultAttendancePeriodSchemeId,
             state.DefaultAttendancePeriodSchemeCode,
@@ -161,6 +162,7 @@ ORDER BY A.OccurredDate DESC, A.AdministrativeOverrideID DESC;
             return BadRequest(new { message = "วันที่เริ่มใช้ต้องไม่ย้อนหลัง" });
         if (reason is null || reason.Length > 1000)
             return BadRequest(new { message = "กรุณาระบุเหตุผลไม่เกิน 1,000 ตัวอักษร" });
+        if (request.ProxyRules is not null && !ProxyRuleStore.Valid(request.ProxyRules)) return BadRequest();
         if (!IsBaseProfile(defaultProfile) ||
             !ValidMap(request.ProcessProfiles, ApprovalProcesses, IsProfile) ||
             !ValidMap(request.RequestPolicies, RequestProcesses, IsRequestPolicy))
@@ -194,6 +196,10 @@ ORDER BY A.OccurredDate DESC, A.AdministrativeOverrideID DESC;
                 });
             }
 
+            if (request.ProxyRules is { } rules && !rules.OrderBy(x=>x.Key).SequenceEqual(before.ProxyRules.OrderBy(x=>x.Key)))
+            {
+                await ProxyRuleStore.Save(connection, transaction, companyId, request.EffectiveFrom, rules, token);
+            }
             await SaveDefaultProfile(connection, transaction, companyId,
                 request.EffectiveFrom, defaultProfile, userId, token);
             foreach (var process in ApprovalProcesses)
@@ -231,6 +237,7 @@ ORDER BY A.OccurredDate DESC, A.AdministrativeOverrideID DESC;
             var after = new
             {
                 defaultProfileCode = defaultProfile,
+                proxyRules = request.ProxyRules ?? before.ProxyRules,
                 processProfiles = NormalizeMap(request.ProcessProfiles),
                 requestPolicies = NormalizeMap(request.RequestPolicies),
                 request.DefaultAttendancePeriodSchemeId,
@@ -423,7 +430,7 @@ ORDER BY D.EffectiveFrom DESC,D.DefaultHolidayCalendarVersionID DESC;
             defaultSchemeId, defaultSchemeCode, defaultSchemeName,
             defaultHolidayCalendarId, defaultHolidayCalendarCode,
             defaultHolidayCalendarName,
-            activeEmployees, withoutLogin);
+            activeEmployees, withoutLogin, await ProxyRuleStore.Load(connection, transaction, companyId, date, token));
     }
 
     private static async Task SaveDefaultHolidayCalendar(
@@ -717,6 +724,7 @@ ORDER BY EffectiveFrom DESC,{idColumn} DESC;
         var canonical = JsonSerializer.Serialize(new
         {
             state.DefaultProfileCode,
+            ProxyRules = state.ProxyRules.OrderBy(x => x.Key),
             ProcessProfiles = state.ProcessProfiles.OrderBy(x => x.Key),
             RequestPolicies = state.RequestPolicies.OrderBy(x => x.Key),
             state.DefaultAttendancePeriodSchemeId,

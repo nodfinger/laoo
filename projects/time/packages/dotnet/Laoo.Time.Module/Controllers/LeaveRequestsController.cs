@@ -176,6 +176,7 @@ WHERE R.CompanyID=@C AND R.RequestID=@R AND R.ProcessCode='LEAVE_REQUEST'
         if (!employeeId.HasValue) return Conflict(new { message = "ไม่พบพนักงานสำหรับคำขอนี้" });
         if (!self && !await InScope(c, companyId, userId, employeeId.Value, token)) return Forbid();
         var canDirectApprove = !self && await Can(c, ProxyMenu, "APPROVE", token);
+        var canSelfApprove = canDirectApprove && await Can(c, ProxyMenu, "SELF_APPROVE", token);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable, token);
         try
         {
@@ -188,9 +189,11 @@ WHERE R.CompanyID=@C AND R.RequestID=@R AND R.ProcessCode='LEAVE_REQUEST'
             if (!self && (!request.OnBehalfReasonId.HasValue || !await OnBehalfValid(c, tx, companyId, request.OnBehalfReasonId.Value, request.OnBehalfRemark, request.EvidenceReference, token))) throw new InvalidOperationException("กรุณาระบุเหตุผลทำแทนตามที่กำหนด");
             if ((type.RequireRemark && string.IsNullOrWhiteSpace(request.RequestRemark)) || (type.RequireEvidence && string.IsNullOrWhiteSpace(request.EvidenceReference))) throw new InvalidOperationException("ประเภทลานี้ต้องระบุข้อมูลประกอบให้ครบ");
             var profile = await ApprovalProfile(c, tx, companyId, today, token) ?? throw new InvalidOperationException("ยังไม่ได้กำหนดรูปแบบการอนุมัติสำหรับการลา");
-            var direct = !self && profile.Code == "OWNER_OPERATED" && canDirectApprove;
+            var modeForActor = self ? null : await ProxyRuleStore.Resolve(c, tx, companyId, userId, employeeId.Value, today, "LEAVE", token);
+            if (modeForActor == 0) return Forbid();
+            var direct = !self && canDirectApprove && (modeForActor.HasValue ? modeForActor == 2 : profile.Code == "OWNER_OPERATED");
             var actorEmployee = await EmployeeForUser(c, companyId, userId, token, tx);
-            if (direct && actorEmployee == employeeId && !await Can(c, ProxyMenu, "SELF_APPROVE", token)) throw new InvalidOperationException("ไม่มีสิทธิ์อนุมัติคำขอของตนเอง");
+            if (direct && actorEmployee == employeeId && !canSelfApprove) throw new InvalidOperationException("ไม่มีสิทธิ์อนุมัติคำขอของตนเอง");
             await EnsureNoOverlappingRequest(c, tx, companyId,
                 employeeId.Value, request.StartWorkDate,
                 request.EndWorkDate, token);

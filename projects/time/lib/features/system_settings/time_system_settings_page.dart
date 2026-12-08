@@ -56,6 +56,14 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
   late DateTime _effectiveFrom;
   String _defaultProfile = 'OWNER_OPERATED';
   Map<String, String> _selectedProfiles = {};
+  static const _ruleLabels = {
+    'LEAVE_HR': 'HR-ทำแทนได้',
+    'LEAVE_ADMIN': 'Admin-ทำแทนได้',
+    'TIME_HR': 'HR-ทำแทนได้',
+    'TIME_REVIEW': 'HR-ปรับอัตโนมัติจากหน้าตรวจสอบ',
+    'TIME_ADMIN': 'Admin-ทำแทนได้',
+  };
+  Map<String, int> _rules = {};
   Map<String, String> _selectedPolicies = {};
   List<Map<String, dynamic>> _periodSchemes = const [];
   int? _defaultPeriodSchemeId;
@@ -63,6 +71,7 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
   bool _loading = true;
   bool _saving = false;
   bool _favoriteSaving = false;
+  int _selectedTab = 0;
   bool _isFavorite = false;
   String? _message;
   String? _loadError;
@@ -152,6 +161,11 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
       if (!mounted) return;
       setState(() {
         _source = data;
+        _rules =
+            data.proxyRules.isEmpty &&
+                _actions?.canManageApprovalProfile == true
+            ? {for (final key in _ruleLabels.keys) key: 0}
+            : Map.of(data.proxyRules);
         _defaultProfile = data.defaultProfileCode;
         _selectedProfiles = {
           for (final key in _approvalProcesses.keys)
@@ -247,6 +261,7 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
           defaultProfileCode: _defaultProfile,
           processProfiles: _selectedProfiles,
           requestPolicies: _selectedPolicies,
+          proxyRules: _rules,
           defaultAttendancePeriodSchemeId: _defaultPeriodSchemeId,
           defaultHolidayCalendarId: _defaultHolidayCalendarId,
           reason: _reason.text,
@@ -392,6 +407,9 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
     }
     final tokens = timeUiTokens;
     final colorScheme = Theme.of(context).colorScheme;
+    final responsibilitySettings = _selectedTab == 1
+        ? buildTimeResponsibilitySettings(context)
+        : null;
     return ListView(
       padding: tokens.contentMargin,
       children: [
@@ -405,6 +423,8 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
                 Expanded(
                   child: Row(
                     children: [
+                      Icon(Icons.settings_outlined, color: tokens.primaryColor),
+                      const SizedBox(width: 10),
                       Flexible(
                         child: Text(caption, style: tokens.captionStyle),
                       ),
@@ -428,145 +448,263 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
                     ],
                   ),
                 ),
-                FilledButton.icon(
-                  onPressed: _canEdit && !_saving ? _save : null,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 60),
-                    maximumSize: const Size(double.infinity, 60),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    textStyle: tokens.buttonStyle,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
+                if (_selectedTab == 0)
+                  FilledButton.icon(
+                    onPressed: _canEdit && !_saving ? _save : null,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 60),
+                      maximumSize: const Size(double.infinity, 60),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: colorScheme.onPrimary,
+                      textStyle: tokens.buttonStyle,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: const Text('บันทึก'),
                   ),
-                  icon: _saving
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: const Text('บันทึก'),
-                ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 6),
-        if (source.employeeWithoutLoginCount > 0) ...[
-          _employeeLoginWarning(source.employeeWithoutLoginCount),
-          const SizedBox(height: 6),
-        ],
-        _section(
-          title: 'รูปแบบการอนุมัติ',
-          description: 'ค่าหลักของบริษัทและค่าที่เลือกใช้แยกตามกระบวนการ',
-          children: [
-            _dropdown(
-              label: 'ค่าหลักของบริษัท',
-              value: _defaultProfile,
-              options: _profiles,
-              onChanged: (value) => setState(() => _defaultProfile = value),
-            ),
-            for (final entry in _approvalProcesses.entries)
-              _dropdown(
-                label: entry.value,
-                value: _selectedProfiles[entry.key] ?? 'DEFAULT',
-                options: _processProfiles,
-                onChanged: (value) =>
-                    setState(() => _selectedProfiles[entry.key] = value),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        _section(
-          title: 'งวดปิดผลเริ่มต้น',
-          description:
-              'ใช้สร้างการผูกงวดจริงเมื่อเปิดให้พนักงานต้องลงเวลา ค่านี้ไม่ย้ายพนักงานเดิมย้อนหลัง',
-          children: [
-            DropdownButtonFormField<int?>(
-              initialValue: _defaultPeriodSchemeId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'รูปแบบงวดปิดผลเริ่มต้น',
-              ),
-              items: _uniqueDropdownItems<int?>([
-                const DropdownMenuItem<int?>(
-                  value: null,
-                  child: Text('ยังไม่กำหนด'),
-                ),
-                for (final scheme in _periodSchemes)
-                  DropdownMenuItem<int?>(
-                    value: (scheme['attendancePeriodSchemeId'] as num?)
-                        ?.toInt(),
-                    child: Text(
-                      '${scheme['schemeCode']} — ${scheme['schemeName']}',
+        Card(
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (index, title) in [
+                  'กำหนดค่าระบบ',
+                  'กำหนดความรับผิดชอบ',
+                  'การเข้าถึงข้อมูล',
+                  'กำหนดการอนุมัติ',
+                ].indexed)
+                  InkWell(
+                    onTap: () => setState(() => _selectedTab = index),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 18,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: _selectedTab == index
+                                ? tokens.primaryColor
+                                : Colors.transparent,
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          color: _selectedTab == index
+                              ? tokens.primaryColor
+                              : null,
+                          fontWeight: _selectedTab == index
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
                     ),
                   ),
-              ]),
-              onChanged: _canEdit
-                  ? (value) => setState(() => _defaultPeriodSchemeId = value)
-                  : null,
+              ],
             ),
-          ],
+          ),
         ),
         const SizedBox(height: 6),
-        _section(
-          title: 'ผู้เริ่มคำขอ',
-          description: 'กำหนดว่าพนักงานทำเอง ผู้ดูแลทำแทน หรือรองรับทั้งสองแบบ',
-          children: [
-            for (final entry in _requestProcesses.entries)
-              _dropdown(
-                label: entry.value,
-                value: _selectedPolicies[entry.key] ?? 'SELF_SERVICE_AND_PROXY',
-                options: _requestPolicies,
-                onChanged: (value) =>
-                    setState(() => _selectedPolicies[entry.key] = value),
+        if (responsibilitySettings != null)
+          responsibilitySettings
+        else if (_selectedTab != 0)
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _selectedTab == 1
+                    ? 'ยังไม่พร้อมใช้งาน กรุณารอการเชื่อมต่อการกำหนดความรับผิดชอบของระบบเวลา'
+                    : 'ยังไม่พร้อมใช้งาน กรุณารอการเชื่อมต่อหน้าตั้งค่าส่วนกลางสำหรับระบบบริหารเวลา',
               ),
+            ),
+          ),
+        if (_selectedTab == 0) ...[
+          if (source.employeeWithoutLoginCount > 0) ...[
+            _employeeLoginWarning(source.employeeWithoutLoginCount),
+            const SizedBox(height: 6),
           ],
-        ),
-        const SizedBox(height: 6),
-        _section(
-          title: 'การเริ่มใช้งานและ Audit',
-          description:
-              'ทุกการแก้ไขต้องระบุวันที่เริ่มใช้และเหตุผลเพื่อเก็บ Log',
-          fullWidth: true,
-          children: [
-            InkWell(
-              onTap: _canEdit ? _pickDate : null,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'วันที่เริ่มใช้ *',
-                  suffixIcon: Icon(Icons.calendar_month_outlined),
+          _section(
+            title: 'รูปแบบการอนุมัติ',
+            children: [
+              for (final entry in _approvalProcesses.entries.where(
+                (e) => e.key != 'LEAVE' && e.key != 'TIME' && e.key != 'PERIOD',
+              ))
+                _dropdown(
+                  label: entry.value,
+                  value: _selectedProfiles[entry.key] ?? 'DEFAULT',
+                  options: _processProfiles,
+                  onChanged: (value) =>
+                      setState(() => _selectedProfiles[entry.key] = value),
                 ),
-                child: Text(_formatDate(_effectiveFrom)),
-              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final process in ['LEAVE', 'TIME']) ...[
+            _section(
+              title: _approvalProcesses[process]!,
+              fullWidth: true,
+              compact: true,
+              children: [
+                for (final entry in _ruleLabels.entries.where(
+                  (e) => e.key.startsWith('${process}_'),
+                ))
+                  _proxyRule(entry.key, entry.value),
+                if (process == 'TIME')
+                  const Text('ระบบเก็บประวัติดำเนินการไว้เสมอ'),
+              ],
             ),
-            TextField(
-              controller: _reason,
-              enabled: _canEdit,
-              maxLength: 1000,
-              buildCounter:
-                  (
-                    context, {
-                    required int currentLength,
-                    int? maxLength,
-                    required bool isFocused,
-                  }) => null,
-              maxLines: 1,
-              decoration: const InputDecoration(
-                labelText: 'เหตุผลในการแก้ไข *',
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _showHistory,
-                icon: const Icon(Icons.history),
-                label: const Text('ดูประวัติการแก้ไข'),
-              ),
-            ),
+            const SizedBox(height: 6),
           ],
+          _section(
+            title: 'งวดปิดผลเริ่มต้น',
+            description:
+                'ใช้สร้างการผูกงวดจริงเมื่อเปิดให้พนักงานต้องลงเวลา ค่านี้ไม่ย้ายพนักงานเดิมย้อนหลัง',
+            children: [
+              DropdownButtonFormField<int?>(
+                initialValue: _defaultPeriodSchemeId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'รูปแบบงวดปิดผลเริ่มต้น',
+                ),
+                items: _uniqueDropdownItems<int?>([
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('ยังไม่กำหนด'),
+                  ),
+                  for (final scheme in _periodSchemes)
+                    DropdownMenuItem<int?>(
+                      value: (scheme['attendancePeriodSchemeId'] as num?)
+                          ?.toInt(),
+                      child: Text(
+                        '${scheme['schemeCode']} — ${scheme['schemeName']}',
+                      ),
+                    ),
+                ]),
+                onChanged: _canEdit
+                    ? (value) => setState(() => _defaultPeriodSchemeId = value)
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _section(
+            title: 'ผู้เริ่มคำขอ',
+            description:
+                'กำหนดว่าพนักงานทำเอง ผู้ดูแลทำแทน หรือรองรับทั้งสองแบบ',
+            children: [
+              for (final entry in _requestProcesses.entries)
+                _dropdown(
+                  label: entry.value,
+                  value:
+                      _selectedPolicies[entry.key] ?? 'SELF_SERVICE_AND_PROXY',
+                  options: _requestPolicies,
+                  onChanged: (value) =>
+                      setState(() => _selectedPolicies[entry.key] = value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _section(
+            title: 'การเริ่มใช้งานและ Audit',
+            description:
+                'ทุกการแก้ไขต้องระบุวันที่เริ่มใช้และเหตุผลเพื่อเก็บ Log',
+            fullWidth: true,
+            children: [
+              InkWell(
+                onTap: _canEdit ? _pickDate : null,
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'วันที่เริ่มใช้ *',
+                    suffixIcon: Icon(Icons.calendar_month_outlined),
+                  ),
+                  child: Text(_formatDate(_effectiveFrom)),
+                ),
+              ),
+              TextField(
+                controller: _reason,
+                enabled: _canEdit,
+                maxLength: 1000,
+                buildCounter:
+                    (
+                      context, {
+                      required int currentLength,
+                      int? maxLength,
+                      required bool isFocused,
+                    }) => null,
+                maxLines: 1,
+                decoration: const InputDecoration(
+                  labelText: 'เหตุผลในการแก้ไข *',
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _showHistory,
+                  icon: const Icon(Icons.history),
+                  label: const Text('ดูประวัติการแก้ไข'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _proxyRule(String code, String label) {
+    final mode = _rules[code] ?? 0;
+    final editable =
+        _canEdit && !_saving;
+    void change(int value) => setState(() {
+      for (final key in _ruleLabels.keys) {
+        _rules.putIfAbsent(key, () => 0);
+      }
+      _rules[code] = value;
+    });
+    Widget choice(String text, bool checked, ValueChanged<bool?>? onChange) =>
+        SizedBox(
+          width: 300,
+          child: CheckboxListTile(
+            title: Text(text),
+            value: checked,
+            onChanged: onChange,
+            activeColor: timeUiTokens.primaryColor,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+        );
+    return Wrap(
+      children: [
+        choice(
+          label,
+          mode > 0,
+          editable ? (on) => change(on == true ? 1 : 0) : null,
+        ),
+        choice(
+          'ไม่ต้องส่งอนุมัติ',
+          mode == 2,
+          editable && mode > 0 ? (on) => change(on == true ? 2 : 1) : null,
         ),
       ],
     );
@@ -574,9 +712,10 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
 
   Widget _section({
     required String title,
-    required String description,
+    String? description,
     required List<Widget> children,
     bool fullWidth = false,
+    bool compact = false,
   }) => Card(
     margin: EdgeInsets.zero,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
@@ -586,13 +725,15 @@ class _TimeSystemSettingsPageState extends State<TimeSystemSettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text(description),
-          const SizedBox(height: 18),
+          if (description != null) ...[
+            const SizedBox(height: 4),
+            Text(description),
+          ],
+          SizedBox(height: compact ? 4 : 18),
           LayoutBuilder(
             builder: (context, constraints) => Wrap(
               spacing: 12,
-              runSpacing: 24,
+              runSpacing: compact ? 0 : 24,
               children: children
                   .map(
                     (child) => SizedBox(

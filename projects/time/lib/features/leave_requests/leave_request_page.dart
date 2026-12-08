@@ -278,123 +278,128 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                 ),
               ],
             ),
-            table: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _items.isEmpty
-                ? const Center(child: Text('ไม่พบคำขอลาในเงื่อนไขที่เลือก'))
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: constraints.maxWidth,
-                        ),
-                        child: LaooWorkspaceDataTable(
-                          tokens: timeUiTokens.workspace,
-                          headingRowColor: WidgetStatePropertyAll(
-                            timeUiTokens.primaryColor.withValues(alpha: .10),
+            table: Padding(
+              padding: const EdgeInsets.all(10),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _items.isEmpty
+                  ? const Center(child: Text('ไม่พบคำขอลาในเงื่อนไขที่เลือก'))
+                  : LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
                           ),
-                          columns: [
-                            LaooWorkspaceTableColumns.id,
-                            const DataColumn(label: Text('ดู')),
-                            const DataColumn(label: Text('พนักงาน')),
-                            const DataColumn(label: Text('ประเภทการลา')),
-                            const DataColumn(label: Text('ช่วงวันลา')),
-                            const DataColumn(label: Text('จำนวน')),
-                            const DataColumn(label: Text('ผู้เริ่มคำขอ')),
-                            const DataColumn(label: Text('สถานะ')),
-                            if (actionColumn)
-                              const DataColumn(label: Text('ดำเนินการ')),
-                          ],
-                          rows: List.generate(_items.length, (index) {
-                            final row = _items[index];
-                            return DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    '${(_page - 1) * timePageSize + index + 1}',
-                                  ),
-                                ),
-                                DataCell(
-                                  IconButton(
-                                    tooltip: 'ดูรายละเอียด',
-                                    onPressed: () => _view(row),
-                                    icon: const Icon(Icons.visibility_outlined),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${row['employeeCode']} — ${row['fullName']}',
-                                  ),
-                                ),
-                                DataCell(Text('${row['leaveTypeName']}')),
-                                DataCell(
-                                  Text(
-                                    '${_date(row['startWorkDate'])} - ${_date(row['endWorkDate'])}',
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${row['requestedQuantity']} ${row['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    row['initiationModeCode'] == 'SELF'
-                                        ? 'พนักงาน'
-                                        : 'ผู้ดูแลทำแทน',
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(_statusText('${row['statusCode']}')),
-                                ),
-                                if (_approval && _actions?['approve'] == true)
+                          child: LaooWorkspaceDataTable(
+                            tokens: timeUiTokens.workspace,
+                            headingRowColor: WidgetStatePropertyAll(
+                              timeUiTokens.primaryColor.withValues(alpha: .10),
+                            ),
+                            columns: [
+                              LaooWorkspaceTableColumns.id,
+                              const DataColumn(label: Text('ดู')),
+                              const DataColumn(label: Text('พนักงาน')),
+                              const DataColumn(label: Text('ประเภทการลา')),
+                              const DataColumn(label: Text('ช่วงวันลา')),
+                              const DataColumn(label: Text('จำนวน')),
+                              const DataColumn(label: Text('ผู้เริ่มคำขอ')),
+                              const DataColumn(label: Text('สถานะ')),
+                              if (actionColumn)
+                                const DataColumn(label: Text('ดำเนินการ')),
+                            ],
+                            rows: List.generate(_items.length, (index) {
+                              final row = _items[index];
+                              return DataRow(
+                                cells: [
                                   DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: 'อนุมัติ',
-                                          onPressed: () =>
-                                              _decide(row, 'APPROVED'),
-                                          icon: Icon(
-                                            Icons.check_circle_outline,
-                                            color: timeUiTokens.primaryColor,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'ไม่อนุมัติ',
-                                          onPressed: () =>
-                                              _decide(row, 'REJECTED'),
-                                          icon: const Icon(
-                                            Icons.cancel_outlined,
-                                            color: Colors.red,
-                                          ),
-                                        ),
-                                      ],
+                                    Text(
+                                      '${(_page - 1) * timePageSize + index + 1}',
                                     ),
-                                  )
-                                else if (widget.mode == 'self' &&
-                                    _actions?['cancel'] == true)
+                                  ),
                                   DataCell(
-                                    row['statusCode'] == 'PENDING' ||
-                                            row['statusCode'] == 'APPROVED'
-                                        ? TextButton.icon(
-                                            onPressed: () => _cancel(row),
+                                    IconButton(
+                                      tooltip: 'ดูรายละเอียด',
+                                      onPressed: () => _view(row),
+                                      icon: const Icon(
+                                        Icons.visibility_outlined,
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      '${row['employeeCode']} — ${row['fullName']}',
+                                    ),
+                                  ),
+                                  DataCell(Text('${row['leaveTypeName']}')),
+                                  DataCell(
+                                    Text(
+                                      '${_date(row['startWorkDate'])} - ${_date(row['endWorkDate'])}',
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      '${row['requestedQuantity']} ${row['unitCode'] == 'DAY' ? 'วัน' : 'นาที'}',
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      row['initiationModeCode'] == 'SELF'
+                                          ? 'พนักงาน'
+                                          : 'ผู้ดูแลทำแทน',
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(_statusText('${row['statusCode']}')),
+                                  ),
+                                  if (_approval && _actions?['approve'] == true)
+                                    DataCell(
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'อนุมัติ',
+                                            onPressed: () =>
+                                                _decide(row, 'APPROVED'),
+                                            icon: Icon(
+                                              Icons.check_circle_outline,
+                                              color: timeUiTokens.primaryColor,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'ไม่อนุมัติ',
+                                            onPressed: () =>
+                                                _decide(row, 'REJECTED'),
                                             icon: const Icon(
                                               Icons.cancel_outlined,
+                                              color: Colors.red,
                                             ),
-                                            label: const Text('ยกเลิก'),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                              ],
-                            );
-                          }),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else if (widget.mode == 'self' &&
+                                      _actions?['cancel'] == true)
+                                    DataCell(
+                                      row['statusCode'] == 'PENDING' ||
+                                              row['statusCode'] == 'APPROVED'
+                                          ? TextButton.icon(
+                                              onPressed: () => _cancel(row),
+                                              icon: const Icon(
+                                                Icons.cancel_outlined,
+                                              ),
+                                              label: const Text('ยกเลิก'),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                ],
+                              );
+                            }),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+            ),
             pagination: TimePaginationCard(
               tokens: timeUiTokens.workspace,
               page: _page,

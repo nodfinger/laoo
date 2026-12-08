@@ -28,7 +28,7 @@ void main() {
     expect(TimeRoutes.systemSettings.menuCode, '28002');
     expect(TimeRoutes.systemSettings.screenType, 2);
     expect(TimeRoutes.timeCorrectionProxy.menuCode, '26001');
-    expect(TimeRoutes.timeCorrectionProxy.screenType, 4);
+    expect(TimeRoutes.timeCorrectionProxy.screenType, 1);
     expect(TimeRoutes.timeApprovalInbox.menuCode, '26002');
     expect(TimeRoutes.timeApprovalInbox.screenType, 3);
     expect(TimeRoutes.onBehalfReasons.menuCode, '28003');
@@ -77,11 +77,16 @@ void main() {
         toWorkDate: DateTime(2026, 9, 13),
         employee: 'C1',
         statusCode: 'COMPLETE',
+        patternIds: {7, 12},
+        periodRanges:
+            '[{"patternId":7,"start":"2026-09-01","end":"2026-09-05"},{"patternId":12,"start":"2026-09-10","end":"2026-09-15"}]',
       );
       expect(result['total'], 1);
       expect(api.lastPath, '/api/time/attendance/results');
       expect(api.lastQuery?['fromWorkDate'], '2026-09-13');
       expect(api.lastQuery?['statusCode'], 'COMPLETE');
+      expect(api.lastQuery?['patternIds'], '7,12');
+      expect(api.lastQuery?['periodRanges'], contains('2026-09-10'));
     },
   );
 
@@ -106,31 +111,36 @@ void main() {
     },
   );
 
-  test(
-    'attendance event repository preserves raw-data filter contract',
-    () async {
-      final api = _FakeAttendanceEventsApi();
-      final repository = AttendanceEventsRepository(api);
+  test('attendance event repository preserves raw-data filter contract', () async {
+    final api = _FakeAttendanceEventsApi();
+    final repository = AttendanceEventsRepository(api);
 
-      final actions = await repository.actions();
-      expect(actions['menuCode'], '25001');
-      expect(actions['view'], isTrue);
+    final actions = await repository.actions();
+    expect(actions['menuCode'], '25001');
+    expect(actions['view'], isTrue);
 
-      final result = await repository.list(
-        fromDateTime: DateTime(2026, 9, 13),
-        toDateTime: DateTime(2026, 9, 13, 23, 59, 59),
-        employee: 'C1',
-        deviceCode: '1',
-        sourceCode: 'TEST',
-      );
-      expect(result['total'], 1);
-      expect(api.lastPath, '/api/time/attendance/events');
-      expect(api.lastQuery?['employee'], 'C1');
-      expect(api.lastQuery?['deviceCode'], '1');
-      expect(api.lastQuery?['sourceCode'], 'TEST');
-      expect(api.lastQuery?['pageSize'], '30');
-    },
-  );
+    final result = await repository.list(
+      fromDateTime: DateTime(2026, 9, 13),
+      toDateTime: DateTime(2026, 9, 13, 23, 59, 59),
+      employee: 'C1',
+      deviceCode: '1',
+      sourceCode: 'TEST',
+      patternIds: {7, 12},
+      periodRanges:
+          '[{"patternId":7,"start":"2026-09-01","end":"2026-09-05"},{"patternId":12,"start":"2026-09-10","end":"2026-09-15"}]',
+    );
+    expect(result['total'], 1);
+    expect(api.lastPath, '/api/time/attendance/events');
+    expect(api.lastQuery?['employee'], 'C1');
+    expect(api.lastQuery?['deviceCode'], '1');
+    expect(api.lastQuery?['sourceCode'], 'TEST');
+    expect(api.lastQuery?['patternIds'], '7,12');
+    expect(
+      api.lastQuery?['periodRanges'],
+      '[{"patternId":7,"start":"2026-09-01","end":"2026-09-05"},{"patternId":12,"start":"2026-09-10","end":"2026-09-15"}]',
+    );
+    expect(api.lastQuery?['pageSize'], '30');
+  });
 
   testWidgets('Time delegates workspace composition to the Center host', (
     tester,

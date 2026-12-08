@@ -144,7 +144,7 @@ WHERE A.CompanyID=@C AND A.EmployeeID=@E AND A.EffectiveFrom<=@D AND (A.Effectiv
         await using var adjustment = new SqlCommand("SELECT TOP(1) AdjustedDateTime FROM dbo.TDTMTimeAdjustment WHERE CompanyID=@C AND SubjectEmployeeID=@E AND WorkDate=@D AND AttendanceSessionRuleID=@R AND EndpointCode=@P ORDER BY CreateDate DESC,TimeAdjustmentID DESC", c, tx);
         Add(adjustment, "@C", SqlDbType.BigInt, company); Add(adjustment, "@E", SqlDbType.BigInt, employee); Add(adjustment, "@D", SqlDbType.Date, date.ToDateTime(TimeOnly.MinValue)); Add(adjustment, "@R", SqlDbType.BigInt, rule); Add(adjustment, "@P", SqlDbType.VarChar, endpoint, 10);
         var value = await adjustment.ExecuteScalarAsync(token); if (value is DateTime adjusted) return adjusted;
-        await using var source = new SqlCommand($"SELECT TOP(1) EventDateTime FROM dbo.TDTMAttendanceEvent WHERE CompanyID=@C AND EmployeeID=@E AND EventDateTime>=@S AND EventDateTime<=@T ORDER BY EventDateTime {(first ? "ASC" : "DESC")},AttendanceEventID {(first ? "ASC" : "DESC")}", c, tx);
+        await using var source = new SqlCommand($"SELECT TOP(1) EventDateTime FROM dbo.VWTMAttendanceEventStatus WHERE IsEffective=1 AND CompanyID=@C AND EmployeeID=@E AND EventDateTime>=@S AND EventDateTime<=@T ORDER BY EventDateTime {(first ? "ASC" : "DESC")},AttendanceEventID {(first ? "ASC" : "DESC")}", c, tx);
         Add(source, "@C", SqlDbType.BigInt, company); Add(source, "@E", SqlDbType.BigInt, employee); Add(source, "@S", SqlDbType.DateTime2, start); Add(source, "@T", SqlDbType.DateTime2, end);
         value = await source.ExecuteScalarAsync(token); return value is DateTime eventDateTime ? eventDateTime : null;
     }

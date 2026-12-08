@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
@@ -8,6 +9,31 @@ import 'payroll_export_repository.dart';
 import 'payroll_profile_dialog.dart';
 
 enum PayrollExportMode { profiles, generate, history }
+
+String _profileScreen(Map item) {
+  final layout = jsonDecode(item['columnMapJson'] ?? '[]');
+  if (layout is! Map) return 'สร้าง Export Payroll';
+  return layout['source'] == 'daily'
+      ? 'ผลการลงเวลารายวัน'
+      : 'ตรวจสอบข้อมูลลงเวลา';
+}
+
+String _profileSource(Map item) {
+  try {
+    final layout = jsonDecode(item['columnMapJson'] ?? '[]');
+    if (layout is Map) {
+      switch (layout['source']) {
+        case 'events':
+          return 'เวลาที่ลงจริงแต่ละครั้ง';
+        case 'daily':
+          return 'เวลาเข้า–ออกที่คำนวณแล้ว';
+      }
+    }
+    return 'สรุปต่อพนักงาน';
+  } on FormatException {
+    return '-';
+  }
+}
 
 class PayrollExportPage extends StatefulWidget {
   const PayrollExportPage({super.key, required this.mode});
@@ -203,7 +229,9 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
       LaooWorkspaceTableColumns.id,
       DataColumn(label: Text('จัดการ')),
       DataColumn(label: Text('ชื่อรูปแบบ')),
-      DataColumn(label: Text('รูปแบบ')),
+      DataColumn(label: Text('แหล่งข้อมูล')),
+      DataColumn(label: Text('ใช้ที่หน้าจอ')),
+      DataColumn(label: Text('รูปแบบไฟล์')),
       DataColumn(label: Text('การเข้ารหัส')),
       DataColumn(label: Text('สถานะ')),
     ],
@@ -238,6 +266,8 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
               ),
             ),
             DataCell(Text('${items[i]['profileName'] ?? '-'}')),
+            DataCell(Text(_profileSource(items[i]))),
+            DataCell(Text(_profileScreen(items[i]))),
             DataCell(Text('${items[i]['formatCode'] ?? '-'}')),
             DataCell(Text('${items[i]['encoding'] ?? '-'}')),
             DataCell(
@@ -332,7 +362,7 @@ class _PayrollExportPageState extends State<PayrollExportPage> {
             title: Text(title),
             subtitle: Text(
               widget.mode == PayrollExportMode.profiles
-                  ? '${x['formatCode']} | ${x['encoding']}${x['isActive'] == true ? '' : ' | ปิดใช้งาน'}'
+                  ? '${_profileSource(x)} | ${_profileScreen(x)} | ${x['formatCode']} | ${x['encoding']}${x['isActive'] == true ? '' : ' | ปิดใช้งาน'}'
                   : 'จำนวน ${x['totalRows']} รายการ',
             ),
             trailing:
