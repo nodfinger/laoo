@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:laoo_shared_core/laoo_shared_core.dart';
 
 typedef PaperlessWorkspaceShellBuilder =
     Widget Function({
@@ -8,11 +9,22 @@ typedef PaperlessWorkspaceShellBuilder =
     });
 
 PaperlessWorkspaceShellBuilder? _workspaceShellBuilder;
+late JsonApiClient Function() createPaperlessApiClient;
+late void Function(JsonApiClient) disposePaperlessApiClient;
+late Future<String> Function(String) resolvePaperlessMenuName;
 
 void configurePaperlessFeatureHost(
-  PaperlessWorkspaceShellBuilder builder,
-) {
+  PaperlessWorkspaceShellBuilder builder, {
+  JsonApiClient Function()? apiClientFactory,
+  void Function(JsonApiClient)? apiClientDisposer,
+  Future<String> Function(String)? resolveMenuName,
+}) {
   _workspaceShellBuilder = builder;
+  createPaperlessApiClient = apiClientFactory ??
+      () => throw StateError('Paperless API client factory is not configured.');
+  disposePaperlessApiClient = apiClientDisposer ??
+      (_) => throw StateError('Paperless API client disposer is not configured.');
+  resolvePaperlessMenuName = resolveMenuName ?? (code) async => code;
 }
 
 Widget buildPaperlessWorkspaceShell({
