@@ -562,7 +562,13 @@ void main() {
     },
     uiTokensProvider: _surveyWorkspaceTokens,
   );
-  configurePaperlessFeatureHost(_buildMeetingWorkspaceShell);
+  configurePaperlessFeatureHost(
+    _buildMeetingWorkspaceShell,
+    apiClientFactory: ApiClient.new,
+    apiClientDisposer: (client) => (client as ApiClient).dispose(),
+    resolveMenuName: (code) => NavigationMenuRepository()
+        .resolveMenuName(menuCode: code, fallback: 'ออกแบบแบบฟอร์ม'),
+  );
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
     approvalBuilder: () => const purchase_approval_settings.ApprovalAssignmentPage(embedded: true),
