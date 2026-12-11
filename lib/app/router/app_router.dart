@@ -36,6 +36,7 @@ import '../../features/booking_member/booking_member_portal_page.dart';
 import 'package:laoo_patrol/patrol_feature.dart';
 import 'package:laoo_digital_checklist/digital_checklist_feature.dart';
 import 'package:laoo_intranet/intranet_feature.dart';
+import 'package:laoo_paperless/paperless_feature.dart';
 import 'package:laoo_purchasing/purchasing_feature.dart';
 import 'package:laoo_sap_pms/sap_pms_feature.dart';
 import 'package:laoo_vote/vote_feature.dart';
@@ -272,6 +273,7 @@ final GoRouter appRouter = GoRouter(
     ...buildPatrolFeatureRoutes(),
     ...buildDigitalChecklistFeatureRoutes(),
     ...buildIntranetFeatureRoutes(),
+    ...buildPaperlessFeatureRoutes(),
     ...buildPurchasingFeatureRoutes(),
     ...buildVoteFeatureRoutes(),
     ...buildPosFeatureRoutes(),

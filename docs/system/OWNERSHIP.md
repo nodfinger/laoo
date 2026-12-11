@@ -7,6 +7,7 @@ Project may consume.
 
 | Project directory | ProjectCode | Code owner | Data/API owner | Core data read contract |
 |---|---|---|---|---|
+| `projects/paperless` | `LAOO_PAPERLESS` | NB085 | NB085 | Company, Project/Package, Permission, scoped Document Control library |
 | `projects/expense` | `LAOO_EXPENSE` | Expense Project | Expense Project | Company, Employee, Branch, Permission |
 | `projects/meeting` | `LAOO_MEETING` | Meeting Project | Meeting Project | Company, Employee, Branch, Permission |
 | `projects/intranet` | `LAOO_INTRANET` | Intranet Project | Intranet Project | Company, Employee, Organization, Permission |

@@ -27,6 +27,7 @@ import 'package:laoo_site/site_feature.dart';
 import 'package:laoo_patrol/patrol_feature.dart';
 import 'package:laoo_digital_checklist/digital_checklist_feature.dart';
 import 'package:laoo_intranet/intranet_feature.dart';
+import 'package:laoo_paperless/paperless_feature.dart';
 import 'package:laoo_purchasing/purchasing_feature.dart';
 import 'package:laoo_sap_pms/sap_pms_feature.dart';
 import 'features/home/presentation/pages/purchase_approval_detail_dialog.dart';
@@ -561,6 +562,7 @@ void main() {
     },
     uiTokensProvider: _surveyWorkspaceTokens,
   );
+  configurePaperlessFeatureHost(_buildMeetingWorkspaceShell);
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
     approvalBuilder: () => const purchase_approval_settings.ApprovalAssignmentPage(embedded: true),

@@ -17,6 +17,7 @@
 | ระบบส่วนกลาง | 20 | [core.md](core.md) |
 | Digital Checklist | 0 | [digital_checklist.md](digital_checklist.md) |
 | Document Control | 8 | [document_control.md](document_control.md) |
+| Paperless | 3 | [paperless.md](paperless.md) |
 | Evaluation | 1 | [evaluation.md](evaluation.md) |
 | ระบบค่าใช้จ่าย | 3 | [expense.md](expense.md) |
 | Five S | 10 | [five_s.md](five_s.md) |

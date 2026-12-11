@@ -70,6 +70,8 @@ dependencies:
     path: projects/digital_checklist
   laoo_intranet:
     path: projects/intranet
+  laoo_paperless:
+    path: projects/paperless
   laoo_purchasing:
     path: projects/purchasing
   laoo_sap_pms:
