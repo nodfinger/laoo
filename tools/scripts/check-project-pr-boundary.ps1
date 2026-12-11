@@ -48,8 +48,11 @@ try {
         # Compare blob IDs, modes and paths, including deletions, so updating
         # the branch from main is allowed but changing the reviewed patch is not.
         $approval = "docs/architecture/bootstrap-approvals/$Project.commit"
-        $approved = git show "${BaseRef}:$approval" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $approved -cmatch '^[a-f0-9]{40}$') {
+        $record = git ls-tree --name-only $BaseRef -- $approval
+        if ($LASTEXITCODE -ne 0) { throw "Cannot inspect bootstrap approval registry." }
+        if ($record -ceq $approval) {
+            $approved = git show "${BaseRef}:$approval"
+            if ($LASTEXITCODE -ne 0 -or $approved -cnotmatch '^[a-f0-9]{40}$') { throw "Invalid bootstrap approval." }
             $existingProject = git ls-tree $BaseRef -- "projects/$Project"
             if ($LASTEXITCODE -ne 0) { throw "Cannot inspect base tree." }
             if (-not $existingProject) {
