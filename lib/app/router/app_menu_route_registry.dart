@@ -27,6 +27,7 @@ import 'package:laoo_digital_checklist/digital_checklist_feature.dart'
     show DigitalChecklistRoutes;
 import 'package:laoo_intranet/intranet_feature.dart'
     show IntranetMenuCodes, IntranetRouteNames, IntranetRoutePaths;
+import 'package:laoo_paperless/paperless_feature.dart';
 import 'package:laoo_purchasing/purchasing_feature.dart'
     show PurchasingMenuCodes, PurchasingRouteNames, PurchasingRoutePaths;
 import 'package:laoo_vote/vote_feature.dart'
@@ -64,6 +65,14 @@ class AppMenuRouteSpec {
 
 abstract final class AppMenuRouteRegistry {
   static final Map<String, AppMenuRouteSpec> _byMenuCode = {
+    for (final route in PaperlessRoutes.all)
+      route.menuCode: AppMenuRouteSpec(
+        menuCode: route.menuCode,
+        databaseRouteName: route.routeName,
+        goRouteName: route.routeName,
+        path: route.routePath,
+        scope: AppMenuScope.company,
+      ),
     '67003': AppMenuRouteSpec(
       menuCode: '67003',
       databaseRouteName: 'travelDashboard',
