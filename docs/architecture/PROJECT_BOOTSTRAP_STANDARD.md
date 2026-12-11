@@ -9,6 +9,11 @@ inside `projects/<project>/` without a follow-up Root Router PR.
 ## Required merge order
 
 1. Core opens and merges the Bootstrap PR into `main`.
+   For an initial cross-boundary PR, Core first reviews the complete bootstrap
+   commit and registers its full SHA in a separate Core-only PR under
+   `docs/architecture/bootstrap-approvals/<project>.commit`. After registration,
+   bring main into the bootstrap branch and run the boundary check. Only the
+   approved file changes can pass, and only while the project directory is new.
 2. Every affected machine runs `git pull --ff-only origin main`.
 3. The Project machine opens Feature PRs directly against `main`.
 
