@@ -155,9 +155,13 @@ class ChoiceSourceDialog extends StatefulWidget {
     super.key,
     required this.field,
     required this.load,
+    this.allowed = ChoiceDataset.values,
+    this.sourceColumns = const {},
   });
   final FormNode field;
   final LoadChoices load;
+  final List<ChoiceDataset> allowed;
+  final Map<String, List<String>> sourceColumns;
   @override
   State<ChoiceSourceDialog> createState() => _ChoiceSourceDialogState();
 }
@@ -180,13 +184,33 @@ class _ChoiceSourceDialogState extends State<ChoiceSourceDialog> {
   @override
   void initState() {
     super.initState();
+    if (!widget.allowed.contains(dataset)) {
+      lookup = false;
+      if (widget.allowed.isNotEmpty) {
+        dataset = widget.allowed.first;
+        column = dataset.columns.keys.last;
+        filter = null;
+      }
+    }
+    if (available.isNotEmpty && !available.containsKey(column))
+      column = available.keys.last;
+    if (available.length < dataset.columns.length) showCodeAndName = false;
+    if (filter != null && !available.containsKey(filter!['field']))
+      filter = null;
     if (lookup) rows = widget.load(dataset);
   }
+
+  Map<String, String> get available => {
+    for (final e in dataset.columns.entries)
+      if (widget.sourceColumns[dataset.name]?.contains(e.key) ?? true)
+        e.key: e.value,
+  };
 
   void pick(ChoiceDataset next) {
     if (next != dataset) filter = null;
     dataset = next;
-    column = next.columns.keys.last;
+    column = available.keys.last;
+    if (available.length < dataset.columns.length) showCodeAndName = false;
     search = '';
     rows = widget.load(next);
   }
@@ -194,7 +218,7 @@ class _ChoiceSourceDialogState extends State<ChoiceSourceDialog> {
   Future<void> editFilter() async {
     final result = await showDialog<FormNode>(
       context: context,
-      builder: (_) => _SourceFilterDialog(dataset: dataset, initial: filter),
+      builder: (_) => _SourceFilterDialog(columns: available, initial: filter),
     );
     if (mounted && result != null)
       setState(() => filter = result.isEmpty ? null : result);
@@ -236,7 +260,7 @@ class _ChoiceSourceDialogState extends State<ChoiceSourceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ChoiceDataset.values;
+    final all = widget.allowed;
     final screens = all.where((s) => s.system == dataset.system);
     final sets = screens.where((s) => s.screen == dataset.screen);
     return AlertDialog(
@@ -251,7 +275,7 @@ class _ChoiceSourceDialogState extends State<ChoiceSourceDialog> {
             children: [
               selector(
                 'แหล่งตัวเลือก',
-                ['กำหนดค่าเอง', 'ข้อมูลจากระบบ'],
+                ['กำหนดค่าเอง', if (all.isNotEmpty) 'ข้อมูลจากระบบ'],
                 lookup ? 'ข้อมูลจากระบบ' : 'กำหนดค่าเอง',
                 (v) {
                   lookup = v == 'ข้อมูลจากระบบ';
@@ -316,14 +340,16 @@ class _ChoiceSourceDialogState extends State<ChoiceSourceDialog> {
                 if (!showCodeAndName)
                   choiceDropdown(
                     'ข้อความที่แสดง',
-                    dataset.columns,
+                    available,
                     column,
                     (v) => setState(() => column = v!),
                   ),
                 CheckboxListTile(
                   value: showCodeAndName,
                   title: const Text('แสดงทั้งรหัสและชื่อ'),
-                  onChanged: (v) => setState(() => showCodeAndName = v == true),
+                  onChanged: available.length < dataset.columns.length
+                      ? null
+                      : (v) => setState(() => showCodeAndName = v == true),
                 ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.filter_alt_outlined),
@@ -413,16 +439,15 @@ Iterable<FormNode> filterSourceRows(List<FormNode> rows, FormNode? filter) {
 }
 
 class _SourceFilterDialog extends StatefulWidget {
-  const _SourceFilterDialog({required this.dataset, this.initial});
-  final ChoiceDataset dataset;
+  const _SourceFilterDialog({required this.columns, this.initial});
+  final Map<String, String> columns;
   final FormNode? initial;
   @override
   State<_SourceFilterDialog> createState() => _SourceFilterDialogState();
 }
 
 class _SourceFilterDialogState extends State<_SourceFilterDialog> {
-  late String field =
-      widget.initial?['field'] ?? widget.dataset.columns.keys.first;
+  late String field = widget.initial?['field'] ?? widget.columns.keys.first;
   late String operation = widget.initial?['op'] ?? 'contains';
   late String term = widget.initial?['value'] ?? '';
   @override
@@ -454,7 +479,7 @@ class _SourceFilterDialogState extends State<_SourceFilterDialog> {
               const Divider(),
               choiceDropdown(
                 'กรองตาม',
-                widget.dataset.columns,
+                widget.columns,
                 field,
                 (v) => setState(() => field = v!),
               ),

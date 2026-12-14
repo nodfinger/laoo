@@ -71,8 +71,12 @@ class _FormDesignerPageState extends State<FormDesignerPage> {
     }
   }
 
+  Map<String, List<String>> sourceColumns = {};
+  List<ChoiceDataset> allowed = [];
   static const msUnit = '002';
   Future<List<FormNode>> loadChoices(ChoiceDataset dataset) async {
+    if (!allowed.contains(dataset))
+      throw StateError('ชุดข้อมูลนี้ถูกปิดใช้งาน');
     final List rows = switch (dataset) {
       ChoiceDataset.items => await api!.get('/api/company/items'),
       ChoiceDataset.units => await api!.get(
@@ -81,12 +85,25 @@ class _FormDesignerPageState extends State<FormDesignerPage> {
       ),
       ChoiceDataset.departments => departments,
     };
-    return rows.cast<FormNode>();
+    final keys = {dataset.primary, ...?sourceColumns[dataset.name]};
+    return [
+      for (final row in rows.cast<FormNode>())
+        {for (final key in keys) key: row[key]},
+    ];
   }
 
   Future<void> loadList() => run(() async {
     final data = await api!.get(path);
     if (!mounted) return;
+    allowed = ChoiceDataset.values
+        .where((d) => (data['enabledSources'] as List? ?? []).contains(d.name))
+        .toList();
+    sourceColumns = {
+      for (final d in allowed)
+        d.name: List<String>.from(
+          data['sourceColumns']?[d.name] ?? d.columns.keys,
+        ),
+    };
     forms = data['forms'];
     departments = data['departments'] ?? [];
     create = data['create'] == true;
@@ -299,6 +316,8 @@ class _FormDesignerPageState extends State<FormDesignerPage> {
                       "${snapshot['documentNo']} · ${snapshot['revisionNo']} · ${snapshot['documentTitle']}",
                     ),
                   LayoutEditor(
+                    allowed: allowed,
+                    sourceColumns: sourceColumns,
                     loadChoices: loadChoices,
                     layout: jsonDecode(snapshot['layoutJson']),
                     changed: () {},
@@ -653,6 +672,8 @@ class _FormDesignerPageState extends State<FormDesignerPage> {
                       maxWidth: preview && mobile ? 390 : double.infinity,
                     ),
                     child: LayoutEditor(
+                      allowed: allowed,
+                      sourceColumns: sourceColumns,
                       loadChoices: loadChoices,
                       key: ValueKey('$id-$preview'),
                       layout: layout!,
