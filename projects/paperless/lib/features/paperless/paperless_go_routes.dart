@@ -9,10 +9,12 @@ List<GoRoute> buildPaperlessFeatureRoutes() => [
     GoRoute(
       name: route.routeName,
       path: route.routePath,
-      builder: (_, _) => buildPaperlessWorkspaceShell(
-        pageTitle: 'Paperless',
-        activeMenu: route.routeName,
-        child: const Center(child: Text('อยู่ระหว่างพัฒนา')),
-      ),
+      builder: (_, _) => route.menuCode == '82001'
+          ? buildFormDesignerWorkspace(route.routeName)
+          : buildPaperlessWorkspaceShell(
+              pageTitle: 'Paperless',
+              activeMenu: route.routeName,
+              child: const Center(child: Text('อยู่ระหว่างพัฒนา')),
+            ),
     ),
 ];

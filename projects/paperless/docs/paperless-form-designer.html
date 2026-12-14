@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ออกแบบแบบฟอร์ม · Paperless</title>
+<style>
+:root{--ink:#192d32;--muted:#5a7075;--line:#d6e2e3;--primary:#086c71;--tint:#e6f3f2;--bg:#f8f9fb;--error:#aa3034;font:16px/1.55 "Noto Sans Thai",Tahoma,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}main{padding:16px;max-width:1600px;margin:auto}header,nav,section,aside,article,footer{background:white;border-radius:4px;padding:20px}header,.bar,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread{justify-content:space-between}.trail,small{color:var(--muted)}.trail{font-size:13px;margin:0 0 8px}h1,h2,h3,p{margin:0}h1{font-size:22px}h2{font-size:18px}h3{font-size:16px}button,select,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:white;border:1px solid var(--line);border-radius:4px;padding:8px 14px;min-height:46px;color:var(--primary);font-size:14px;font-weight:600}button:hover,button.selected{background:var(--tint)}button:disabled{opacity:.45;cursor:default}.primary{background:var(--primary);color:white}.primary:hover{background:#07565a}input:not([type=checkbox]),select,textarea{border:1px solid var(--line);border-radius:4px;padding:10px;width:100%;min-height:46px;background:white}input[type=checkbox]{accent-color:var(--primary);width:18px;height:18px}label{display:grid;gap:5px;font-size:14px}label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}button:focus-visible,input:focus,select:focus,textarea:focus{outline:2px solid var(--primary);outline-offset:1px}
+nav{display:flex;overflow:auto;margin:8px 0;gap:16px;padding:0 12px;border-bottom:1px solid var(--line)}nav button{white-space:nowrap;border:0;border-bottom:3px solid transparent;border-radius:0;height:60px;font-size:16px}nav button.selected{border-color:var(--primary)}.layout{display:grid;grid-template-columns:minmax(165px,.7fr) minmax(300px,2.3fr) minmax(200px,.95fr);gap:8px;align-items:start}.stack{display:grid;gap:14px}.palette button{text-align:left}.palette b{color:var(--primary);display:inline-block;width:32px}.sheet{margin:16px auto 0;border-top:3px solid var(--primary);border-bottom:1px solid var(--line);padding:18px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.full{grid-column:1/-1}.field{min-width:0;overflow-wrap:anywhere}.tile{border:1px dashed var(--line);border-radius:4px;text-align:left;padding:12px;cursor:grab}.tile.active{border:1px solid var(--primary);background:var(--tint)}.ghost{display:block;border:1px solid var(--line);background:white;border-radius:4px;padding:6px 10px;color:var(--muted);margin-top:5px}.badge{background:var(--tint);color:var(--primary);border-radius:30px;padding:4px 10px;font-size:13px}.mobile{max-width:390px}.mobile .field{grid-column:1/-1}.end{justify-content:flex-end;border-top:1px solid var(--line);margin-top:16px;padding:14px 0 0}.record{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:14px 0}dialog{width:min(650px,92vw);border:0;border-radius:5px;padding:22px;color:var(--ink)}dialog::backdrop{background:#15252ab3}dialog h2{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px}#notice{position:fixed;right:18px;top:18px;z-index:5;background:var(--primary);color:white;padding:12px 20px;border-radius:4px}#notice:empty{display:none}#notice.error{background:var(--error)}.danger{color:var(--error)}.history{border-left:3px solid var(--line);padding-left:20px}.history li{margin:8px 0}button,textarea{overflow-wrap:anywhere}@media(max-width:850px){.layout{grid-template-columns:1fr}.palette{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}.palette h2{grid-column:1/-1}}@media(max-width:600px){main{padding:8px}.grid .field{grid-column:1/-1}header,section,aside{padding:14px}.record{grid-template-columns:1fr}}
+.form-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:12px 0}.form-tabs .selected{border-color:var(--primary)}.group-card{padding:14px;margin:10px 0;background:white;border:1px solid var(--line);border-radius:6px}.group-card>h3,.group-card>header{margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid var(--line)}.slots{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:8px;margin:8px 0 14px}.slots>.field{grid-column:auto;min-width:0}.slot-empty{font-weight:normal;border-style:dashed}.row-tools{background:var(--bg);padding:5px 8px;border-radius:4px;font-size:13px}.row-tools button,.form-tabs button,.group-card header button{min-height:32px;padding:4px 9px}.row-tools .selected,.slot-empty.selected{border-color:var(--primary)}.mobile .slots{grid-template-columns:1fr}.canvas{min-width:0}.tile strong,.slot-empty{overflow-wrap:anywhere}@media(max-width:1024px){.slots{grid-template-columns:repeat(var(--tablet),minmax(0,1fr))}}@media(max-width:600px){.slots{grid-template-columns:1fr}}
+.form-tabs .tab-name{background:var(--tint);color:var(--primary);border-color:var(--primary)}
+.form-tabs .tab-name.selected{background:var(--primary);color:white;box-shadow:inset 0 -3px 0 var(--ink)}
+.form-tabs .tab-name:hover{text-decoration:underline}
+.tile-title{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.tile-title .badge{flex:none}
+.row-badge{display:inline-block;background:#d9eef0;color:#174e54;border-radius:4px;padding:4px 10px;font-weight:700}
+#numberPad{width:min(390px,calc(100vw - 20px));max-height:calc(100dvh - 20px);padding:16px;overflow:auto}
+#numberPad::backdrop{background:#192d3266}
+#numberPad input{width:100%;text-align:right;font-size:32px;font-variant-numeric:tabular-nums;margin:10px 0}
+.pad-keys{width:min(100%,clamp(196px,40dvh,300px));margin-inline:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pad-keys button{width:100%;aspect-ratio:1;min-height:0;padding:4px;font-size:24px;touch-action:manipulation}
+#numberPad footer{padding:12px 0 0;display:flex;justify-content:flex-end}
+#numberPad footer button{min-height:48px}
+.pad-tools{display:flex;gap:8px}
+.pad-tools button{width:60px;height:60px;padding:2px;line-height:1.25;touch-action:manipulation}
+#padReset{color:var(--error);border-color:var(--error)}
+#padError{color:var(--error)}
+.number-entry{position:relative}.number-entry input[data-pad]{width:100%;padding-inline-end:50px}.number-entry .field-pad{position:absolute;right:2px;top:50%;transform:translateY(-50%);height:40px;min-height:40px;width:44px;padding:0;font-size:22px;border:0}
+.sum-box{display:grid;gap:4px;padding:12px 16px;border:1px solid var(--line);border-inline-start:4px solid var(--primary);border-radius:6px;background:var(--tint);color:var(--primary)}.sum-box output{font-size:28px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.source-choice{display:grid;grid-template-columns:28px minmax(0,1fr) 64px auto;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}.source-choice label{display:flex;align-items:center;gap:8px}.order-buttons{display:flex;gap:4px}.order-buttons button{padding:4px 8px}#formulaPreview{background:var(--tint);padding:10px 14px;border-radius:4px;font-weight:600}.source-handle{cursor:grab;touch-action:none;font-size:24px;color:var(--muted);user-select:none}.check-items{--row-height:44px;max-height:calc(var(--rows)*var(--row-height));overflow-y:auto;border:1px solid var(--line,#d8dfe2);border-radius:4px;background:white}
+.check-items label{display:flex;align-items:center;gap:10px;height:var(--row-height);box-sizing:border-box;padding:0 12px;margin:0;border-bottom:1px solid var(--line,#d8dfe2);cursor:pointer}
+.check-items label:last-child{border-bottom:0}
+.check-items label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.link-tables{max-height:55vh;overflow:auto;display:grid;gap:12px}.link-tables fieldset{border:1px solid var(--line);border-radius:4px}.link-tables label{display:block;padding:5px}.palette button.primary{text-align:center}#linkSettings[hidden]{display:none}.policy-mode{display:grid;grid-template-columns:230px minmax(0,1fr);gap:8px;max-width:none;padding:10px}
+.policy-mode>.trail,.policy-mode>header{grid-column:1/-1}
+.policy-mode>#tabs{align-self:start;flex-direction:column;gap:0;margin:0;padding:8px;border:0}
+.policy-mode>#tabs button{text-align:left;height:48px}
+.policy-mode>#tabs .selected{border:0;background:var(--tint)}
+.policy-mode .policy-list{display:grid;gap:14px}
+.policy-list>label{max-width:440px}
+.policy-list fieldset{margin:0;padding:0;border:0}
+.policy-list legend{width:100%;font-weight:700;color:var(--primary);background:var(--tint);padding:8px 12px}
+.policy-list [data-policy-search]{min-height:48px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.policy-list [hidden],#linkSettings[hidden]{display:none}
+@media(max-width:720px){.policy-mode{grid-template-columns:1fr}.policy-mode>#tabs{flex-direction:row;max-width:100%;overflow:auto}}
+</style>
+<main><p class="trail">ระบบควบคุมเอกสาร / Paperless</p><header class="spread"><h1>▤ &nbsp; แบบฟอร์ม Paperless</h1><div class="bar"><button type="button" id="linkSettings" data-act="linkSetup">เชื่อมโยงข้อมูล</button><label>บทบาทจำลอง<select id="role"><option>เจ้าของแบบฟอร์ม</option><option>พนักงาน</option><option>ผู้อนุมัติ</option><option>ผู้ดูแลระบบ Paperless</option><option>ผู้ดูการตั้งค่า Paperless</option></select></label></div></header><nav id="tabs" aria-label="หน้าจอ"></nav><div id="view"></div></main><dialog id="modal"></dialog><div role="status" id="notice"></div>
+<dialog id="numberPad" aria-labelledby="padTitle">
+<div class="bar spread"><h2 id="padTitle"></h2><div class="pad-tools"><button id="padReset" type="button">เริ่มใหม่</button><button id="padErase" type="button">ลบตัวท้าย</button></div></div>
+<input id="padValue" type="text" inputmode="none" autocomplete="off" aria-label="ค่าตัวเลข" aria-describedby="padError">
+<p id="padError" role="alert"></p>
+<div class="pad-keys" id="padKeys" aria-label="แป้นตัวเลข"></div>
+<footer><button id="padCancel" type="button">ยกเลิก</button><button id="padApply" type="button" class="primary">ตกลง</button></footer>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=value=>JSON.parse(JSON.stringify(value));
+const types={heading:'หัวข้อ',note:'ข้อความแนะนำ',text:'ข้อความสั้น',textarea:'ข้อความยาว',number:'ตัวเลข',date:'วันที่',time:'เวลา',select:'รายการให้เลือก',checkbox:'ช่องติ๊ก',file:'ไฟล์แนบ',tabs:'ชุดแท็บ',boundedNumber:'ตัวเลขแบบช่วง',sum:'ยอดรวม',checklist:'Checklist (เลือกหลายค่า)'};
+const icons=['H','¶','T','≡','#','▦','◷','☷','☑','＋','▤','↔','Σ','☑'];
+const titles=['ออกแบบฟอร์ม','ดูตัวอย่าง','กรอกเอกสาร','ทะเบียนและประวัติ','กำหนดค่าระบบ'];
+const owner='เจ้าของแบบฟอร์ม', worker='พนักงาน', reviewer='ผู้อนุมัติ';
+const seedFields=[['note','ตรวจนับสินค้าก่อนบันทึกผลการรับ'],['date','วันที่รับ'],['text','เลขที่ใบส่งของ'],['number','จำนวนที่รับ'],['select','ผลตรวจ'],['file','ภาพหลักฐาน']].map(([type,label],i)=>({id:'f'+i,type,label,half:i>=1&&i<=4,required:i>=1&&i<=4,options:['ผ่าน','ไม่ผ่าน'],value:''}));
+const first={name:'ใบตรวจรับสินค้า',approval:true,fields:seedFields};
+const timestamp=()=>new Date().toISOString();
+const when=s=>new Date(s).toLocaleString('en-GB',{hour12:false});
+const sampleTime=timestamp();
+function emptyDesign(){return {name:'ฟอร์มใหม่',approval:true,fields:[],tabs:[{id:'body',name:'ข้อมูล',cards:[{id:'main',name:'ข้อมูลทั่วไป',rows:[{id:'row1',cols:1,ids:[]}]}]}]}}
+const initial={versions:[first],design:emptyDesign(),records:[{id:1,v:1,by:worker,status:'อนุมัติแล้ว',values:{f1:sampleTime.slice(0,10),f2:'DN-001',f3:'12',f4:'ผ่าน'},history:[[sampleTime,worker,'ส่งเอกสาร'],[sampleTime,reviewer,'อนุมัติ']]}]};
+const formId=new URLSearchParams(location.search).get('form');
+const key='laoo-paperless-demo-v1'+(formId?':'+formId:'');
+if(formId){initial.versions=[];initial.records=[]}
+let db=clone(initial),tab=0,selected=null,phone=false,role=owner,record=null,preview={},drag=null,timer;
+function alertUser(message,error=false){$('notice').textContent=message;$('notice').className=error?'error':'';clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',4200)}
+try{db=JSON.parse(localStorage.getItem(key))||db}catch{alertUser('อ่านข้อมูลในเบราว์เซอร์ไม่ได้',true)}
+function save(){localStorage.setItem(key,JSON.stringify(db))}
+function commit(change,message){const before=clone(db);try{change();save()}catch{db=before;alertUser('บันทึกไม่ได้ โปรดตรวจพื้นที่จัดเก็บของเบราว์เซอร์',true);return false}if(message)alertUser(message);return true}
+function button(text,action,cls=''){return '<button type="button" class="'+cls+'" data-act="'+action+'">'+esc(text)+'</button>'}
+function isInput(f){return !['heading','note','tabs','sum','linked'].includes(f.type)}
+const bodyPath=[];
+function designModel(){return bodyPath.reduce((model,id)=>model.fields.find(f=>f.id===id).body,db.design)}
+function hasInputs(model){return model.fields.some(f=>isInput(f)||(f.type==='tabs'&&hasInputs(f.body)))}
+function designField(){return designModel().fields.find(f=>f.id===selected)}
+function render(){const allowed=role===settingsAdmin||role===settingsViewer?[4,0,2,3]:role===owner?[0,1,2,3]:role===worker?[2,3]:[3];if(!allowed.includes(tab))tab=allowed[0];
+ $('tabs').innerHTML=allowed.map(i=>button(titles[i],'tab:'+i,i===tab?'selected':'')).join('');
+ $('view').innerHTML=[designer,previewPage,entryPage,registry,settingsPage][tab]()}
+// Example lookup data used only by this HTML prototype.
+const demoLookupCatalog=[
+ {system:'คลังสินค้า',screen:'ข้อมูลสินค้า',name:'สินค้า',key:'ProductID',columns:['รหัสสินค้า','ชื่อสินค้า'],rows:[['P101','FG-001','น้ำผลไม้'],['P102','FG-002','น้ำมะพร้าว'],['P103','FG-003','น้ำส้ม'],['P104','FG-004','น้ำฝรั่ง'],['P105','FG-005','น้ำลิ้นจี่'],['P106','FG-006','น้ำองุ่น'],['P107','FG-007','น้ำสับปะรด']]},
+ {system:'คลังสินค้า',screen:'ข้อมูลสินค้า',name:'หน่วยนับ',key:'UnitID',columns:['รหัสหน่วย','ชื่อหน่วย'],rows:[['U01','BT','ขวด'],['U02','BX','กล่อง']]},
+ {system:'บริหารบุคคล',screen:'โครงสร้างองค์กร',name:'แผนก',key:'DepartmentID',columns:['รหัสแผนก','ชื่อแผนก'],rows:[['D01','QC','ควบคุมคุณภาพ'],['D02','IT','เทคโนโลยีสารสนเทศ']]}
+];
+const linkTables=[
+ {name:'ใบสั่งผลิต',system:'ระบบผลิต',key:'ProductionOrderID',columns:['เลขที่ใบสั่งผลิต','วันที่แผนผลิต','จำนวนสั่งผลิต','จำนวนผลิตเสร็จ'],rows:[['MO201','MO-2612-001','14/12/2026','1,000','800']]},
+ ...demoLookupCatalog
+];
+const settingsAdmin='ผู้ดูแลระบบ Paperless',settingsViewer='ผู้ดูการตั้งค่า Paperless';
+// All HTML demo forms share one simulated company. Store its policy outside form drafts.
+const policyKey='laoo-paperless-demo:company:demo:source-policy';
+function enabledTables(){
+ try{
+  const keys=JSON.parse(localStorage.getItem(policyKey)||'[]');
+  return linkTables.filter(t=>Array.isArray(keys)&&keys.includes(t.key));
+ }catch{return []}
+}
+function lookupTables(){return enabledTables().filter(t=>demoLookupCatalog.includes(t))}
+function settingsPage(){
+ const active=new Set(enabledTables().map(t=>t.key));
+ const editable=role===settingsAdmin;
+ const groups=[...new Set(linkTables.map(t=>t.system))].map(system=>
+  '<fieldset data-policy-group><legend>'+esc(system)+'</legend>'+linkTables.filter(t=>t.system===system).map(t=>
+   '<label data-policy-search="'+esc(system+' '+t.name)+'"><input type="checkbox" data-allowed-table="'+esc(t.key)+'" '+(active.has(t.key)?'checked ':'')+(editable?'':'disabled')+'> '+esc(t.name)+'</label>').join('')+'</fieldset>').join('');
+ return '<header class="spread"><h2>⚙ &nbsp;กำหนดค่าระบบ</h2>'+(editable?button('บันทึก','savePolicy','primary'):'')+'</header>'+
+  '<nav aria-label="แท็บการตั้งค่า"><button class="selected" type="button">เชื่อมโยงข้อมูล</button></nav>'+
+  '<section class="policy-list"><div class="bar spread"><h3>ชุดข้อมูลที่อนุญาตให้ใช้ในแบบฟอร์ม</h3><output id="policyCount">เลือกแล้ว '+active.size+' ชุด</output></div>'+
+  '<label>ค้นหาระบบหรือชุดข้อมูล<input type="search" id="policySearch"></label>'+groups+'<p id="policyEmpty" hidden>ไม่พบชุดข้อมูลที่ตรงกับคำค้น</p></section>';
+}
+document.addEventListener('input',event=>{
+ if(event.target.id==='policySearch'){
+  const query=event.target.value.trim().toLocaleLowerCase();
+  const groups=document.querySelectorAll('[data-policy-group]');
+  for(const group of groups){
+   for(const row of group.querySelectorAll('[data-policy-search]'))row.hidden=!row.dataset.policySearch.toLocaleLowerCase().includes(query);
+   group.hidden=!group.querySelector('[data-policy-search]:not([hidden])');
+  }
+  $('policyEmpty').hidden=Array.from(groups).some(group=>!group.hidden);
+ }
+ if(event.target.hasAttribute('data-allowed-table')){
+  $('policyCount').textContent='เลือกแล้ว '+document.querySelectorAll('[data-allowed-table]:checked').length+' ชุด';
+ }
+});
+let linksOpen=false;
+function linkFields(){
+ return enabledTables().flatMap(table=>table.columns.map((label,index)=>({
+  token:table.key+'-'+index,table:table.name,key:table.key,label,sample:table.rows[0][index+1]
+ })));
+}
+function linkedPalette(){
+ const chosen=linkFields().filter(f=>db.design.links?.includes(f.token));
+ let html=button('▦  เชื่อมข้อมูล','toggleLinks','primary');
+ if(!linksOpen)return html;
+ for(const table of linkTables){
+  const group=chosen.filter(f=>f.key===table.key);
+  if(group.length)html+='<strong>'+esc(table.name)+'</strong>'+group.map(f=>'<button draggable="true" data-type="link-'+f.token+'" data-act="add:link-'+f.token+'">'+esc(f.label)+'</button>').join('');
+ }
+ return html+(chosen.length?'':'<small>ยังไม่ได้เลือกช่องข้อมูล</small>')+button('กำหนดตารางและช่องข้อมูล','linkSetup');
+}
+function setupLinks(){
+ const groups=enabledTables().map(t=>'<fieldset><legend>'+esc(t.system+' / '+t.name)+'</legend><small>คีย์อ้างอิง '+esc(t.key)+'</small>'+linkFields().filter(f=>f.key===t.key).map(f=>'<label><input type="checkbox" data-link="'+f.token+'" '+(db.design.links?.includes(f.token)?'checked':'')+'> '+esc(f.label)+'</label>').join('')+'</fieldset>').join('');
+ modal('เชื่อมโยงข้อมูล','<div class="link-tables">'+(groups||'ยังไม่มีชุดข้อมูลที่เปิดใช้ กรุณาติดต่อผู้ดูแลระบบ Paperless')+'</div>',button('บันทึก','saveLinks','primary'));
+}function lookupLabel(row,config){
+ return config.showCodeAndName ? row.slice(1,3).filter(Boolean).join(' — ') : row[1+config.column];
+}
+function sourceItems(f){
+ const config=f.source;
+ if(!config)return (f.options||[]).map(label=>({id:label,label}));
+ if(config.mode==='fixed')return config.items;
+ const set=lookupTables().find(s=>s.key===config.key);
+ return (set?.rows||[]).map(row=>({id:row[0],label:lookupLabel(row,config)}));
+}
+function sourceSettings(f){
+ const set=lookupTables().find(s=>s.key===f.source?.key);
+ return '<label>แหล่งตัวเลือก<span>'+esc(f.source?.mode==='lookup'?set?.name:'กำหนดค่าเอง')+'</span></label>'+button('ตั้งค่าแหล่งตัวเลือก','sourceOpen');
+}
+function sourceControl(f,value,attrs){
+ return '<select '+attrs+'><option value="">เลือกค่า</option>'+sourceItems(f).map(i=>'<option value="'+esc(i.id)+'" '+((value?.id??value)===i.id?'selected':'')+'>'+esc(i.label)+'</option>').join('')+'</select>';
+}
+let sourceDraft;
+function openSource(){
+ const f=designField(),c=f.source;
+ sourceDraft={mode:c?.mode||'fixed',items:clone(c?.items??(f.options||[]).map(label=>({id:label,label}))),set:lookupTables().find(s=>s.key===c?.key)||lookupTables()[0],showCodeAndName:c?.showCodeAndName===true,column:c?.column??1};
+ drawSource();
+}
+function sourceSelect(label,kind,values,current){
+ return '<label>'+label+'<select data-source="'+kind+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
+}
+function drawSource(){
+ const d=sourceDraft,s=d.set,unique=arr=>[...new Set(arr)];
+ let body=sourceSelect('แหล่งตัวเลือก','mode',['กำหนดค่าเอง','ข้อมูลจากระบบ'],d.mode==='fixed'?'กำหนดค่าเอง':'ข้อมูลจากระบบ');
+ if(d.mode==='fixed'){
+ body+=d.items.map((i,n)=>'<div class="bar"><label>ตัวเลือก '+(n+1)+'<input data-source-item="'+n+'" value="'+esc(i.label)+'"></label><button type="button" class="danger" data-source-remove="'+n+'">ลบ</button></div>').join('')+'<button type="button" data-source-add>+ เพิ่มตัวเลือก</button>';
+ }else if(!s){body+='ยังไม่มีชุดข้อมูลที่เปิดใช้'}else{
+
+ const screens=lookupTables().filter(v=>v.system===s.system),sets=screens.filter(v=>v.screen===s.screen);
+ body+=sourceSelect('ระบบ','system',unique(lookupTables().map(v=>v.system)),s.system)+sourceSelect('หน้าจอ','screen',unique(screens.map(v=>v.screen)),s.screen)+sourceSelect('ชุดข้อมูล','name',sets.map(v=>v.name),s.name)+(d.showCodeAndName?'':sourceSelect('ข้อความที่แสดง','column',s.columns,s.columns[d.column]))+'<label><input type=checkbox data-source=showCodeAndName '+(d.showCodeAndName?'checked':'')+'>แสดงทั้งรหัสและชื่อ</label>'+'<p>คีย์ที่บันทึก <b>'+esc(s.key)+'</b></p><label>ค้นหาข้อมูลตัวอย่าง<input data-source-search></label><div id="sourcePreview"></div>';
+ }
+ modal('ตั้งค่าแหล่งตัวเลือก',body,button('ใช้กับช่องนี้','sourceSave','primary'));
+ if(d.mode==='lookup'&&s)drawSourcePreview('');
+}
+function drawSourcePreview(query){
+ const d=sourceDraft,s=d.set;
+ const rows=s.rows.filter(r=>r.join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+ $('sourcePreview').innerHTML='<table><thead><tr><th>'+esc(s.key)+'</th><th>'+esc(d.showCodeAndName?'รหัสและชื่อ':s.columns[d.column])+'</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+esc(lookupLabel(r,d))+'</td></tr>').join('')+'</tbody></table>'+(rows.length?'':'ไม่พบข้อมูล');
+}
+document.addEventListener('input',({target:t})=>{
+ if(t.hasAttribute('data-source-item'))sourceDraft.items[Number(t.dataset.sourceItem)].label=t.value;
+ if(t.hasAttribute('data-source-search'))drawSourcePreview(t.value);
+});
+document.addEventListener('change',({target:t})=>{
+ const k=t.dataset.source;if(!k)return;
+ const d=sourceDraft;
+ if(k==='mode')d.mode=t.value==='กำหนดค่าเอง'?'fixed':'lookup';
+ else if(k==='showCodeAndName')d.showCodeAndName=t.checked;
+ else if(k==='column')d.column=d.set.columns.indexOf(t.value);
+ else {d.set=lookupTables().find(s=>s[k]===t.value&&(k==='system'||s.system===d.set.system)&&(k!=='name'||s.screen===d.set.screen));d.column=1;}
+ drawSource();
+});
+document.addEventListener('click',({target:t})=>{
+ if(t.hasAttribute('data-source-add')){sourceDraft.items.push({id:uid(),label:''});drawSource();}
+ if(t.hasAttribute('data-source-remove')){sourceDraft.items.splice(Number(t.dataset.sourceRemove),1);drawSource();}
+});
+function saveSource(){
+ const d=sourceDraft,f=designField();
+ if(d.mode==='lookup'&&!lookupTables().some(t=>t.key===d.set?.key))return alertUser('ชุดข้อมูลนี้ยังไม่เปิดใช้',true);
+ if(d.mode==='fixed'&&(!d.items.length||d.items.some(i=>!i.label.trim()))){alertUser('กรุณาระบุชื่อตัวเลือกให้ครบ',true);return;}
+ if(commit(()=>{f.source=d.mode==='fixed'?{mode:d.mode,items:d.items}:{mode:d.mode,key:d.set.key,column:d.column,showCodeAndName:d.showCodeAndName};if(f.type==='checklist')f.value=[];else if(!sourceItems(f).some(i=>i.id===f.value))f.value='';})){ $('modal').close();render();}
+}
+function designer(){const d=db.design,f=designField();return '<div class="layout"><aside class="stack palette">'+linkedPalette()+'<h2>เพิ่มองค์ประกอบ</h2>'+Object.entries(types).map(([k,v],i)=>'<button draggable="true" data-type="'+k+'" data-act="add:'+k+'"><b>'+icons[i]+'</b>'+v+'</button>').join('')+'</aside><section><div class="bar spread"><h2>'+esc(d.name)+'</h2><div class="bar">'+button('+ ฟอร์มใหม่','newForm')+'<span class="badge">'+(db.versions.length?'รุ่นที่ใช้งาน '+db.versions.length:'แบบร่าง')+'</span></div></div><div class="canvas">'+(bodyPath.length?'<div class="bar">'+button('← กลับไปชั้นก่อน','bodyBack')+'<strong>'+esc(designModel().name)+'</strong></div>':'')+layoutView(designModel(),true)+'</div><footer class="end">'+button('ดูตัวอย่าง','tab:1')+button('ประกาศรุ่นใหม่','publish','primary')+'</footer></section><aside class="stack"><h2>ตั้งค่าแม่แบบ</h2><label>ชื่อแบบฟอร์ม<input data-prop="name" value="'+esc(d.name)+'"></label><label><input type="checkbox" data-prop="approval" '+(d.approval?'checked':'')+'>รายการที่กรอกต้องอนุมัติ</label>'+(f?'<hr><h2>ตั้งค่าองค์ประกอบ</h2><label>ข้อความ / ชื่อช่อง<input data-prop="label" value="'+esc(f.label)+'"></label>'+(['select','checklist'].includes(f.type)?sourceSettings(f):'')+(f.type==='checklist'?'<label>จำนวนรายการที่มองเห็น<input type=number min=1 step=1 data-prop=visibleRows value='+Number(f.visibleRows||5)+'></label>':'')+(f.type==='sum'?sumSettings(f):f.type==='boundedNumber'?rangeSettings(f):isInput(f)?'<label><input type="checkbox" data-prop="required" '+(f.required?'checked':'')+'>จำเป็นต้องกรอก</label>':'')+(isInput(f)&&!['file','checklist'].includes(f.type)?'<label>ค่าเริ่มต้น'+control(f,f.value,'data-prop="value"',false)+'</label>':'')+'<div class="bar">'+button('↑ ขึ้น','up')+button('↓ ลง','down')+button('ลบช่อง','remove','danger')+'</div>':'')+'</aside></div>'}
+function sumSources(f){return f.sources??[f.left,f.right].filter(Boolean)}
+function sumSettings(f){
+ const count=sumSources(f).length;
+ return button(count?'เลือกช่องตัวเลข ('+count+' ช่อง)':'เลือกช่องตัวเลข','chooseSources');
+}
+function chooseSources(){
+ const field=designField(), selected=new Set(sumSources(field));
+ const fields=designModel().fields.filter(f=>['number','boundedNumber'].includes(f.type));
+ const byId=new Map(fields.map(f=>[f.id,f]));
+ const ordered=[...Array.from(selected,id=>byId.get(id)).filter(Boolean),...fields.filter(f=>!selected.has(f.id))];
+ const choices=ordered.map(f=>{
+  const options=['+','−','×','÷'].map(op=>'<option '+((field.operators?.[f.id]??'+')===op?'selected':'')+'>'+op+'</option>').join('');
+  return '<div class="source-choice"><span class="source-handle" draggable="true" title="ลากเพื่อจัดลำดับ" aria-label="ลากเพื่อจัดลำดับ">⠿</span><label><input type="checkbox" data-source value="'+esc(f.id)+'" '+(selected.has(f.id)?'checked':'')+'> '+esc(f.label)+'</label><select aria-label="เครื่องหมาย '+esc(f.label)+'">'+options+'</select><div class="order-buttons"><button type="button" data-move="-1" aria-label="เลื่อนขึ้น">↑</button><button type="button" data-move="1" aria-label="เลื่อนลง">↓</button></div></div>';
+ }).join('');
+ modal('เลือกช่องตัวเลขสำหรับยอดรวม',choices?'<p id="formulaPreview" aria-live="polite"></p>'+choices:'<p>เพิ่มช่องตัวเลขในแบบฟอร์มก่อน</p>',button('ตกลง','applySources','primary'));
+ updateFormula();
+}
+function updateFormula(){
+ const preview=$('formulaPreview');
+ if(!preview)return;
+ const terms=[];
+ const checked=$('modal').querySelectorAll('[data-source]:checked');
+
+ for(const row of $('modal').querySelectorAll('.source-choice')){
+  const input=row.querySelector('input'),select=row.querySelector('select');
+  row.querySelector('[data-move="-1"]').disabled=!input.checked||input===checked[0];
+  row.querySelector('[data-move="1"]').disabled=!input.checked||input===checked[checked.length-1];
+  select.disabled=!input.checked||terms.length===0;
+  if(input.checked)terms.push((terms.length?select.value+' ':'')+row.querySelector('label').textContent.trim());
+ }
+ preview.textContent='สูตร: '+(terms.join(' ')||'—');
+}
+let draggedSource=null;
+function moveSource(row,other,after){
+ const rows=Array.from($('modal').querySelectorAll('[data-source]:checked'),input=>input.closest('.source-choice'));
+ const before=rows.map(item=>item.querySelector('select').value);
+ if(after)other.after(row);else other.before(row);
+ const reordered=Array.from($('modal').querySelectorAll('[data-source]:checked'),input=>input.closest('.source-choice'));
+ reordered.forEach((item,index)=>item.querySelector('select').value=before[index]);
+ updateFormula();
+}
+let touchSource=null;
+$('modal').addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch')return;
+ const handle=e.target.closest('.source-handle'),row=handle?.closest('.source-choice');
+ if(row?.querySelector('[data-source]').checked){touchSource={row,handle,id:e.pointerId};handle.setPointerCapture(e.pointerId)}
+});
+$('modal').addEventListener('pointerup',e=>{
+ if(!touchSource||touchSource.id!==e.pointerId)return;
+ const row=document.elementFromPoint(e.clientX,e.clientY)?.closest('.source-choice');
+ if(row&&row!==touchSource.row&&row.querySelector('[data-source]').checked)
+  moveSource(touchSource.row,row,e.clientY>row.getBoundingClientRect().top+row.offsetHeight/2);
+ touchSource=null;
+});
+$('modal').addEventListener('pointercancel',()=>touchSource=null);
+$('modal').addEventListener('dragstart',e=>{
+ const handle=e.target.closest('.source-handle'),row=handle?.closest('.source-choice');
+ if(!row?.querySelector('[data-source]').checked){e.preventDefault();return}
+ draggedSource=row;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','source');
+});
+$('modal').addEventListener('dragover',e=>{
+ const row=e.target.closest('.source-choice');
+ if(draggedSource&&row?.querySelector('[data-source]').checked){e.preventDefault();e.dataTransfer.dropEffect='move'}
+});
+$('modal').addEventListener('drop',e=>{
+ const row=e.target.closest('.source-choice');
+ if(!draggedSource||!row||row===draggedSource||!row.querySelector('[data-source]').checked)return;
+ e.preventDefault();
+ moveSource(draggedSource,row,e.clientY>row.getBoundingClientRect().top+row.offsetHeight/2);
+ draggedSource=null;
+});
+$('modal').addEventListener('dragend',()=>draggedSource=null);
+$('modal').addEventListener('click',e=>{
+ const button=e.target.closest('[data-move]');
+ if(!button)return;
+ const row=button.closest('.source-choice');
+ const rows=Array.from($('modal').querySelectorAll('[data-source]:checked'),input=>input.closest('.source-choice'));
+ const step=Number(button.dataset.move),other=rows[rows.indexOf(row)+step];
+ if(!other)return;
+ const current=row.querySelector('select'),adjacent=other.querySelector('select');
+ [current.value,adjacent.value]=[adjacent.value,current.value];
+ if(step<0)other.before(row);else other.after(row);
+ updateFormula();
+});
+document.addEventListener('change',e=>{if(e.target.closest('.source-choice'))updateFormula()});
+function sumText(values,operators=[]){
+ if(!values.length||values.some(v=>v==null||String(v).trim()===''||!Number.isFinite(Number(v))))return '—';
+ let subtotal=0,term=Number(values[0]);
+ for(let i=1;i<values.length;i++){
+  const n=Number(values[i]),op=operators[i]??'+';
+  if(op==='×')term*=n;
+  else if(op==='÷'){if(n===0)return 'หารด้วยศูนย์ไม่ได้';term/=n}
+  else {subtotal+=term;term=op==='−'?-n:n}
+ }
+ const total=subtotal+term;
+ return Number.isFinite(total)?Number(total.toPrecision(15)).toLocaleString('th-TH',{maximumFractionDigits:15}):'—';
+}
+function rangeSettings(f){
+ const limits=['min','max'].map((key,i)=>'<label>'+['ค่าต่ำสุด','ค่าสูงสุด'][i]+'<input type="number" step="any" data-prop="'+key+'" value="'+esc(f[key]??'')+'"></label>').join('');
+ return limits+'<label><input type="checkbox" data-prop="allowEmpty" '+(f.required?'':'checked')+'>ว่างได้</label><label><input type="checkbox" data-prop="checkBounds" '+(f.checkBounds?'checked':'')+'>ตรวจสอบค่าต่ำสุดและสูงสุด</label>';
+}
+function control(f,value,attr,required){const a=attr+(required?' required':'');switch(f.type){
+ case 'number':
+ case 'boundedNumber':{
+  const limits=f.checkBounds?['min','max'].filter(key=>f[key]!=null&&f[key]!=='').map(key=>' '+key+'="'+esc(f[key])+'"').join(''):'';
+  return '<input type="number" step="any" '+(attr.startsWith('data-answer')?'data-pad="'+esc(f.label)+'" inputmode="none" ':'')+a+limits+' value="'+esc(value)+'">';
+ }
+ case 'textarea':return '<textarea '+a+'>'+esc(value)+'</textarea>';
+ case 'select':return sourceControl(f,value,a);
+ case 'checkbox':return '<input type="checkbox" '+a+' '+(value===true?'checked':'')+'>';
+ case 'file':return '<input type="file" '+attr+(required&&!value?' required':'')+'><small>'+esc(value?.name||'')+'</small>';
+ default:return '<input type="'+f.type+'" '+a+' value="'+esc(value)+'">'}}
+function fieldBody(f,values,read,model){const v=values[f.id]??f.value;let inner;
+ if(f.type==='linked'){
+  const source=linkFields().find(item=>item.token===f.link);
+  return '<label>'+esc(f.label)+'<output class="ghost">'+esc(v||(tab===1?source?.sample:'')||'—')+'</output></label>';
+ } if(f.type==='checklist'){
+  const selected=Array.isArray(v)?v:[];
+  const caption=esc((f.required?'* ':'')+f.label);
+  if(read)return '<small>'+caption+'</small><p>'+esc(selected.map(i=>i.label).join(', ')||'—')+'</p>';
+  const boxes=sourceItems(f).map((item,index)=>{
+   const checked=selected.some(i=>i.id===item.id);
+   return '<label><input type="checkbox" value="'+esc(item.id)+'" '+(checked?'checked ':'')+(index===0&&f.required&&!selected.length?'required':'')+'><span>'+esc(item.label)+'</span></label>';
+  }).join('');
+  return '<div role="group" aria-label="'+caption+'"><strong>'+caption+'</strong><div class="check-items" data-checklist="'+esc(f.id)+'" data-required="'+Boolean(f.required)+'" style="--rows:'+Number(f.visibleRows||5)+'">'+boxes+'</div></div>';
+ } if(f.type==='sum'){
+  const sourceValue=id=>{const source=model.fields.find(x=>x.id===id);return source?(values[id]??source.value):null};
+  const ops=sumSources(f).map(id=>f.operators?.[id]??'+');
+  return '<div class="sum-box"><strong>'+esc(f.label)+'</strong><output data-ops="'+esc(JSON.stringify(ops))+'" data-sources="'+esc(JSON.stringify(sumSources(f)))+'">'+sumText(sumSources(f).map(sourceValue),ops)+'</output></div>';
+ }
+ if(f.type==='tabs')inner='<h3>'+esc(f.label)+'</h3>'+layoutView(f.body,false,values,read);else if(f.type==='heading')inner='<h3>'+esc(f.label)+'</h3>';else if(f.type==='note')inner='<p>'+esc(f.label)+'</p>';else if(read){let display=f.type==='checkbox'?(v?'เลือก':'ไม่เลือก'):f.type==='file'?v?.name:f.type==='select'?(v?.label??sourceItems(f).find(item=>item.id===v)?.label??v):v;
+ if(f.type==='date'&&display)display=display.split('-').reverse().join('/');
+ inner='<small>'+esc(f.label)+'</small><p>'+esc(display||'—')+'</p>'+(f.type==='file'&&v?.data?'<button data-file="'+f.id+'">ดาวน์โหลดไฟล์</button>':'')}
+ else inner='<label>'+esc(f.label)+(f.required?' *':'')+control(f,v,'data-answer="'+f.id+'"',f.required)+'</label>';
+ if(!read && ['number','boundedNumber'].includes(f.type)){
+  const id='number-'+esc(f.id);
+  inner='<label for="'+id+'">'+(f.required?'* ':'')+esc(f.label)+'</label><div class="number-entry">'+control(f,v,'data-answer="'+f.id+'" id="'+id+'"',f.required)+'<button class="field-pad" type="button" aria-label="เปิดแป้นตัวเลข" title="เปิดแป้นตัวเลข" aria-haspopup="dialog">⠿</button></div>';
+ }
+ return '<div class="field">'+inner+'</div>'}
+function formBody(model,values,read=false){return layoutView(model,false,values,read)}
+function previewPage(){return '<section><div class="bar spread"><h2>ตัวอย่างก่อนประกาศ</h2><div class="bar">'+button('คอมพิวเตอร์','desktop',phone?'':'selected')+button('มือถือ','phone',phone?'selected':'')+'</div></div><div class="sheet stack '+(phone?'mobile':'')+'"><h2>'+esc(db.design.name)+'</h2><form id="trial">'+formBody(db.design,preview)+'</form></div><footer class="end">'+button('กลับไปออกแบบ','tab:0')+button('ตรวจช่องบังคับ','validate','primary')+'</footer></section>'}
+function entryPage(){if(!db.versions.length)return '<section>กรอกเอกสารได้เมื่อเจ้าของแบบฟอร์มประกาศรุ่นแรก</section>';if(!record){record={id:null,v:db.versions.length,by:role,values:{},status:'ร่าง',history:[]}}const m=db.versions[record.v-1];
+ return '<section><div class="bar spread"><h2>'+esc(m.name)+'</h2><span class="badge">รุ่น '+record.v+' · '+record.status+'</span></div><form class="sheet" id="entry">'+formBody(m,record.values)+'</form><footer class="end">'+button('บันทึกร่าง','draft')+button('ส่งเอกสาร','submit','primary')+'</footer></section>'}
+function registry(){const records=db.records.filter(r=>role!==worker||r.by===worker);return '<section><div class="bar spread"><h2>ทะเบียนเอกสารที่กรอก</h2><small>'+records.length+' รายการ</small></div>'+records.slice().reverse().map(r=>'<div class="record"><div><strong>'+esc(db.versions[r.v-1].name)+'</strong> <span class="badge">'+esc(r.status)+'</span><br><small>ใบที่ '+r.id+' · รุ่น '+r.v+' · '+esc(r.by)+' · '+when(r.history.at(-1)[0])+'</small></div><div class="bar">'+button('ดูประวัติ','open:'+r.id)+(editable(r)?button('กรอกต่อ','resume:'+r.id):'')+'</div></div>').join('')+'</section>'}
+function editable(r){return r.by===role&&['ร่าง','ตีกลับ'].includes(r.status)}
+function modal(title,body,actions){$('modal').innerHTML='<h2>'+esc(title)+'</h2>'+body+'<footer class="end">'+button('ปิด','close')+actions+'</footer>';if(!$('modal').open)$('modal').showModal()}
+const pad=$('numberPad'), display=$('padValue');
+let padField;
+for(const key of ['1','2','3','4','5','6','7','8','9','±','0','.']){
+ const button=document.createElement('button');
+ button.type='button';
+ button.textContent=key;
+ if(key==='±')button.setAttribute('aria-label','เปลี่ยนเครื่องหมายบวกหรือลบ');
+ $('padKeys').append(button);
+}
+function openPad(field){
+ padField=field;
+ $('padTitle').textContent=(field.required?'* ':'')+field.dataset.pad;
+ display.value=field.value;
+ $('padError').textContent='';
+ pad.showModal();
+ display.focus();
+ display.select();
+}
+function insertDigit(key){
+ const start=display.selectionStart,end=display.selectionEnd;
+ const next=display.value.slice(0,start)+key+display.value.slice(end);
+ if(key==='.' && next.indexOf('.')!==next.lastIndexOf('.'))return;
+ display.setRangeText(key,start,end,'end');
+}
+$('padKeys').onclick=e=>{
+ const key=e.target.closest('button')?.textContent;
+ if(!key)return;
+ if(key==='±')display.value=display.value.startsWith('-')?display.value.slice(1):'-'+display.value;
+ else insertDigit(key);
+ $('padError').textContent='';
+ display.focus();
+};
+$('padReset').onclick=()=>{
+ display.value='';
+ $('padError').textContent='';
+ display.focus();
+};
+$('padErase').onclick=()=>{
+ const end=display.selectionEnd,start=display.selectionStart;
+ display.setRangeText('',start===end?Math.max(0,start-1):start,end,'end');
+ $('padError').textContent='';
+ display.focus();
+};
+$('padCancel').onclick=()=>pad.close();
+$('padApply').onclick=()=>{
+ const value=display.value.trim();
+ const probe=padField.cloneNode(false);
+ probe.value=value;
+ if(value && !probe.value){$('padError').textContent='กรุณากรอกตัวเลข';return}
+ if(!probe.validity.valid){
+  $('padError').textContent=probe.validity.rangeUnderflow?'ค่าต่ำสุดคือ '+probe.min:
+   probe.validity.rangeOverflow?'ค่าสูงสุดคือ '+probe.max:'กรุณากรอกตัวเลข';
+  return;
+ }
+ padField.value=probe.value;
+ padField.dispatchEvent(new Event('input',{bubbles:true}));
+ pad.close();
+};
+display.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('padApply').click()}};
+document.addEventListener('click',e=>{
+ const trigger=e.target.closest('.field-pad');
+ const field=trigger?trigger.closest('.field').querySelector('input[data-pad]'):e.target.closest('input[data-pad]');
+ if(field)openPad(field);
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Enter' && e.target.matches('input[data-pad]')){e.preventDefault();openPad(e.target)}
+});
+let opened=null;
+function details(id){opened=db.records.find(r=>r.id===id);const r=opened,m=db.versions[r.v-1];const can=role===reviewer&&r.status==='รออนุมัติ';modal(m.name+' · รุ่น '+r.v,formBody(m,r.values,true)+'<h3>ประวัติการดำเนินการ</h3><ul class="history">'+r.history.map(([t,u,a])=>'<li>'+esc(a)+' · '+esc(u)+'<br><small>'+when(t)+'</small></li>').join('')+'</ul>'+(can?'<label>หมายเหตุการพิจารณา<input id="reason"></label>':''),can?button('ตีกลับ','return')+button('อนุมัติ','approve','primary'):'')}
+const uid=()=>crypto.randomUUID();
+const makeRow=(cols=2,ids=[])=>({id:uid(),cols,ids:[...ids]});
+let editorTab=null, targetRow=null, targetSlot=0;
+function layout(model){
+ if(model.tabs)return model.tabs;
+ const rows=[];
+ for(const f of model.fields){
+  const prev=rows.at(-1);
+  if(f.half&&prev?.cols===2&&prev.ids.length===1)prev.ids.push(f.id);
+  else rows.push(makeRow(f.half?2:1,[f.id]));
+ }
+ model.tabs=[{id:uid(),name:'ตรวจรับสินค้า',cards:[{id:uid(),name:'ข้อมูลการรับ',rows:rows.length?rows:[makeRow()]}]}];
+ return model.tabs;
+}
+function currentTab(){const tabs=layout(designModel());return tabs.find(t=>t.id===editorTab)||tabs[0]}
+function rowsOf(t){return t.cards.flatMap(c=>c.rows)}
+function locate(id){for(const t of layout(designModel()))for(const r of rowsOf(t)){const i=r.ids.indexOf(id);if(i>=0)return {r,i,t}}}
+function rowById(id){return rowsOf(currentTab()).find(r=>r.id===id)}
+function focusRow(r,i){targetRow=r?.id||null;targetSlot=i;selected=r?.ids[i]||null}
+function fitRow(card,row){
+ const at=card.rows.indexOf(row);const overflow=row.ids.splice(row.cols).filter(Boolean);
+ const extra=[];while(overflow.length)extra.push(makeRow(row.cols,overflow.splice(0,row.cols)));
+ card.rows.splice(at+1,0,...extra)
+}
+function moveLegacyDraftTabsIntoBody(){
+ const model=db.design,tabs=model.tabs;
+ if(!tabs||tabs.length<2)return;
+ // Keep the first tab as the body. Place each additional tab after its original content.
+ const extra=tabs.slice(1);
+ const cards=tabs[0].cards;
+ const container={id:uid(),name:'รายละเอียด',rows:[]};
+ for(const t of extra){
+  const ids=new Set(rowsOf(t).flatMap(row=>row.ids));
+  const fields=model.fields.filter(f=>ids.has(f.id));
+  model.fields=model.fields.filter(f=>!ids.has(f.id));
+  const field={id:uid(),type:'tabs',label:t.name,body:{name:t.name,fields,tabs:[t]}};
+  model.fields.push(field);
+  container.rows.push(makeRow(1,[field.id]))
+ }
+ cards.push(container);model.tabs=[tabs[0]]
+}
+function layoutView(model,editing,values={},read=false){
+ const tabs=layout(model),active=editing?currentTab().id:tabs[0].id;
+ const bodyOnly=tabs.length===1&&(model===db.design||db.versions.includes(model));
+ const bar=tabs.map(t=>{
+  const style=t.id===active?'tab-name selected':'tab-name';
+  return editing?button(t.name,'designTab:'+t.id,style):'<button type="button" data-switch="'+t.id+'" class="'+style+'">'+esc(t.name)+'</button>'
+ }).join('');
+ const groups=tabs.filter(t=>!editing||t.id===active).map(t=>{
+ const cards=t.cards.map(c=>{
+ const rows=c.rows.map((r,n)=>{
+ const toolbar=editing?'<div class="bar spread row-tools"><span class="row-badge">แถว '+(n+1)+'</span><div class="bar">จำนวนช่อง '+[1,2,3,4].map(k=>button(k,'cols:'+r.id+':'+k,k===r.cols?'selected':'')).join('')+button('ลบแถว','deleteRow:'+r.id,'danger')+'</div></div>':'';
+ const slots=Array.from({length:r.cols},(_,i)=>{
+ const f=model.fields.find(x=>x.id===r.ids[i]);
+ if(!editing)return f?fieldBody(f,values,read,model):'';
+ const dest=' data-dest="'+r.id+':'+i+'"';
+ if(!f)return '<button type="button"'+dest+' data-act="slot:'+r.id+':'+i+'" class="slot-empty '+(targetRow===r.id&&targetSlot===i?'selected':'')+'">＋ ช่อง '+(i+1)+'</button>';
+ return '<div tabindex="0" role="button" draggable="true" data-field="'+f.id+'"'+dest+' data-act="pick:'+f.id+'" class="field tile '+(selected===f.id?'active':'')+'"><div class="tile-title"><strong>'+esc(f.label)+(f.required?' *':'')+'</strong>'+(f.type==='tabs'&&f.body.tabs.length?'<span class="badge">แท๊บ</span>':'')+'</div>'+(f.type==='tabs'?'<div class="form-tabs">'+f.body.tabs.map(t=>'<div class="bar"><span class="badge">'+esc(t.name)+'</span>'+button('เปลี่ยนชื่อ','inlineRename:'+f.id+':'+t.id)+button('ลบแท็บ','inlineDelete:'+f.id+':'+t.id,'danger')+'</div>').join('')+'</div>'+button('จัดการแท็บและช่องภายใน','bodyEnter:'+f.id):'')+(isInput(f)?'<span class="ghost">'+esc(f.value||types[f.type])+'</span>':'')+'</div>'
+ }).join('');
+ return toolbar+'<div class="slots" style="--cols:'+r.cols+';--tablet:'+Math.min(2,r.cols)+'">'+slots+'</div>'
+ }).join('');
+ return '<div class="group-card"><header class="bar spread"><h3>'+esc(c.name)+'</h3>'+(editing?'<div class="bar">'+button('เปลี่ยนชื่อ','cardName:'+c.id)+button('ลบการ์ด','deleteCard:'+c.id,'danger')+'</div>':'')+'</header>'+rows+(editing?button('+ เพิ่มแถว','newRow:'+c.id):'')+'</div>'
+ }).join('');
+ const tools=editing?'<footer class="bar">'+button('+ เพิ่มการ์ด','newCard')+(bodyOnly?button('+ เพิ่มชุดแท็บ','add:tabs'):button('ลบแท็บ','deleteTab:'+t.id,'danger'))+'</footer>':'';
+ return '<div data-panel="'+t.id+'" '+(t.id===active?'':'hidden')+'>'+cards+tools+'</div>'
+ }).join('');
+ const strip=bodyOnly?'':'<div class="form-tabs">'+bar+(editing?button('+ เพิ่มช่องในแท็บ','chooseType')+button('+ เพิ่มแท็บ','newTab')+button('เปลี่ยนชื่อแท็บ','tabName'):'')+'</div>';
+ return '<div class="form-layout">'+strip+groups+'</div>'
+}
+function switchPanel(root,id){root.querySelectorAll(':scope > [data-panel]').forEach(p=>p.hidden=p.dataset.panel!==id);root.querySelectorAll(':scope > .form-tabs > [data-switch]').forEach(b=>b.classList.toggle('selected',b.dataset.switch===id))}
+function validForm(form){
+ const bad=Array.from(form.elements).find(el=>el.willValidate&&!el.validity.valid);
+ if(!bad)return true;
+ for(let panel=bad.closest('[data-panel]');panel;panel=panel.parentElement.closest('[data-panel]')){
+  switchPanel(panel.parentElement,panel.dataset.panel)
+ }
+ bad.focus();bad.reportValidity();return false
+}
+function named(kind,id){const t=currentTab(),c=t.cards.find(x=>x.id===id);
+ const title={newTab:'เพิ่มแท็บ',newCard:'เพิ่มการ์ด',cardName:'เปลี่ยนชื่อการ์ด',tabName:'เปลี่ยนชื่อแท็บ'}[kind];
+ const value=kind==='cardName'?c.name:kind==='tabName'?t.name:'';
+ modal(title,'<label>ชื่อ<input id="layoutName" required maxlength="80" value="'+esc(value)+'"></label>',button('บันทึก','nameSave:'+kind+':'+(id||''),'primary'));$('layoutName').focus()
+}
+function chooseType(){
+ modal('เพิ่มช่องในแท็บ '+currentTab().name,'<div class="bar">'+Object.entries(types).map(([k,label])=>button(label,'add:'+k)).join('')+'</div>','')
+}
+function placeField(id,r,i){const source=locate(id);if(!source||!r)return;
+ commit(()=>{const other=r.ids[i];source.r.ids[source.i]=other||null;r.ids[i]=id});focusRow(r,i);render()
+}
+function storeRecord(submit){if(submit&&!validForm($('entry')))return;const next=clone(record),m=db.versions[next.v-1];next.id??=Math.max(0,...db.records.map(r=>r.id))+1;next.status=submit?(m.approval?'รออนุมัติ':'เสร็จแล้ว'):'ร่าง';next.history.push([timestamp(),role,submit?'ส่งเอกสาร · '+next.status:'บันทึกร่าง']);if(commit(()=>{db.records=db.records.filter(r=>r.id!==next.id).concat(next)},'บันทึกแล้ว')){record=null;tab=3;render()}}
+function action(code){const [a,id,arg]=code.split(':');switch(a){
+ case 'savePolicy':{
+  if(role!==settingsAdmin||tab!==4)return;
+  const selectedKeys=Array.from(document.querySelectorAll('[data-allowed-table]:checked'),c=>c.dataset.allowedTable);
+  try{localStorage.setItem(policyKey,JSON.stringify(selectedKeys));alertUser('บันทึกชุดข้อมูลที่เปิดใช้แล้ว')}
+  catch{alertUser('บันทึกการตั้งค่าไม่ได้',true)}
+  break;
+ }
+ case 'toggleLinks':linksOpen=!linksOpen;break;
+ case 'linkSetup':if(role===owner&&tab===0)setupLinks();return;
+ case 'saveLinks':{
+  if(role!==owner||tab!==0)return;
+  const chosen=Array.from($('modal').querySelectorAll('[data-link]:checked'),box=>box.dataset.link);
+  if(!commit(()=>db.design.links=chosen,'บันทึกการเชื่อมโยงแล้ว'))return;
+  linksOpen=true;$('modal').close();break;
+ }
+ case 'newForm':{const url=new URL(location.href);url.searchParams.set('form',uid());location.assign(url.href);return}
+ case 'tab':
+  tab=Number(id);
+  if([settingsAdmin,settingsViewer].includes(role)&&tab!==4){
+   role=owner;$('role').value=role;
+  }
+  break;
+ case 'bodyEnter':bodyPath.push(id);editorTab=null;focusRow(rowsOf(currentTab())[0],0);break;
+ case 'bodyBack':{const parentId=bodyPath.pop();const pos=locate(parentId);editorTab=pos.t.id;focusRow(pos.r,pos.i);break}
+ case 'designTab':{editorTab=id;focusRow(rowsOf(currentTab())[0],0);break}
+ case 'inlineRename':case 'inlineSave':{
+  const t=designModel().fields.find(f=>f.id===id)?.body?.tabs.find(t=>t.id===arg);
+  if(!t||role!==owner||tab!==0)return;
+  if(a==='inlineRename'){
+   modal('เปลี่ยนชื่อแท็บ','<label>ชื่อแท็บ<input id="layoutName" required maxlength="80" value="'+esc(t.name)+'"></label>',button('บันทึก','inlineSave:'+id+':'+arg,'primary'));
+   $('layoutName').focus();return
+  }
+  const input=$('layoutName'),name=input.value.trim();
+  if(!name){input.focus();return}
+  if(!commit(()=>t.name=name,'เปลี่ยนชื่อแท็บแล้ว'))return;
+  $('modal').close();break}
+ case 'inlineDelete':case 'inlineConfirm':case 'deleteTab':case 'confirmTab':{
+  const inline=a.startsWith('inline');
+  if(role!==owner||tab!==0||(!inline&&!bodyPath.length))return;
+  const parent=inline?designModel():bodyPath.slice(0,-1).reduce((m,k)=>m.fields.find(f=>f.id===k).body,db.design);
+  const parentId=inline?id:bodyPath.at(-1);
+  const model=parent.fields.find(f=>f.id===parentId)?.body;
+  const t=model?.tabs.find(t=>t.id===(inline?arg:id));
+  if(!t)return;
+  const last=model.tabs.length===1;
+  if(a==='deleteTab'||a==='inlineDelete')return modal('ลบแท็บ “'+t.name+'”','<p>ลบการ์ด แถว และช่องทั้งหมดภายในแท็บนี้จากแม่แบบร่าง'+(last?' รวมถึงชุดแท็บที่ว่างลง':'')+'?</p>',button('ยืนยันลบแท็บ',inline?'inlineConfirm:'+id+':'+arg:'confirmTab:'+id,'danger'));
+  const parentTab=layout(parent).find(p=>rowsOf(p).some(r=>r.ids.includes(parentId)));
+  if(!commit(()=>{
+   if(last){
+    const row=rowsOf(parentTab).find(r=>r.ids.includes(parentId));
+    row.ids[row.ids.indexOf(parentId)]=null;
+    parent.fields=parent.fields.filter(f=>f.id!==parentId)
+   }else{
+    const ids=new Set(rowsOf(t).flatMap(r=>r.ids));
+    model.fields=model.fields.filter(f=>!ids.has(f.id));
+    model.tabs=model.tabs.filter(other=>other!==t)
+   }
+  },'ลบแท็บแล้ว'))return;
+  if(last&&!inline)bodyPath.pop();
+  editorTab=inline||last?parentTab.id:model.tabs[0].id;
+  focusRow(rowsOf(currentTab())[0],0);$('modal').close();break}
+ case 'slot':focusRow(rowById(id),Number(arg));render();return chooseType();
+ case 'chooseType':return chooseType();
+ case 'pick':{const {r,i}=locate(id);focusRow(r,i);break}
+ case 'newTab':case 'newCard':case 'tabName':case 'cardName':return named(a,id);
+ case 'nameSave':{const input=$('layoutName'),name=input.value.trim();if(!name){input.focus();return}
+ const t=currentTab();if(commit(()=>{if(id==='tabName')t.name=name;else if(id==='cardName')t.cards.find(c=>c.id===arg).name=name;
+ else{const row=makeRow(),card={id:uid(),name:id==='newCard'?name:'ข้อมูล',rows:[row]};
+ if(id==='newTab'){editorTab=uid();designModel().tabs.push({id:editorTab,name,cards:[card]})}else t.cards.push(card);
+ focusRow(row,0)}}))$('modal').close();break}
+ case 'newRow':{const row=makeRow();commit(()=>currentTab().cards.find(c=>c.id===id).rows.push(row));focusRow(row,0);break}
+ case 'deleteCard':case 'confirmCard':{
+  const model=designModel(),t=currentTab(),index=t.cards.findIndex(c=>c.id===id);
+  if(role!==owner||tab!==0||index<0)return;
+  const card=t.cards[index];
+  if(a==='deleteCard')return modal('ลบการ์ด “'+card.name+'”','<p>ต้องการลบการ์ดนี้ พร้อมแถว ช่องข้อมูล และชุดแท็บภายใน ออกจากแม่แบบร่างหรือไม่</p>',button('ยืนยันลบการ์ด','confirmCard:'+id,'danger'));
+  const ids=new Set(card.rows.flatMap(r=>r.ids));
+  if(!commit(()=>{model.fields=model.fields.filter(f=>!ids.has(f.id));t.cards.splice(index,1)},'ลบการ์ดแล้ว'))return;
+  if(!rowById(targetRow)||ids.has(selected))focusRow(rowsOf(t)[0],0);
+  $('modal').close();break}
+ case 'deleteRow':case 'confirmRow':{
+  const model=designModel(),row=rowById(id);
+  if(!row)return;
+  const card=currentTab().cards.find(c=>c.rows.includes(row)),index=card.rows.indexOf(row);
+  if(a==='deleteRow')return modal('ลบแถวที่ '+(index+1),' <p>ลบแถวนี้พร้อมองค์ประกอบภายในทั้งหมดออกจากการ์ด “'+esc(card.name)+'” ในแม่แบบร่างหรือไม่</p>',button('ยืนยันลบแถว','confirmRow:'+id,'danger'));
+  if(!commit(()=>{model.fields=model.fields.filter(f=>!row.ids.includes(f.id));card.rows.splice(index,1)},'ลบแถวแล้ว'))return;
+  if(targetRow===id||!designField())focusRow(card.rows[index]||card.rows[index-1]||rowsOf(currentTab())[0],0);
+  $('modal').close();break}
+ case 'cols':{const row=rowById(id),card=currentTab().cards.find(c=>c.rows.includes(row));commit(()=>{row.cols=Number(arg);fitRow(card,row)});focusRow(row,0);break}
+ case 'add':{if($('modal').open)$('modal').close();const row=rowById(targetRow)||rowsOf(currentTab())[0];
+ if(!row)return alertUser('กด + เพิ่มแถว ในการ์ดก่อนเพิ่มช่อง');
+ const card=currentTab().cards.find(c=>c.rows.includes(row));let i=targetSlot;
+ if(row.ids[i]||i>=row.cols)i=Array.from({length:row.cols},(_,j)=>j).find(j=>!row.ids[j])??row.cols;
+ const field={id:uid(),type:id,label:types[id],value:'',required:false,options:['ตัวเลือก 1','ตัวเลือก 2']}; if(id==='checklist')Object.assign(field,{value:[],visibleRows:5,source:{mode:'lookup',key:'ProductID',column:1}});
+ if(id.startsWith('link-')){
+  const source=linkFields().find(f=>'link-'+f.token===id);
+  if(!source||!db.design.links?.includes(source.token))return;
+  Object.assign(field,{type:'linked',label:source.label,link:source.token});
+ }
+ if(id==='tabs'){
+ field.label='รายละเอียด';
+ field.body={name:field.label,fields:[],tabs:['แท็บ 1','แท็บ 2'].map(name=>({id:uid(),name,cards:[{id:uid(),name:'ข้อมูล',rows:[makeRow()]}]}))};
+ }
+ commit(()=>{designModel().fields.push(field);row.ids[i]=field.id;fitRow(card,row)});const where=locate(field.id);if(where)focusRow(where.r,where.i);break}
+ case 'up':case 'down':{const spots=rowsOf(currentTab()).flatMap(r=>Array.from({length:r.cols},(_,i)=>({r,i})));const pos=spots.findIndex(s=>s.r.ids[s.i]===selected),dest=spots[pos+(a==='up'?-1:1)];if(dest)return placeField(selected,dest.r,dest.i);break}
+ case 'remove':return modal('ลบองค์ประกอบ','<p>'+esc(designField().label)+'</p>',button('ยืนยันลบ','removeYes','danger'));
+ case 'removeYes':commit(()=>{const {r,i}=locate(selected);r.ids[i]=null;designModel().fields=designModel().fields.filter(f=>f.id!==selected)});selected=null;$('modal').close();break;
+ case 'publish':if(!hasInputs(db.design))return alertUser('เพิ่มช่องกรอกอย่างน้อยหนึ่งช่อง',true);return modal('ประกาศแม่แบบรุ่น '+(db.versions.length+1),'<p>'+esc(db.design.name)+'</p>',button('ยืนยันประกาศ','publishYes','primary'));
+ case 'publishYes':if(commit(()=>db.versions.push(clone(db.design)),'ประกาศแม่แบบแล้ว')){$('modal').close();if(record&&!record.id&&!Object.keys(record.values).length)record=null}break;
+ case 'phone':case 'desktop':phone=a==='phone';break;
+ case 'validate':if(validForm($('trial')))alertUser('กรอกข้อมูลครบแล้ว');return;
+ case 'draft':case 'submit':return storeRecord(a==='submit');
+ case 'open':return details(Number(id));
+ case 'resume':record=clone(db.records.find(r=>r.id===Number(id)));tab=2;break;
+ case 'approve':case 'return':{const reason=$('reason').value.trim();if(a==='return'&&!reason){$('reason').setCustomValidity('ระบุเหตุผลที่ตีกลับ');$('reason').reportValidity();$('reason').setCustomValidity('');return}if(role!==reviewer||opened.status!=='รออนุมัติ')return;
+ if(commit(()=>{opened.status=a==='approve'?'อนุมัติแล้ว':'ตีกลับ';opened.history.push([timestamp(),role,opened.status+(reason?' · '+reason:'')])},'บันทึกผลพิจารณาแล้ว'))$('modal').close();else details(opened.id);break}
+ case 'chooseSources':return chooseSources();
+ case 'applySources':{
+  const f=designField();
+  const sources=Array.from($('modal').querySelectorAll('[data-source]:checked'),input=>input.value);
+  const operators=Object.fromEntries(Array.from($('modal').querySelectorAll('[data-source]:checked'),input=>[input.value,input.closest('.source-choice').querySelector('select').value]));
+  if(commit(()=>{f.operators=operators;f.sources=sources;delete f.left;delete f.right})){
+   $('modal').close();render();
+  }
+  return;
+ }
+ case 'sourceOpen':return openSource(); case 'sourceSave':return saveSource(); case 'close':return $('modal').close();
+ }render()}
+document.addEventListener('click',e=>{const sw=e.target.closest('[data-switch]');if(sw)switchPanel(sw.closest('.form-layout'),sw.dataset.switch);const b=e.target.closest('[data-act]');if(b)action(b.dataset.act);const file=e.target.dataset.file;if(file&&opened){const v=opened.values[file],link=document.createElement('a');link.href=v.data;link.download=v.name;link.click()}});
+document.addEventListener('keydown',e=>{if(e.target.matches('[data-field]')&&['Enter',' '].includes(e.key)){e.preventDefault();action(e.target.dataset.act)}});
+document.addEventListener('dragstart',e=>{
+ const source=e.target.closest('[data-type],[data-field]');
+ if(!source)return;
+ drag=source.dataset.type?{type:source.dataset.type}:{field:source.dataset.field};
+ e.dataTransfer.effectAllowed=drag.type?'copy':'move';
+ e.dataTransfer.setData('text/plain',drag.type||drag.field)
+});
+function dropTarget(e){return e.target.closest('[data-dest],[data-act^="designTab:"]')}
+document.addEventListener('dragover',e=>{if(drag&&dropTarget(e))e.preventDefault()});
+document.addEventListener('drop',e=>{
+ const target=dropTarget(e);
+ if(!target||!drag)return;
+ e.preventDefault();
+ const item=drag;drag=null;
+ if(target.dataset.dest){
+  const [r,i]=target.dataset.dest.split(':');
+  const row=rowById(r);
+  if(item.field)return placeField(item.field,row,Number(i));
+  focusRow(row,Number(i))
+ }else{
+  editorTab=target.dataset.act.split(':')[1];
+  const rows=rowsOf(currentTab());
+  const row=rows.find(r=>Array.from({length:r.cols},(_,i)=>!r.ids[i]).includes(true))||rows.at(-1);
+  if(!row){focusRow(null,0);render();alertUser('กด + เพิ่มแถว ในการ์ดก่อนวางช่อง');return}
+  const empty=Array.from({length:row.cols},(_,i)=>i).find(i=>!row.ids[i])??row.cols;
+  if(item.field){const source=locate(item.field);
+   commit(()=>{source.r.ids[source.i]=null;row.ids[empty]=item.field;fitRow(currentTab().cards.find(c=>c.rows.includes(row)),row)});
+   const moved=locate(item.field);focusRow(moved.r,moved.i);render();return}
+  focusRow(row,empty)
+ }
+ action('add:'+item.type)
+});
+document.addEventListener('dragend',()=>drag=null);
+$('role').onchange=e=>{role=e.target.value;record=null;tab=role===owner?0:role===worker?2:role===reviewer?3:4;render()};
+document.addEventListener('input',e=>{
+ const field=e.target;
+ if(!field.dataset.answer||!field.form)return;
+ const inputs=Array.from(field.form.elements).filter(el=>el.dataset.answer);
+ const value=id=>inputs.find(el=>el.dataset.answer===id)?.value;
+ for(const out of field.form.querySelectorAll('output[data-sources]')){
+  out.value=sumText(JSON.parse(out.dataset.sources).map(value),JSON.parse(out.dataset.ops));
+ }
+});
+document.addEventListener('input',e=>{
+ const group=e.target.closest('.check-items');
+ if(!group)return;
+ const selected=Array.from(group.querySelectorAll('input:checked'),box=>({id:box.value,label:box.parentElement.querySelector('span').textContent}));
+ (tab===1?preview:record.values)[group.dataset.checklist]=selected;
+ group.querySelector('input').required=group.dataset.required==='true'&&!selected.length;
+});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.answer&&t.type!=='file'){(tab===1?preview:record.values)[t.dataset.answer]=t.type==='checkbox'?t.checked:t.tagName==='SELECT'&&t.value?{id:t.value,label:t.selectedOptions[0].textContent}:t.value}});
+document.addEventListener('change',async e=>{const t=e.target,p=t.dataset.prop;if(p){const f=designField();let value=t.type==='checkbox'?t.checked:t.value;if(['name','label'].includes(p)&&!value.trim()){alertUser('กรุณาระบุชื่อ',true);render();return}
+ if(p==='visibleRows'){value=Number(value);if(!Number.isSafeInteger(value)||value<1){alertUser('ระบุจำนวนรายการเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป',true);render();return}}
+ if(f?.type==='boundedNumber'){
+  const min=p==='min'?value:f.min,max=p==='max'?value:f.max;
+  if((p==='checkBounds'?value:f.checkBounds)&&min!=null&&min!==''&&max!=null&&max!==''&&Number(min)>Number(max)){
+   alertUser('ค่าต่ำสุดต้องไม่เกินค่าสูงสุด',true);render();return
+  }
+ }
+ if(p==='options'){value=value.split('\n').map(s=>s.trim()).filter(Boolean);if(!value.length){alertUser('กรุณาระบุตัวเลือก',true);render();return}}
+ if(!commit(()=>{if(['approval','name'].includes(p))db.design[p]=value;else {if(p==='allowEmpty')f.required=!value;else f[p]=value;if(p==='label'&&f.body)f.body.name=value}})){render();return}
+ const canvas=document.querySelector('.layout section');
+ if(p==='name')canvas.querySelector('h2').textContent=value;
+ if(f){const tile=canvas.querySelector('[data-field="'+f.id+'"]');
+ tile.querySelector('strong').textContent=f.label+(f.required?' *':'');
+
+ if(tile.querySelector('.ghost'))tile.querySelector('.ghost').textContent=f.value||types[f.type];
+ if(p==='options'||['min','max','checkBounds'].includes(p))render()}
+ return}
+ if(t.type==='file'&&t.dataset.answer){const values=tab===1?preview:record.values,file=t.files[0];if(!file)return;
+ if(file.size>1024*1024){t.value='';alertUser('ต้นแบบรองรับไฟล์ละ 1 MB',true);return}const reader=new FileReader();const actions=[...document.querySelectorAll('[data-act="draft"],[data-act="submit"]')];actions.forEach(b=>b.disabled=true);
+ reader.onload=()=>{values[t.dataset.answer]={name:file.name,data:reader.result};t.required=false;t.nextElementSibling.textContent=file.name};reader.onerror=()=>{t.value='';alertUser('อ่านไฟล์ไม่ได้',true)};reader.onloadend=()=>actions.forEach(b=>b.disabled=false);reader.readAsDataURL(file)}});
+moveLegacyDraftTabsIntoBody();
+if(new URLSearchParams(location.search).get('screen')==='82004'){role=settingsAdmin;tab=4;$('role').value=role}
+render();
+</script></html>

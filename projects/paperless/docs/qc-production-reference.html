@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ใบตรวจสอบคุณภาพ · ข้อมูลอ้างอิง</title>
+<style>
+:root{--primary:#087c89;--tint:#e7f4f5;--border:#cbdade;--muted:#51656a}
+*{box-sizing:border-box}body{margin:0;padding:10px;background:#f8f9fb;color:#192e32;font:16px/1.55 "Noto Sans Thai",Tahoma,sans-serif}
+header,section{background:white;padding:16px;border-radius:4px;margin-bottom:8px}header,.actions,.checks{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:18px}h2{font-size:16px;margin-bottom:12px}
+button,input,select{font:inherit}button{cursor:pointer;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:4px;padding:0 16px;min-height:48px;font-size:14px;font-weight:600}
+button.primary{background:var(--primary);color:white}button:disabled{opacity:.5;cursor:default}.actions{justify-content:flex-end}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}
+label.field{display:grid;gap:5px;color:var(--muted);font-size:14px}select,input:not([type=checkbox]){width:100%;padding:10px;border:1px solid var(--border);border-radius:4px;background:white;color:#192e32;min-height:46px}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary);vertical-align:middle}fieldset{border:0;padding:0;margin:0}fieldset:disabled{opacity:.55}
+dl{display:flex;flex-wrap:wrap;gap:12px 40px;background:var(--tint);padding:14px;margin:12px 0 0}dt,small{color:var(--muted);font-size:14px}dd{margin:0;font-weight:600}
+dialog{border:0;border-radius:4px;width:min(480px,calc(100% - 48px));padding:0;color:inherit}dialog::backdrop{background:#0009}dialog header,dialog footer{padding:14px;border-bottom:1px solid var(--border)}dialog footer{border-top:1px solid var(--border);text-align:right}.lookup{padding:14px;max-height:55vh;overflow:auto}.item{width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);padding:10px}.item small{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere}[hidden]{display:none!important}
+.mapping{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:12px;align-items:end;padding:12px 0;border-bottom:1px solid var(--border)}
+.placed{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.placed dl{display:block;margin:0;overflow-wrap:anywhere}.placed dl[hidden]{display:none}
+#conflict{color:#ac2424}@media(max-width:600px){.mapping{grid-template-columns:1fr 1fr}.placed{gap:4px}.placed dl{padding:4px;font-size:14px}}
+</style>
+<header><h1>ใบตรวจสอบคุณภาพ</h1><button id="mode">ทดลองกรอกฟอร์ม</button></header>
+<main id="designer">
+<section><h2>ข้อมูลอ้างอิงก่อนกรอกฟอร์ม</h2><div class="checks">
+<label><input id="enabled" type="checkbox" checked> ใช้ใบสั่งผลิตอ้างอิง</label>
+<label><input id="mandatory" type="checkbox" checked> บังคับเลือกก่อนกรอกผลตรวจ</label></div></section>
+<fieldset id="config"><section><h2>แหล่งข้อมูล · ระบบผลิต</h2><div class="grid">
+<label class="field">ข้อมูลที่ใช้<select id="level"><option value="order">ใบสั่งผลิต</option><option value="line">รายการสินค้าในใบสั่งผลิต</option></select></label>
+<label class="field">คีย์ที่บันทึก<input id="keys" readonly></label>
+<label class="field">เงื่อนไขการเลือก<select id="filter"><option value="approved">เฉพาะใบที่อนุมัติแล้ว</option><option value="all">ทุกสถานะ</option></select></label>
+</div></section><section><h2>ข้อมูลประกอบที่แสดงหลังเลือก</h2><div id="fields"></div><p id="conflict" role="status"></p></section></fieldset></main>
+<main id="preview" hidden><section id="ref"><h2>ใบสั่งผลิตอ้างอิง</h2><button id="pick">ค้นหาใบสั่งผลิต</button><div class="placed" id="document"></div></section>
+<section id="productionCard" hidden><h2>ข้อมูลการผลิต</h2><div class="placed" id="production"></div></section><section><h2>ผลตรวจคุณภาพ</h2><div class="placed" id="quality"></div><p id="hint">เลือกใบสั่งผลิตเพื่อเริ่มกรอกผลตรวจ</p><fieldset id="qc"><label class="field">* ผลตรวจ<select id="result"><option value="">เลือกผลตรวจ</option><option>ผ่าน</option><option>ไม่ผ่าน</option></select></label></fieldset></section>
+<section class="actions"><button class="primary" id="save">บันทึกตัวอย่าง</button></section>
+<section id="receipt" hidden aria-live="polite"><h2>ข้อมูล ณ เวลาบันทึก</h2><pre id="snapshot"></pre></section></main>
+<dialog id="lookup" aria-labelledby="title"><header><h1 id="title">ค้นหาใบสั่งผลิต</h1></header><div class="lookup"><label class="field">เลขที่ใบสั่งผลิต รหัสสินค้า หรือชื่อสินค้า<input type="search" id="query" autofocus></label><div id="options"></div></div><footer><button id="closeLookup">ปิด</button></footer></dialog>
+<script>
+const el=id=>document.getElementById(id);
+const labels={plan:'วันที่แผนผลิต',ordered:'จำนวนสั่งผลิต',done:'จำนวนผลิตเสร็จ',unit:'หน่วย'};
+const orders=[
+ {id:201,no:'MO-2612-001',approved:true,plan:'14/12/2026',lines:[{id:611,code:'FG-01',name:'น้ำมะพร้าว 250 มล.',ordered:1000,done:800},{id:612,code:'FG-02',name:'น้ำมะพร้าว 330 มล.',ordered:600,done:450}]},
+ {id:202,no:'MO-2612-002',approved:true,plan:'15/12/2026',lines:[{id:613,code:'FG-03',name:'น้ำสับปะรด 250 มล.',ordered:900,done:300}]},
+ {id:203,no:'MO-2612-003',approved:false,plan:'16/12/2026',lines:[{id:614,code:'FG-02',name:'น้ำมะพร้าว 330 มล.',ordered:500,done:0}]}
+];
+const cards={document:'ใบสั่งผลิตอ้างอิง',production:'ข้อมูลการผลิต',quality:'ผลตรวจคุณภาพ'};
+const mappings={};
+function picker(caption,options,initial,parent){
+ const label=document.createElement('label'),select=document.createElement('select');
+ label.className='field';label.append(caption,select);parent.append(label);
+ for(const [value,name] of options)select.add(new Option(name,value));
+ select.value=initial;return select;
+}
+for(const [index,[key,label]] of Object.entries(labels).entries()){
+ const row=document.createElement('div'),tag=document.createElement('label'),box=document.createElement('input');
+ row.className='mapping';box.type='checkbox';box.checked=true;tag.append(box,' '+label);row.append(tag);
+ const card=picker('การ์ด',Object.entries(cards),'production',row);
+ const rowLabel=document.createElement('label'),line=document.createElement('input');
+ rowLabel.className='field';line.type='number';line.min='1';line.max='100';line.value='1';line.required=true;
+ rowLabel.append('แถว',line);row.append(rowLabel);
+ const slot=picker('ตำแหน่ง',[1,2,3,4].map(n=>[n,n]),String(index+1),row);
+ mappings[key]={box,card,line,slot};el('fields').append(row);
+}
+let selection=null;
+function columns(){return Object.keys(mappings).filter(key=>mappings[key].box.checked)}
+function renderPlacement(){
+ for(const id of Object.keys(cards))el(id).replaceChildren();
+ const occupied=new Set();let error='';
+ for(const [key,{box,card,line,slot}] of Object.entries(mappings)){
+   card.disabled=line.disabled=slot.disabled=!box.checked;
+   if(!box.checked||!el('enabled').checked)continue;
+   if(!line.validity.valid){error='กรุณาระบุแถวเป็นจำนวนเต็มตั้งแต่ 1 ถึง 100';continue}
+   const address=[card.value,line.valueAsNumber,slot.value].join('/');
+   if(occupied.has(address)){error=cards[card.value]+' · แถว '+line.value+' ตำแหน่ง '+slot.value+' มีช่องข้อมูลซ้ำกัน';continue}
+   occupied.add(address);
+   const field=document.createElement('dl'),name=document.createElement('dt'),value=document.createElement('dd');
+   field.style.gridRow=String(line.valueAsNumber);field.style.gridColumn=slot.value;
+   name.textContent=labels[key];value.textContent=selection?selection[key].toLocaleString('th-TH'):'—';
+   field.append(name,value);el(card.value).append(field);
+ }
+ el('productionCard').hidden=!el('production').childElementCount;
+ el('conflict').textContent=error;el('mode').disabled=Boolean(error);
+}
+function clearSelection(){selection=null;el('result').value='';el('receipt').hidden=true}
+function update(){
+ const active=el('enabled').checked,locked=active&&el('mandatory').checked&&!selection;
+ el('config').disabled=!active;el('mandatory').disabled=!active;el('ref').hidden=!active;
+ el('keys').value=el('level').value==='order'?'ProductionOrderID':'ProductionOrderID + ProductionOrderLineID';
+ el('qc').disabled=locked;el('hint').hidden=!locked;el('save').disabled=locked||!el('result').value;
+ el('pick').textContent=selection?selection.caption+' · เปลี่ยน':'ค้นหาใบสั่งผลิต';
+ renderPlacement();
+}
+el('designer').onchange=()=>{clearSelection();update()};
+el('mode').onclick=()=>{
+ const show=el('preview').hidden;el('designer').hidden=show;el('preview').hidden=!show;
+ el('mode').textContent=show?'กลับไปตั้งค่า':'ทดลองกรอกฟอร์ม';update();
+};
+function search(){
+ const list=el('options');list.replaceChildren();const query=el('query').value.trim().toLowerCase();
+ for(const order of orders){
+ if(el('filter').value==='approved'&&!order.approved)continue;
+ const groups=el('level').value==='line'?order.lines.map(line=>[line]):[order.lines];
+ for(const lines of groups){
+ const products=lines.map(x=>x.code+' '+x.name).join(', ');
+ if(!(order.no+' '+products).toLowerCase().includes(query))continue;
+ const btn=document.createElement('button'),detail=document.createElement('small');
+ btn.className='item';detail.textContent=products;btn.append(order.no+' · '+(order.approved?'อนุมัติแล้ว':'รออนุมัติ'),detail);
+ btn.onclick=()=>{
+ const lineMode=el('level').value==='line';
+ selection={caption:order.no+' · '+products,ProductionOrderID:order.id,...(lineMode?{ProductionOrderLineID:lines[0].id}:{}),
+ plan:order.plan,ordered:lines.reduce((sum,x)=>sum+x.ordered,0),done:lines.reduce((sum,x)=>sum+x.done,0),unit:'ขวด'};
+ el('result').value='';el('receipt').hidden=true;el('lookup').close();update();
+ };list.append(btn);
+ }}
+ if(!list.children.length)list.textContent='ไม่พบใบสั่งผลิตที่ตรงกับคำค้น';
+}
+el('pick').onclick=()=>{el('query').value='';search();el('lookup').showModal()};
+el('query').oninput=search;el('closeLookup').onclick=()=>el('lookup').close();
+el('result').onchange=()=>{el('receipt').hidden=true;update()};
+el('save').onclick=()=>{
+ const data={ผลตรวจ:el('result').value,เวลาบันทึก:new Date().toLocaleString('th-TH')};
+ if(selection){data.ใบสั่งผลิต=selection.caption;data.ProductionOrderID=selection.ProductionOrderID;
+ if(selection.ProductionOrderLineID)data.ProductionOrderLineID=selection.ProductionOrderLineID;
+ for(const key of columns())data[labels[key]]=selection[key];}
+ el('snapshot').textContent=Object.entries(data).map(([key,value])=>key+'  '+value).join('\n');el('receipt').hidden=false;
+};
+update();
+</script></html>
