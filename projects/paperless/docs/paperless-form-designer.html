@@ -27,7 +27,9 @@ nav{display:flex;overflow:auto;margin:8px 0;gap:16px;padding:0 12px;border-botto
 .check-items label{display:flex;align-items:center;gap:10px;height:var(--row-height);box-sizing:border-box;padding:0 12px;margin:0;border-bottom:1px solid var(--line,#d8dfe2);cursor:pointer}
 .check-items label:last-child{border-bottom:0}
 .check-items label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.link-tables{max-height:55vh;overflow:auto;display:grid;gap:12px}.link-tables fieldset{border:1px solid var(--line);border-radius:4px}.link-tables label{display:block;padding:5px}.palette button.primary{text-align:center}#linkSettings[hidden]{display:none}.policy-mode{display:grid;grid-template-columns:230px minmax(0,1fr);gap:8px;max-width:none;padding:10px}
+.link-tables{max-height:55vh;overflow:auto;display:grid;gap:12px}.link-tables fieldset{border:1px solid var(--line);border-radius:4px}.link-tables label{display:block;padding:5px}.link-tables [hidden]{display:none}.palette button.primary{text-align:center}#linkSettings[hidden]{display:none}.policy-mode{display:grid;grid-template-columns:230px minmax(0,1fr);gap:8px;max-width:none;padding:10px}
+.palette .linked-toggle{width:100%;min-height:52px;font-size:16px;font-weight:700;text-align:left}.linked-group{display:grid;gap:8px;padding:10px;background:var(--tint);border-radius:4px}.linked-group strong{color:var(--primary)}.linked-group button{background:#fff}
+.palette-groups{display:grid;gap:8px;min-width:0}.palette-group{display:grid;gap:8px}.palette-group h2{margin:0;border-bottom:1px solid var(--line);padding-bottom:12px}.palette-group button{width:100%;text-align:left}
 .policy-mode>.trail,.policy-mode>header{grid-column:1/-1}
 .policy-mode>#tabs{align-self:start;flex-direction:column;gap:0;margin:0;padding:8px;border:0}
 .policy-mode>#tabs button{text-align:left;height:48px}
@@ -39,6 +41,31 @@ nav{display:flex;overflow:auto;margin:8px 0;gap:16px;padding:0 12px;border-botto
 .policy-list [data-policy-search]{min-height:48px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .policy-list [hidden],#linkSettings[hidden]{display:none}
 @media(max-width:720px){.policy-mode{grid-template-columns:1fr}.policy-mode>#tabs{flex-direction:row;max-width:100%;overflow:auto}}
+.policy-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:start}
+.policy-list .policy-card{padding:12px;border:1px solid var(--line);border-radius:4px;min-width:0}
+.policy-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.policy-list .policy-card-top label{padding:0;border:0;flex:1;min-width:0;cursor:pointer}
+.policy-toggle{border:0;min-width:40px;padding:4px;font-size:20px}
+.policy-details{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;color:var(--muted)}
+.policy-details>div{padding:4px 0}
+.policy-list .policy-card[hidden],.policy-details[hidden]{display:none}
+#notice{background:#087c89;opacity:1}
+@media(max-width:900px){.policy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.policy-grid{grid-template-columns:1fr}}
+.policy-columns{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:8px;align-items:start}
+.policy-columns section{padding:16px;display:grid;gap:14px}
+.table-row{display:flex;align-items:center;border-bottom:1px solid var(--line);gap:8px}
+.table-row>label{padding:10px;cursor:pointer}
+.table-select{flex:1;min-width:0;text-align:left;border:0;display:grid;gap:2px}
+.table-select small{font-weight:400}
+.column-row{padding:14px 10px;border-bottom:1px solid var(--line)}
+.table-row[hidden]{display:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:720px){.policy-columns{grid-template-columns:1fr}}
+.link-picker{display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,1.4fr);gap:8px;margin-top:12px}.link-picker section{border:1px solid var(--line);border-radius:4px;padding:12px;min-width:0}.link-picker section h3{margin:0 0 10px}.link-picker input[type=search]{width:100%}.link-picker-list{max-height:45vh;overflow:auto;margin-top:8px}.link-picker-list button{display:block;width:100%;text-align:left}.link-picker-list button.selected{background:var(--tint);color:var(--primary)}.link-picker-list label{display:block;padding:10px;border-bottom:1px solid var(--line)}.link-picker [hidden]{display:none}@media(max-width:600px){.link-picker{grid-template-columns:1fr}}
+.linked-readout{display:grid;align-content:start;gap:3px;min-width:0;margin:0;overflow-wrap:anywhere}
+.linked-readout dt{font-size:.9em;color:var(--primary)}
+.linked-readout dd{margin:0;font-size:1.1em;font-weight:600}
 </style>
 <main><p class="trail">ระบบควบคุมเอกสาร / Paperless</p><header class="spread"><h1>▤ &nbsp; แบบฟอร์ม Paperless</h1><div class="bar"><button type="button" id="linkSettings" data-act="linkSetup">เชื่อมโยงข้อมูล</button><label>บทบาทจำลอง<select id="role"><option>เจ้าของแบบฟอร์ม</option><option>พนักงาน</option><option>ผู้อนุมัติ</option><option>ผู้ดูแลระบบ Paperless</option><option>ผู้ดูการตั้งค่า Paperless</option></select></label></div></header><nav id="tabs" aria-label="หน้าจอ"></nav><div id="view"></div></main><dialog id="modal"></dialog><div role="status" id="notice"></div>
 <dialog id="numberPad" aria-labelledby="padTitle">
@@ -80,7 +107,7 @@ function hasInputs(model){return model.fields.some(f=>isInput(f)||(f.type==='tab
 function designField(){return designModel().fields.find(f=>f.id===selected)}
 function render(){const allowed=role===settingsAdmin||role===settingsViewer?[4,0,2,3]:role===owner?[0,1,2,3]:role===worker?[2,3]:[3];if(!allowed.includes(tab))tab=allowed[0];
  $('tabs').innerHTML=allowed.map(i=>button(titles[i],'tab:'+i,i===tab?'selected':'')).join('');
- $('view').innerHTML=[designer,previewPage,entryPage,registry,settingsPage][tab]()}
+ $('view').innerHTML=[designer,previewPage,entryPage,registry,settingsPage][tab]();if(tab===4)drawPolicyColumns()}
 // Example lookup data used only by this HTML prototype.
 const demoLookupCatalog=[
  {system:'คลังสินค้า',screen:'ข้อมูลสินค้า',name:'สินค้า',key:'ProductID',columns:['รหัสสินค้า','ชื่อสินค้า'],rows:[['P101','FG-001','น้ำผลไม้'],['P102','FG-002','น้ำมะพร้าว'],['P103','FG-003','น้ำส้ม'],['P104','FG-004','น้ำฝรั่ง'],['P105','FG-005','น้ำลิ้นจี่'],['P106','FG-006','น้ำองุ่น'],['P107','FG-007','น้ำสับปะรด']]},
@@ -101,54 +128,121 @@ function enabledTables(){
  }catch{return []}
 }
 function lookupTables(){return enabledTables().filter(t=>demoLookupCatalog.includes(t))}
+const columnPolicyKey=policyKey+':columns';
+function readColumnPolicy(){
+ try{const data=JSON.parse(localStorage.getItem(columnPolicyKey)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}}
+ catch{return {}}
+}
+let columnPolicy=readColumnPolicy();
+let selectedPolicyTable=linkTables[0]?.key;
 function settingsPage(){
  const active=new Set(enabledTables().map(t=>t.key));
  const editable=role===settingsAdmin;
- const groups=[...new Set(linkTables.map(t=>t.system))].map(system=>
-  '<fieldset data-policy-group><legend>'+esc(system)+'</legend>'+linkTables.filter(t=>t.system===system).map(t=>
-   '<label data-policy-search="'+esc(system+' '+t.name)+'"><input type="checkbox" data-allowed-table="'+esc(t.key)+'" '+(active.has(t.key)?'checked ':'')+(editable?'':'disabled')+'> '+esc(t.name)+'</label>').join('')+'</fieldset>').join('');
+ const groups=linkTables.map(t=>
+  '<div class="table-row" data-policy-group data-policy-search="'+esc(t.system+' '+t.name)+'">'+
+  '<label><input type="checkbox" data-allowed-table="'+esc(t.key)+'" '+(active.has(t.key)?'checked ':'')+(editable?'':'disabled')+'><span class="sr-only">เปิดใช้ '+esc(t.name)+'</span></label>'+
+  '<button type="button" class="table-select '+(selectedPolicyTable===t.key?'selected':'')+'" data-policy-table="'+esc(t.key)+'"><strong>'+esc(t.name)+'</strong><small>'+esc(t.system)+'</small></button></div>'
+ ).join('');
  return '<header class="spread"><h2>⚙ &nbsp;กำหนดค่าระบบ</h2>'+(editable?button('บันทึก','savePolicy','primary'):'')+'</header>'+
   '<nav aria-label="แท็บการตั้งค่า"><button class="selected" type="button">เชื่อมโยงข้อมูล</button></nav>'+
-  '<section class="policy-list"><div class="bar spread"><h3>ชุดข้อมูลที่อนุญาตให้ใช้ในแบบฟอร์ม</h3><output id="policyCount">เลือกแล้ว '+active.size+' ชุด</output></div>'+
-  '<label>ค้นหาระบบหรือชุดข้อมูล<input type="search" id="policySearch"></label>'+groups+'<p id="policyEmpty" hidden>ไม่พบชุดข้อมูลที่ตรงกับคำค้น</p></section>';
+  '<div class="policy-columns"><section class="policy-list"><div class="bar spread"><h3>ตารางข้อมูล</h3><output id="policyCount">เลือกแล้ว '+active.size+' ชุด</output></div>'+
+  '<label>ค้นหาตาราง<input type="search" id="policySearch"></label>'+groups+'<p id="policyEmpty" hidden>ไม่พบตารางที่ตรงกับคำค้น</p></section>'+
+  '<section class="column-panel"><h3 id="columnTitle"></h3><label>ค้นหาคอลัมน์<input type="search" id="columnSearch"></label><div id="columnList"></div></section></div>';
+}
+function drawPolicyColumns(){
+ const table=linkTables.find(t=>t.key===selectedPolicyTable);
+ const query=$('columnSearch').value.trim().toLocaleLowerCase();
+ $('columnTitle').textContent=table?'คอลัมน์ · '+table.name:'คอลัมน์';
+ const columns=table?table.columns.map((name,index)=>({name,index})).filter(c=>c.name.toLocaleLowerCase().includes(query)):[];
+ $('columnList').innerHTML=columns.map(c=>'<label class="column-row"><input type="checkbox" data-policy-column="'+c.index+'" '+((columnPolicy[table.key]??table.columns.map((_,i)=>i)).includes(c.index)?'checked ':'')+(role===settingsAdmin?'':'disabled')+'> '+esc(c.name)+'</label>').join('')||(table?'ไม่พบคอลัมน์ที่ตรงกับคำค้น':'เลือกตารางเพื่อดูคอลัมน์');
 }
 document.addEventListener('input',event=>{
  if(event.target.id==='policySearch'){
   const query=event.target.value.trim().toLocaleLowerCase();
   const groups=document.querySelectorAll('[data-policy-group]');
-  for(const group of groups){
-   for(const row of group.querySelectorAll('[data-policy-search]'))row.hidden=!row.dataset.policySearch.toLocaleLowerCase().includes(query);
-   group.hidden=!group.querySelector('[data-policy-search]:not([hidden])');
-  }
+  for(const group of groups)group.hidden=!group.dataset.policySearch.toLocaleLowerCase().includes(query);
   $('policyEmpty').hidden=Array.from(groups).some(group=>!group.hidden);
  }
- if(event.target.hasAttribute('data-allowed-table')){
-  $('policyCount').textContent='เลือกแล้ว '+document.querySelectorAll('[data-allowed-table]:checked').length+' ชุด';
+ if(event.target.id==='columnSearch')drawPolicyColumns();
+ if(event.target.hasAttribute('data-policy-column')){
+  const table=linkTables.find(t=>t.key===selectedPolicyTable);
+  const selected=new Set(columnPolicy[table.key]??table.columns.map((_,i)=>i));
+  const index=Number(event.target.dataset.policyColumn);
+  if(event.target.checked)selected.add(index);else selected.delete(index);
+  columnPolicy[table.key]=[...selected].sort((a,b)=>a-b);
  }
+ if(event.target.hasAttribute('data-allowed-table'))
+  $('policyCount').textContent='เลือกแล้ว '+document.querySelectorAll('[data-allowed-table]:checked').length+' ชุด';
+});
+document.addEventListener('click',event=>{
+ const selected=event.target.closest('[data-policy-table]');
+ if(!selected)return;
+ selectedPolicyTable=selected.dataset.policyTable;
+ document.querySelectorAll('[data-policy-table]').forEach(button=>button.classList.toggle('selected',button===selected));
+ $('columnSearch').value='';
+ drawPolicyColumns();
 });
 let linksOpen=false;
 function linkFields(){
+ const policy=readColumnPolicy();
  return enabledTables().flatMap(table=>table.columns.map((label,index)=>({
   token:table.key+'-'+index,table:table.name,key:table.key,label,sample:table.rows[0][index+1]
- })));
+ })).filter(field=>(policy[table.key]??table.columns.map((_,i)=>i)).includes(Number(field.token.slice(field.token.lastIndexOf('-')+1)))));
 }
 function linkedPalette(){
  const chosen=linkFields().filter(f=>db.design.links?.includes(f.token));
- let html=button('▦  เชื่อมข้อมูล','toggleLinks','primary');
- if(!linksOpen)return html;
- for(const table of linkTables){
+ let html='<button type="button" class="primary linked-toggle" data-act="linkSetup">▦ &nbsp; เชื่อมโยงข้อมูล</button>';
+ for(const table of enabledTables()){
   const group=chosen.filter(f=>f.key===table.key);
-  if(group.length)html+='<strong>'+esc(table.name)+'</strong>'+group.map(f=>'<button draggable="true" data-type="link-'+f.token+'" data-act="add:link-'+f.token+'">'+esc(f.label)+'</button>').join('');
+  if(group.length)html+='<div class="linked-group"><strong>'+esc(table.name)+'</strong>'+group.map(f=>'<button draggable="true" data-type="link-'+f.token+'" data-act="add:link-'+f.token+'">'+esc(f.label)+'</button>').join('')+'</div>';
  }
- return html+(chosen.length?'':'<small>ยังไม่ได้เลือกช่องข้อมูล</small>')+button('กำหนดตารางและช่องข้อมูล','linkSetup');
+ return html+(chosen.length?'':'<small>เลือกคอลัมน์ที่ต้องการนำมาใช้</small>');
 }
 function setupLinks(){
- const groups=enabledTables().map(t=>'<fieldset><legend>'+esc(t.system+' / '+t.name)+'</legend><small>คีย์อ้างอิง '+esc(t.key)+'</small>'+linkFields().filter(f=>f.key===t.key).map(f=>'<label><input type="checkbox" data-link="'+f.token+'" '+(db.design.links?.includes(f.token)?'checked':'')+'> '+esc(f.label)+'</label>').join('')+'</fieldset>').join('');
- modal('เชื่อมโยงข้อมูล','<div class="link-tables">'+(groups||'ยังไม่มีชุดข้อมูลที่เปิดใช้ กรุณาติดต่อผู้ดูแลระบบ Paperless')+'</div>',button('บันทึก','saveLinks','primary'));
-}function lookupLabel(row,config){
+ const tables=enabledTables(), fields=linkFields();
+ const list=tables.map((t,i)=>'<button type="button" data-link-table="'+esc(t.key)+'" data-search="'+esc((t.system+' '+t.name).toLocaleLowerCase())+'" class="'+(i===0?'selected':'')+'">'+esc(t.name)+'<br><small>'+esc(t.system)+'</small></button>').join('');
+ const columns=tables.map((t,i)=>'<div data-link-columns="'+esc(t.key)+'" '+(i?'hidden':'')+'>'+fields.filter(f=>f.key===t.key).map(f=>'<label data-link-column-search="'+esc(f.label.toLocaleLowerCase())+'"><input type="checkbox" data-link="'+f.token+'" '+(db.design.links?.includes(f.token)?'checked':'')+'> '+esc(f.label)+'</label>').join('')+'</div>').join('');
+ modal('เชื่อมโยงข้อมูล','<div class="link-picker"><section><h3>ตารางข้อมูล</h3><input type="search" id="linkTableSearch" aria-label="ค้นหาตาราง" placeholder="ค้นหาตาราง"><div class="link-picker-list">'+(list||'ยังไม่มีตารางที่เปิดใช้ในกำหนดค่าระบบ')+'</div></section><section><h3 id="linkColumnTitle">'+esc(tables[0]?.name||'คอลัมน์')+'</h3><input type="search" id="linkColumnSearch" aria-label="ค้นหาคอลัมน์" placeholder="ค้นหาคอลัมน์"><div class="link-picker-list">'+columns+'</div></section></div>',button('บันทึก','saveLinks','primary'));
+}
+document.addEventListener('input',event=>{
+ if(!['linkTableSearch','linkColumnSearch'].includes(event.target.id))return;
+ const query=event.target.value.trim().toLocaleLowerCase();
+ if(event.target.id==='linkTableSearch')for(const table of $('modal').querySelectorAll('[data-link-table]'))table.hidden=!table.dataset.search.includes(query);
+ if(event.target.id==='linkColumnSearch')for(const column of $('modal').querySelectorAll('[data-link-column-search]'))column.hidden=!column.dataset.linkColumnSearch.includes(query);
+});
+document.addEventListener('click',event=>{
+ const table=event.target.closest('[data-link-table]');
+ if(!table||!$('modal').contains(table))return;
+ for(const item of $('modal').querySelectorAll('[data-link-table]'))item.classList.toggle('selected',item===table);
+ for(const panel of $('modal').querySelectorAll('[data-link-columns]'))panel.hidden=panel.dataset.linkColumns!==table.dataset.linkTable;
+ $('linkColumnTitle').textContent=enabledTables().find(item=>item.key===table.dataset.linkTable)?.name||'คอลัมน์';
+});
+function lookupLabel(row,config){
  return config.showCodeAndName ? row.slice(1,3).filter(Boolean).join(' — ') : row[1+config.column];
 }
+const linkModes={linked:'แสดงอย่างเดียว',checklist:'Checklist เลือกหลายค่า',select:'รายการให้เลือก',checkbox:'ช่องติ๊ก'};
+function linkedModeSettings(f){
+ return '<label>รูปแบบการแสดงข้อมูลที่เชื่อมโยง<select data-link-mode>'+Object.entries(linkModes).map(([mode,label])=>'<option value="'+mode+'" '+(f.type===mode?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+}
+document.addEventListener('change',event=>{
+ if(!event.target.matches('[data-link-mode]'))return;
+ const field=designField(),mode=event.target.value;
+ if(!field?.link||!Object.hasOwn(linkModes,mode))return;
+ if(commit(()=>{
+  field.type=mode;
+  field.value=mode==='checklist'?[]:mode==='checkbox'?false:'';
+  if(mode==='linked')field.required=false;
+ })){delete preview[field.id]}
+ render();
+});
 function sourceItems(f){
+ if(f.link){
+  const source=linkFields().find(field=>field.token===f.link);
+  const table=source&&enabledTables().find(t=>t.key===source.key);
+  if(!table)return [];
+  const index=table.columns.indexOf(source.label)+1;
+  return table.rows.map(row=>({id:row[0],label:String(row[index])}));
+ }
  const config=f.source;
  if(!config)return (f.options||[]).map(label=>({id:label,label}));
  if(config.mode==='fixed')return config.items;
@@ -212,7 +306,7 @@ function saveSource(){
  if(d.mode==='fixed'&&(!d.items.length||d.items.some(i=>!i.label.trim()))){alertUser('กรุณาระบุชื่อตัวเลือกให้ครบ',true);return;}
  if(commit(()=>{f.source=d.mode==='fixed'?{mode:d.mode,items:d.items}:{mode:d.mode,key:d.set.key,column:d.column,showCodeAndName:d.showCodeAndName};if(f.type==='checklist')f.value=[];else if(!sourceItems(f).some(i=>i.id===f.value))f.value='';})){ $('modal').close();render();}
 }
-function designer(){const d=db.design,f=designField();return '<div class="layout"><aside class="stack palette">'+linkedPalette()+'<h2>เพิ่มองค์ประกอบ</h2>'+Object.entries(types).map(([k,v],i)=>'<button draggable="true" data-type="'+k+'" data-act="add:'+k+'"><b>'+icons[i]+'</b>'+v+'</button>').join('')+'</aside><section><div class="bar spread"><h2>'+esc(d.name)+'</h2><div class="bar">'+button('+ ฟอร์มใหม่','newForm')+'<span class="badge">'+(db.versions.length?'รุ่นที่ใช้งาน '+db.versions.length:'แบบร่าง')+'</span></div></div><div class="canvas">'+(bodyPath.length?'<div class="bar">'+button('← กลับไปชั้นก่อน','bodyBack')+'<strong>'+esc(designModel().name)+'</strong></div>':'')+layoutView(designModel(),true)+'</div><footer class="end">'+button('ดูตัวอย่าง','tab:1')+button('ประกาศรุ่นใหม่','publish','primary')+'</footer></section><aside class="stack"><h2>ตั้งค่าแม่แบบ</h2><label>ชื่อแบบฟอร์ม<input data-prop="name" value="'+esc(d.name)+'"></label><label><input type="checkbox" data-prop="approval" '+(d.approval?'checked':'')+'>รายการที่กรอกต้องอนุมัติ</label>'+(f?'<hr><h2>ตั้งค่าองค์ประกอบ</h2><label>ข้อความ / ชื่อช่อง<input data-prop="label" value="'+esc(f.label)+'"></label>'+(['select','checklist'].includes(f.type)?sourceSettings(f):'')+(f.type==='checklist'?'<label>จำนวนรายการที่มองเห็น<input type=number min=1 step=1 data-prop=visibleRows value='+Number(f.visibleRows||5)+'></label>':'')+(f.type==='sum'?sumSettings(f):f.type==='boundedNumber'?rangeSettings(f):isInput(f)?'<label><input type="checkbox" data-prop="required" '+(f.required?'checked':'')+'>จำเป็นต้องกรอก</label>':'')+(isInput(f)&&!['file','checklist'].includes(f.type)?'<label>ค่าเริ่มต้น'+control(f,f.value,'data-prop="value"',false)+'</label>':'')+'<div class="bar">'+button('↑ ขึ้น','up')+button('↓ ลง','down')+button('ลบช่อง','remove','danger')+'</div>':'')+'</aside></div>'}
+function designer(){const d=db.design,f=designField();return '<div class="layout"><div class="palette-groups"><aside class="palette palette-group"><h2>เชื่อมโยงข้อมูล</h2>'+linkedPalette()+'</aside><aside class="palette palette-group"><h2>เพิ่มองค์ประกอบ</h2>'+Object.entries(types).map(([k,v],i)=>'<button draggable="true" data-type="'+k+'" data-act="add:'+k+'"><b>'+icons[i]+'</b>'+v+'</button>').join('')+'</aside></div><section><div class="bar spread"><h2>'+esc(d.name)+'</h2><div class="bar">'+button('+ ฟอร์มใหม่','newForm')+'<span class="badge">'+(db.versions.length?'รุ่นที่ใช้งาน '+db.versions.length:'แบบร่าง')+'</span></div></div><div class="canvas">'+(bodyPath.length?'<div class="bar">'+button('← กลับไปชั้นก่อน','bodyBack')+'<strong>'+esc(designModel().name)+'</strong></div>':'')+layoutView(designModel(),true)+'</div><footer class="end">'+button('ดูตัวอย่าง','tab:1')+button('ประกาศรุ่นใหม่','publish','primary')+'</footer></section><aside class="stack"><h2>ตั้งค่าแม่แบบ</h2><label>ชื่อแบบฟอร์ม<input data-prop="name" value="'+esc(d.name)+'"></label><label><input type="checkbox" data-prop="approval" '+(d.approval?'checked':'')+'>รายการที่กรอกต้องอนุมัติ</label>'+(f?'<hr><h2>ตั้งค่าองค์ประกอบ</h2><label>ข้อความ / ชื่อช่อง<input data-prop="label" value="'+esc(f.label)+'"></label>'+(f.link?linkedModeSettings(f):['select','checklist'].includes(f.type)?sourceSettings(f):'')+(f.type==='checklist'?'<label>จำนวนรายการที่มองเห็น<input type=number min=1 step=1 data-prop=visibleRows value='+Number(f.visibleRows||5)+'></label>':'')+(f.type==='sum'?sumSettings(f):f.type==='boundedNumber'?rangeSettings(f):isInput(f)?'<label><input type="checkbox" data-prop="required" '+(f.required?'checked':'')+'>จำเป็นต้องกรอก</label>':'')+(isInput(f)&&!['file','checklist'].includes(f.type)?'<label>ค่าเริ่มต้น'+control(f,f.value,'data-prop="value"',false)+'</label>':'')+'<div class="bar">'+button('↑ ขึ้น','up')+button('↓ ลง','down')+button('ลบช่อง','remove','danger')+'</div>':'')+'</aside></div>'}
 function sumSources(f){return f.sources??[f.left,f.right].filter(Boolean)}
 function sumSettings(f){
  const count=sumSources(f).length;
@@ -328,7 +422,8 @@ function control(f,value,attr,required){const a=attr+(required?' required':'');s
 function fieldBody(f,values,read,model){const v=values[f.id]??f.value;let inner;
  if(f.type==='linked'){
   const source=linkFields().find(item=>item.token===f.link);
-  return '<label>'+esc(f.label)+'<output class="ghost">'+esc(v||(tab===1?source?.sample:'')||'—')+'</output></label>';
+  const display=v==null||v===''?(tab===1?source?.sample:null):v;
+  return '<dl class="linked-readout"><dt>'+esc(f.label)+'</dt><dd>'+esc(display??'—')+'</dd></dl>';
  } if(f.type==='checklist'){
   const selected=Array.isArray(v)?v:[];
   const caption=esc((f.required?'* ':'')+f.label);
@@ -522,7 +617,7 @@ function action(code){const [a,id,arg]=code.split(':');switch(a){
  case 'savePolicy':{
   if(role!==settingsAdmin||tab!==4)return;
   const selectedKeys=Array.from(document.querySelectorAll('[data-allowed-table]:checked'),c=>c.dataset.allowedTable);
-  try{localStorage.setItem(policyKey,JSON.stringify(selectedKeys));alertUser('บันทึกชุดข้อมูลที่เปิดใช้แล้ว')}
+  try{localStorage.setItem(policyKey,JSON.stringify(selectedKeys));localStorage.setItem(columnPolicyKey,JSON.stringify(columnPolicy));alertUser('บันทึกชุดข้อมูลที่เปิดใช้แล้ว')}
   catch{alertUser('บันทึกการตั้งค่าไม่ได้',true)}
   break;
  }
@@ -615,7 +710,7 @@ function action(code){const [a,id,arg]=code.split(':');switch(a){
  const field={id:uid(),type:id,label:types[id],value:'',required:false,options:['ตัวเลือก 1','ตัวเลือก 2']}; if(id==='checklist')Object.assign(field,{value:[],visibleRows:5,source:{mode:'lookup',key:'ProductID',column:1}});
  if(id.startsWith('link-')){
   const source=linkFields().find(f=>'link-'+f.token===id);
-  if(!source||!db.design.links?.includes(source.token))return;
+  if(!source)return;
   Object.assign(field,{type:'linked',label:source.label,link:source.token});
  }
  if(id==='tabs'){

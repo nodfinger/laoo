@@ -260,7 +260,7 @@ class _WorkspacePageTitleState extends State<WorkspacePageTitle> {
     return ValueListenableBuilder<WorkspaceThemePreset>(
       valueListenable: workspaceThemeController,
       builder: (context, preset, _) {
-        final accent = preset.primary;
+        final accent = Theme.of(context).colorScheme.primary;
         return Row(
           mainAxisSize: MainAxisSize.max,
           mainAxisAlignment: MainAxisAlignment.start,

@@ -11,14 +11,20 @@ class LayoutEditor extends StatefulWidget {
     this.preview = false,
     this.settings,
     this.loadChoices,
+    this.allowed = ChoiceDataset.values,
+    this.sourceColumns = const {},
     this.warn,
+    this.answers,
   });
   final FormNode layout;
   final VoidCallback changed;
   final bool preview;
   final Widget? settings;
+  final List<ChoiceDataset> allowed;
+  final Map<String, List<String>> sourceColumns;
   final LoadChoices? loadChoices;
   final ValueChanged<String>? warn;
+  final Map<String, dynamic>? answers;
   @override
   State<LayoutEditor> createState() => _LayoutEditorState();
 }
@@ -28,11 +34,73 @@ class _LayoutEditorState extends State<LayoutEditor> {
   final collapsedCards = Set<FormNode>.identity();
   final collapsedSections = <String>{};
   final history = <String>[];
+  final rowHistory = Map<FormNode, List<String>>.identity();
   FormNode? target, selected;
   bool get edit => !widget.preview;
+  Iterable<FormNode> allRows(FormNode layout) sync* {
+    for (final row in layoutRows(layout)) {
+      yield row;
+      for (final field in children(row, 'fields')) {
+        if (field['type'] == 'tabs') {
+          for (final tab in children(field, 'tabs')) {
+            yield* allRows(tab);
+          }
+        }
+      }
+    }
+  }
+
   void change(VoidCallback fn) {
+    final before = Map<FormNode, String>.identity();
+    for (final row in allRows(widget.layout)) {
+      before[row] = jsonEncode(row);
+    }
     remember();
     setState(fn);
+    for (final row in allRows(widget.layout)) {
+      final previous = before[row];
+      if (previous != null && previous != jsonEncode(row)) {
+        final changes = rowHistory.putIfAbsent(row, () => []);
+        changes.add(previous);
+        if (changes.length > 50) changes.removeAt(0);
+      }
+    }
+    widget.changed();
+  }
+
+  void undoRow(FormNode row) {
+    final changes = rowHistory[row];
+    if (changes == null || changes.isEmpty) return;
+    final previous = jsonDecode(changes.last) as Map<String, dynamic>;
+    final previousIds = children(
+      previous,
+      'fields',
+    ).map((field) => field['id']).toSet();
+    final usedElsewhere = allRows(widget.layout)
+        .where((other) => !identical(other, row))
+        .any(
+          (other) => children(
+            other,
+            'fields',
+          ).any((field) => previousIds.contains(field['id'])),
+        );
+    if (usedElsewhere) {
+      widget.warn?.call(
+        'ไม่สามารถย้อนกลับได้ เนื่องจากองค์ประกอบถูกย้ายไปแถวอื่น',
+      );
+      return;
+    }
+    changes.removeLast();
+    setState(() {
+      row
+        ..clear()
+        ..addAll(previous);
+      selected = null;
+      target = row;
+      activeTabs.clear();
+      history.clear();
+      rowHistory.removeWhere((key, _) => !identical(key, row));
+    });
     widget.changed();
   }
 
@@ -52,6 +120,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
       target = null;
       activeTabs.clear();
       collapsedCards.clear();
+      rowHistory.clear();
     });
     widget.changed();
   }
@@ -145,8 +214,167 @@ class _LayoutEditorState extends State<LayoutEditor> {
     }
   }
 
+  Map<String, String> permittedColumns(ChoiceDataset dataset) => {
+    for (final entry in dataset.columns.entries)
+      if (widget.sourceColumns[dataset.name]?.contains(entry.key) == true)
+        entry.key: entry.value,
+  };
+
+  String linkKey(ChoiceDataset dataset, String column) =>
+      'link:${dataset.name}:$column';
+
+  Map<String, String> get linkedTools {
+    final saved = widget.layout['linkedColumns'] as List? ?? [];
+    return {
+      for (final dataset in widget.allowed)
+        for (final column in permittedColumns(dataset).entries)
+          if (saved.contains(linkKey(dataset, column.key)))
+            linkKey(dataset, column.key):
+                '${dataset.caption} · ${column.value}',
+    };
+  }
+
+  Future<void> chooseLinks() async {
+    final tables = widget.allowed
+        .where((d) => permittedColumns(d).isNotEmpty)
+        .toList();
+    var active = tables.firstOrNull;
+    var tableQuery = '', columnQuery = '';
+    final choices = linkedTools.keys.toSet();
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          Widget pane(
+            String title,
+            String label,
+            ValueChanged<String> search,
+            List<Widget> rows, {
+            Key? searchKey,
+          }) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text(title, style: Theme.of(ctx).textTheme.titleMedium),
+              TextField(
+                key: searchKey,
+                decoration: InputDecoration(
+                  labelText: label,
+                  prefixIcon: const Icon(Icons.search),
+                ),
+                onChanged: search,
+              ),
+              Expanded(
+                child: rows.isEmpty
+                    ? const Center(child: Text('ไม่พบรายการ'))
+                    : ListView(children: rows),
+              ),
+            ],
+          );
+          final left = pane(
+            'ตารางข้อมูล',
+            'ค้นหาตาราง',
+            (v) => refresh(() => tableQuery = v.trim().toLowerCase()),
+            [
+              for (final d in tables)
+                if ('${d.caption} ${d.name} ${d.system}'.toLowerCase().contains(
+                  tableQuery,
+                ))
+                  ListTile(
+                    title: Text(d.caption),
+                    subtitle: Text(d.system),
+                    selected: d == active,
+                    selectedTileColor: Theme.of(
+                      ctx,
+                    ).colorScheme.primaryContainer,
+                    onTap: () => refresh(() {
+                      active = d;
+                      columnQuery = '';
+                    }),
+                  ),
+            ],
+          );
+          final table = active;
+          final right = pane(
+            table == null ? 'คอลัมน์' : 'คอลัมน์ · ${table.caption}',
+            'ค้นหาคอลัมน์',
+            (v) => refresh(() => columnQuery = v.trim().toLowerCase()),
+            [
+              if (table != null)
+                for (final e in permittedColumns(table).entries)
+                  if ('${e.value} ${e.key}'.toLowerCase().contains(columnQuery))
+                    CheckboxListTile(
+                      title: Text(e.value),
+                      subtitle: Text(e.key),
+                      value: choices.contains(linkKey(table, e.key)),
+                      onChanged: (v) => refresh(() {
+                        final key = linkKey(table, e.key);
+                        if (v == true) {
+                          choices.add(key);
+                        } else {
+                          choices.remove(key);
+                        }
+                      }),
+                    ),
+            ],
+            searchKey: ValueKey(table),
+          );
+          return AlertDialog(
+            title: const Text('เชื่อมโยงข้อมูล'),
+            content: SizedBox(
+              width: 760,
+              height: 420,
+              child: LayoutBuilder(
+                builder: (_, box) => box.maxWidth >= 480
+                    ? Row(
+                        spacing: 16,
+                        children: [
+                          Expanded(child: left),
+                          Expanded(child: right),
+                        ],
+                      )
+                    : Column(
+                        spacing: 12,
+                        children: [
+                          Expanded(child: left),
+                          Expanded(child: right),
+                        ],
+                      ),
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('ปิด'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, choices.toList()),
+                child: const Text('ใช้กับฟอร์ม'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result != null && mounted)
+      change(() => widget.layout['linkedColumns'] = result);
+  }
+
   void insert(FormNode card, FormNode row, String type, [int? index]) {
-    final field = newField(type);
+    final linked = type.startsWith('link:');
+    if (linked && !linkedTools.containsKey(type)) return;
+    final field = newField(linked ? 'select' : type);
+    if (linked) {
+      final parts = type.split(':');
+      field['linkedColumn'] = type;
+      field['displayOnly'] = true;
+      field['name'] = linkedTools[type];
+      field['source'] = {
+        'mode': 'lookup',
+        'dataset': parts[1],
+        'column': parts[2],
+      };
+    }
     change(() {
       final fields = children(row, 'fields');
       fields.insert(index ?? fields.length, field);
@@ -160,18 +388,36 @@ class _LayoutEditorState extends State<LayoutEditor> {
   }
 
   Future<void> pickType(FormNode c, FormNode r, int i) async {
+    final links = linkedTools;
     final type = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('เพิ่มองค์ประกอบ'),
-        children: [
-          for (final e in fieldTypes.entries)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, e.key),
-              child: Text(e.value),
-            ),
-        ],
-      ),
+      builder: (ctx) {
+        Widget group(String title, Map<String, String> options) => Card(
+          margin: EdgeInsets.zero,
+          child: ExpansionTile(
+            title: Text(title),
+            initiallyExpanded: true,
+            children: [
+              for (final option in options.entries)
+                ListTile(
+                  title: Text(option.value),
+                  onTap: () => Navigator.pop(ctx, option.key),
+                ),
+            ],
+          ),
+        );
+        return SimpleDialog(
+          title: const Text('เพิ่มองค์ประกอบ'),
+          contentPadding: const EdgeInsets.all(16),
+          children: [
+            if (links.isNotEmpty) ...[
+              group('เชื่อมโยงข้อมูล', links),
+              const SizedBox(height: 8),
+            ],
+            group('องค์ประกอบทั่วไป', fieldTypes),
+          ],
+        );
+      },
     );
     if (type != null && mounted) insert(c, r, type, i);
   }
@@ -465,6 +711,17 @@ class _LayoutEditorState extends State<LayoutEditor> {
             );
           },
         ),
+        if (edit)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: rowHistory[r]?.isNotEmpty == true
+                  ? () => undoRow(r)
+                  : null,
+              icon: const Icon(Icons.undo),
+              label: const Text('ย้อนกลับ'),
+            ),
+          ),
       ],
     );
   }
@@ -866,9 +1123,9 @@ class _LayoutEditorState extends State<LayoutEditor> {
           : '${two(now.hour)}:${two(now.minute)}';
       return FormField<String>(
         key: ValueKey(f['id']),
-        initialValue: f['useCurrent'] == true
-            ? current
-            : f['default']?.toString(),
+        initialValue:
+            widget.answers?[f['id']] ??
+            (f['useCurrent'] == true ? current : f['default']?.toString()),
         builder: (state) => InkWell(
           onTap: () async {
             if (type == 'date') {
@@ -882,6 +1139,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                 state.didChange(
                   '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}',
                 );
+                widget.answers?[f['id']] = state.value;
               }
             } else {
               final time = await showTimePicker(
@@ -892,6 +1150,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                 state.didChange(
                   '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
                 );
+                widget.answers?[f['id']] = state.value;
               }
             }
           },
@@ -910,11 +1169,14 @@ class _LayoutEditorState extends State<LayoutEditor> {
     if (type == 'select' || type == 'checklist') return selectControl(f, label);
     if (type == 'checkbox') {
       return FormField<bool>(
-        initialValue: f['default'] == 'true',
+        initialValue: widget.answers?[f['id']] ?? (f['default'] == 'true'),
         builder: (s) => CheckboxListTile(
           title: Text(label),
           value: s.value,
-          onChanged: s.didChange,
+          onChanged: (value) {
+            s.didChange(value);
+            widget.answers?[f['id']] = value;
+          },
         ),
       );
     }
@@ -931,6 +1193,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
           text: previewNumbers[id] ?? f['default']?.toString() ?? '',
         );
         controller.addListener(() {
+          widget.answers?[id] = controller.text;
           if (previewNumbers[id] != controller.text) {
             setState(() => previewNumbers[id] = controller.text);
           }
@@ -963,7 +1226,9 @@ class _LayoutEditorState extends State<LayoutEditor> {
     }
     return TextFormField(
       key: ValueKey(f['id']),
-      initialValue: f['default']?.toString(),
+      initialValue:
+          widget.answers?[f['id']]?.toString() ?? f['default']?.toString(),
+      onChanged: (value) => widget.answers?[f['id']] = value,
       maxLines: type == 'textarea' ? 3 : 1,
       decoration: InputDecoration(labelText: label),
     );
@@ -990,14 +1255,22 @@ class _LayoutEditorState extends State<LayoutEditor> {
     }
   }
 
-  Widget palette() => Column(
+  Widget palette(
+    Iterable<MapEntry<String, String>> entries, {
+    bool linked = false,
+  }) => Column(
     spacing: 8,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final e in [
-        fieldTypes.entries.last,
-        ...fieldTypes.entries.where((entry) => entry.key != 'tabs'),
-      ])
+      if (linked)
+        FilledButton.icon(
+          onPressed: chooseLinks,
+          icon: const Icon(Icons.link),
+          label: const Text('เชื่อมโยงข้อมูล'),
+        ),
+      if (linked && entries.isEmpty)
+        const Text('เลือกคอลัมน์ที่ต้องการนำมาใช้'),
+      for (final e in entries)
         Draggable<Object>(
           data: e.key,
           feedback: Material(child: Text(e.value)),
@@ -1093,12 +1366,20 @@ class _LayoutEditorState extends State<LayoutEditor> {
             } else {
               selected.remove(id);
             }
+            widget.answers?[f['id']] = selected.toList();
           }),
         );
       }
-      return choiceDropdown(label, labels, f['default'], (v) {
-        if (configureDefault) change(() => f['default'] = v);
-      });
+      return choiceDropdown(
+        label,
+        labels,
+        widget.answers?[f['id']] ?? f['default'],
+        (v) {
+          if (configureDefault) change(() => f['default'] = v);
+          if (widget.answers != null)
+            setState(() => widget.answers![f['id']] = v);
+        },
+      );
     }
 
     if (f['source']?['mode'] != 'lookup') {
@@ -1134,6 +1415,38 @@ class _LayoutEditorState extends State<LayoutEditor> {
               f['source']['showCodeAndName'] == true,
             ),
         };
+        if (f['displayOnly'] == true) {
+          final theme = Theme.of(context);
+          final content = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                labels.values.firstOrNull ?? '—',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          );
+          if (f['showBorder'] != true) return content;
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: content,
+          );
+        }
         if (f['type'] == 'checklist') return dropdown(labels);
         return FormField<String>(
           key: ValueKey((f['id'], configureDefault, dataset)),
@@ -1170,6 +1483,8 @@ class _LayoutEditorState extends State<LayoutEditor> {
     final source = await showDialog<FormNode>(
       context: context,
       builder: (_) => ChoiceSourceDialog(
+        allowed: widget.allowed,
+        sourceColumns: widget.sourceColumns,
         field: f,
         load:
             widget.loadChoices ??
@@ -1191,11 +1506,60 @@ class _LayoutEditorState extends State<LayoutEditor> {
     });
   }
 
+  static const linkedModes = {
+    'display': 'แสดงอย่างเดียว',
+    'checklist': 'Checklist เลือกหลายค่า',
+    'select': 'รายการให้เลือก',
+    'checkbox': 'ช่องติ๊ก',
+  };
+
+  bool isLinkedColumn(FormNode f) {
+    if (f['linkedColumn'] != null) return true;
+    // Older linked fields stored the lookup and the form-level selection.
+    final dataset = ChoiceDataset.from(f);
+    final column = f['source']?['column'];
+    return dataset != null &&
+        column is String &&
+        f['type'] == 'select' &&
+        f['name'] == '${dataset.caption} · ${dataset.columns[column]}' &&
+        (widget.layout['linkedColumns'] as List? ?? []).contains(
+          linkKey(dataset, column),
+        );
+  }
+
+  Widget linkedModePicker(FormNode f) => choiceDropdown(
+    'รูปแบบการแสดงข้อมูลที่เชื่อมโยง',
+    linkedModes,
+    f['displayOnly'] == true ? 'display' : f['type'],
+    (mode) {
+      if (mode == null) return;
+      change(() {
+        f['linkedColumn'] ??= linkKey(
+          ChoiceDataset.from(f)!,
+          f['source']['column'],
+        );
+        f['displayOnly'] = mode == 'display';
+        f['type'] = mode == 'display' ? 'select' : mode;
+        if (mode == 'checklist') f['visibleRows'] ??= 5;
+        if (mode == 'display') f['required'] = false;
+        f.remove('default');
+        checklistSelections.remove(f['id']);
+      });
+    },
+  );
+
   Widget properties(FormNode f) => Column(
     spacing: 8,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       orderButtons(f),
+      if (isLinkedColumn(f)) linkedModePicker(f),
+      if (isLinkedColumn(f) && f['displayOnly'] == true)
+        CheckboxListTile(
+          title: const Text('แสดงกรอบ'),
+          value: f['showBorder'] == true,
+          onChanged: (value) => change(() => f['showBorder'] = value == true),
+        ),
       tool('เปลี่ยนชื่อ • ${f['name']}', () => rename(f)),
       if (f['type'] == 'sum')
         tool(
@@ -1226,7 +1590,8 @@ class _LayoutEditorState extends State<LayoutEditor> {
           value: f['checkBounds'] == true,
           onChanged: (v) => change(() => f['checkBounds'] = v == true),
         ),
-      ] else if (!['note', 'heading', 'tabs', 'sum'].contains(f['type']))
+      ] else if (f['displayOnly'] != true &&
+          !['note', 'heading', 'tabs', 'sum'].contains(f['type']))
         CheckboxListTile(
           title: const Text('จำเป็นต้องกรอก'),
           value: f['required'] == true,
@@ -1255,20 +1620,18 @@ class _LayoutEditorState extends State<LayoutEditor> {
           initialValue: f['default'] ?? '',
           decoration: const InputDecoration(labelText: 'ค่าเริ่มต้น'),
           onChanged: (v) {
-            remember();
-            f['default'] = v;
-            setState(() {});
-            widget.changed();
+            change(() => f['default'] = v);
           },
         ),
       if (f['type'] == 'select' || f['type'] == 'checklist') ...[
         Text(
           'แหล่งตัวเลือก · ${ChoiceDataset.from(f)?.caption ?? 'กำหนดค่าเอง'}',
         ),
-        OutlinedButton(
-          onPressed: () => editChoices(f),
-          child: const Text('ตั้งค่าแหล่งตัวเลือก'),
-        ),
+        if (!isLinkedColumn(f))
+          OutlinedButton(
+            onPressed: () => editChoices(f),
+            child: const Text('ตั้งค่าแหล่งตัวเลือก'),
+          ),
         if (f['type'] == 'checklist')
           TextFormField(
             key: ValueKey('${f['id']}-rows'),
@@ -1286,7 +1649,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
               if (n != null && n > 0) change(() => f['visibleRows'] = n);
             },
           )
-        else
+        else if (f['displayOnly'] != true)
           selectControl(f, 'ค่าเริ่มต้น', configureDefault: true),
       ],
       tool('ลบช่อง', () => remove('ช่อง', () => removeFrom(widget.layout, f))),
@@ -1330,6 +1693,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
     }
     return LayoutBuilder(
       builder: (_, b) {
+        final theme = Theme.of(context);
         Widget section(String caption, Widget content) => Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -1347,7 +1711,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                       Expanded(
                         child: Text(
                           caption,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: theme.textTheme.titleMedium,
                         ),
                       ),
                       Icon(
@@ -1369,7 +1733,23 @@ class _LayoutEditorState extends State<LayoutEditor> {
             ),
           ),
         );
-        final tools = section('เพิ่มองค์ประกอบ', palette());
+        final tools = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            section(
+              'เชื่อมโยงข้อมูล',
+              palette(linkedTools.entries, linked: true),
+            ),
+            section(
+              'เพิ่มองค์ประกอบ',
+              palette([
+                fieldTypes.entries.last,
+                ...fieldTypes.entries.where((entry) => entry.key != 'tabs'),
+              ]),
+            ),
+          ],
+        );
         final canvas = section(
           'ผังแบบฟอร์ม',
           Column(

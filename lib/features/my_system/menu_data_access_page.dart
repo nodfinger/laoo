@@ -1,3 +1,4 @@
+import 'form_policy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_admin_ui/laoo_shared_admin_ui.dart'
     show FilterHeightSync, filterActionHeightStyle;
@@ -12,7 +13,8 @@ import '../company/ocr/business_card_ocr_ui.dart';
 import '../support/presentation/widgets/support_workspace_shell.dart';
 
 class MenuDataAccessPage extends StatefulWidget {
-  const MenuDataAccessPage({super.key, this.menuCode});
+  const MenuDataAccessPage({super.key, this.menuCode, this.formId}) : assert(formId == null || menuCode == '82002');
+  final int? formId;
   final String? menuCode;
   @override
   State<MenuDataAccessPage> createState() => _MenuDataAccessPageState();
@@ -33,6 +35,7 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.formId != null) return;
     _load();
     if (widget.menuCode == null) _loadTitle();
   }
@@ -703,6 +706,9 @@ class _MenuDataAccessPageState extends State<MenuDataAccessPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.formId case final int id) {
+      return FormPolicyEditor(key: ValueKey(id), formId: id, kind: 'access');
+    }
     if (widget.menuCode != null) {
       if (_loading) return const LinearProgressIndicator();
       final row = _rows

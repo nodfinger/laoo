@@ -1,3 +1,4 @@
+import 'form_policy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:laoo_shared_admin_ui/laoo_shared_admin_ui.dart'
     show FilterHeightSync, filterActionHeightStyle;
@@ -19,7 +20,9 @@ class ApprovalAssignmentPage extends StatefulWidget {
     super.key,
     this.embedded = false,
     this.menuCode,
-  });
+    this.formId,
+  }) : assert(formId == null || menuCode == '82002');
+  final int? formId;
   final bool embedded;
   final String? menuCode;
   @override
@@ -40,6 +43,7 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.formId != null) return;
     load();
     loadTitle();
   }
@@ -725,6 +729,9 @@ class _ApprovalAssignmentPageState extends State<ApprovalAssignmentPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.formId case final int id) {
+      return FormPolicyEditor(key: ValueKey(id), formId: id, kind: 'approval');
+    }
     final systems = rows.map((r) => '${r['project']}').toSet().toList()..sort();
     final filtered = rows
         .where(

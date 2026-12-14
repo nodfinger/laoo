@@ -273,7 +273,12 @@ final GoRouter appRouter = GoRouter(
     ...buildPatrolFeatureRoutes(),
     ...buildDigitalChecklistFeatureRoutes(),
     ...buildIntranetFeatureRoutes(),
-    ...buildPaperlessFeatureRoutes(),
+    ...buildPaperlessFeatureRoutes(
+      formPolicyBuilder: (_, {required formId, required menuCode, required kind, required canEdit}) =>
+          kind == 'access'
+              ? MenuDataAccessPage(menuCode: menuCode, formId: formId)
+              : ApprovalAssignmentPage(embedded: true, menuCode: menuCode, formId: formId),
+    ),
     ...buildPurchasingFeatureRoutes(),
     ...buildVoteFeatureRoutes(),
     ...buildPosFeatureRoutes(),

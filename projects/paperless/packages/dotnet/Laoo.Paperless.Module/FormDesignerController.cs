@@ -40,6 +40,35 @@ public sealed class FormDesignerController(IConfiguration config) : ControllerBa
         }
         return rows;
     }
+    static IEnumerable<JsonElement> LookupDatasets(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var child in node.EnumerateArray())
+                foreach (var key in LookupDatasets(child)) yield return key;
+        }
+        if (node.ValueKind != JsonValueKind.Object) yield break;
+        if (node.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object
+            && source.TryGetProperty("mode", out var mode) && mode.ToString() == "lookup"
+            && source.TryGetProperty("dataset", out var dataset)) yield return source;
+        foreach (var property in node.EnumerateObject())
+            foreach (var key in LookupDatasets(property.Value)) yield return key;
+    }
+
+    async Task<bool> SourcesAllowed(SqlConnection db, JsonElement layout, CancellationToken ct)
+    {
+        var requested = LookupDatasets(layout).ToHashSet();
+        if (requested.Count == 0) return true;
+        using var command = Command(db, "SELECT Dataset, ColumnsJson FROM dbo.TDPLSourceSetting WHERE CompanyID=@company");
+        var columns = await SourceSettingsController.ReadColumns(command, ct);
+        return requested.All(source =>
+            columns.TryGetValue(source.GetProperty("dataset").ToString(), out var fields) &&
+            source.TryGetProperty("column", out var column) && fields.Contains(column.ToString()) &&
+            (!source.TryGetProperty("showCodeAndName", out var both) || both.ValueKind != JsonValueKind.True ||
+             fields.Length == SourceSettingsController.Catalog[source.GetProperty("dataset").ToString()].Length) &&
+            (!source.TryGetProperty("filter", out var filter) || filter.ValueKind == JsonValueKind.Null ||
+             (filter.ValueKind == JsonValueKind.Object && filter.TryGetProperty("field", out var field) && fields.Contains(field.ToString()))));
+    }
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)
     {
@@ -47,7 +76,9 @@ public sealed class FormDesignerController(IConfiguration config) : ControllerBa
         if (!await Can(db, "VIEW", ct)) return Forbid();
         using var cmd = Command(db, $"SELECT FormID id, Title title, ChangeNo changeNo, VersionNo versionNo, TODATETIMEOFFSET(UpdatedAt,'+00:00') updatedAt, (SELECT COALESCE(NULLIF(u.DisplayName,''),u.Username) FROM dbo.TDADUser u WHERE u.UserID=f.UpdatedBy AND u.CompanyID=@company) updatedByName, (SELECT NameTH FROM dbo.TDADOrganizationUnit WHERE OrgUnitID=f.OwnerDepartmentID AND CompanyID=@company) departmentName FROM dbo.TDPLForm f WHERE {Scope} ORDER BY UpdatedAt DESC,FormID DESC");
         using var departments = Command(db, "SELECT OrgUnitID id, NameTH name, IsActive active FROM dbo.TDADOrganizationUnit WHERE CompanyID=@company AND UnitType='DEP' ORDER BY NameTH,OrgUnitID");
-        return Ok(new { departments = await Rows(departments, ct), forms = await Rows(cmd, ct), create = await Can(db, "CREATE", ct), edit = await Can(db, "EDIT", ct), delete = await Can(db, "DELETE", ct) });
+        using var sources = Command(db, "SELECT Dataset, ColumnsJson FROM dbo.TDPLSourceSetting WHERE CompanyID=@company");
+        var sourceColumns = await SourceSettingsController.ReadColumns(sources, ct);
+        return Ok(new { enabledSources = sourceColumns.Keys, sourceColumns, departments = await Rows(departments, ct), forms = await Rows(cmd, ct), create = await Can(db, "CREATE", ct), edit = await Can(db, "EDIT", ct), delete = await Can(db, "DELETE", ct) });
     }
     [HttpGet("{id:long}")]
     public async Task<IActionResult> Read(long id, CancellationToken ct)
@@ -87,6 +118,7 @@ public sealed class FormDesignerController(IConfiguration config) : ControllerBa
             || data.DocumentId is <= 0 || data.DocumentNo?.Length > 80 || data.RevisionNo?.Length > 30
             || (data.DocumentId.HasValue && (string.IsNullOrWhiteSpace(data.DocumentNo) || string.IsNullOrWhiteSpace(data.RevisionNo)))
             || (!data.DocumentId.HasValue && (data.DocumentNo != null || data.RevisionNo != null))) return BadRequest("ข้อมูลแม่แบบไม่ถูกต้อง");
+        if (!await SourcesAllowed(db, data.Layout, ct)) return BadRequest("ชุดข้อมูลนี้ถูกปิดใช้งาน");
         if (data.OwnerDepartmentId.HasValue)
         {
             using var check = Command(db, "SELECT 1 FROM dbo.TDADOrganizationUnit d WHERE d.CompanyID=@company AND d.OrgUnitID=@dept AND d.UnitType='DEP' AND (d.IsActive=1 OR EXISTS(SELECT 1 FROM dbo.TDPLForm WHERE CompanyID=@company AND FormID=@id AND OwnerDepartmentID=@dept))", ("@dept", data.OwnerDepartmentId), ("@id", id));
@@ -119,6 +151,7 @@ public sealed class FormDesignerController(IConfiguration config) : ControllerBa
         var draft = (await Rows(read, ct)).SingleOrDefault();
         if (draft == null) return Conflict("กรุณาเปิดแม่แบบใหม่");
         using var json = JsonDocument.Parse((string)draft["layout"]!);
+        if (!await SourcesAllowed(db, json.RootElement, ct)) return BadRequest("ชุดข้อมูลนี้ถูกปิดใช้งาน");
         if (!FormLayout.IsValid(json.RootElement, true)) return BadRequest("กรุณาเพิ่มช่องกรอกก่อนประกาศ");
         string? title = null;
         if (draft["id"] is long docId)

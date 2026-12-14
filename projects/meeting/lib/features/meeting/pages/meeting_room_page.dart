@@ -1440,6 +1440,7 @@ class _MeetingRoomPageState extends State<MeetingRoomPage> {
       }
     });
     PlatformFile? roomImage;
+    var displayLayout = item?['displayLayout'] as String? ?? 'system';
     PlatformFile? locationImage;
     final value = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -1825,6 +1826,20 @@ class _MeetingRoomPageState extends State<MeetingRoomPage> {
                       },
                     ),
                     const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: displayLayout,
+                      decoration: _roomInput('พื้นหลังจอแสดงสถานะห้องประชุม', preset),
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(value: 'system', child: Text('ตามกำหนดค่าระบบ')),
+                        DropdownMenuItem(value: 'light', child: Text('แบบที่ 1 · พื้นสว่าง')),
+                        DropdownMenuItem(value: 'navy', child: Text('แบบที่ 2 · พื้นน้ำเงิน')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) refresh(() => displayLayout = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: description,
                       style: TextStyle(
@@ -2009,6 +2024,7 @@ class _MeetingRoomPageState extends State<MeetingRoomPage> {
                             'nameTh': name.text.trim(),
                             'capacity': parsedCapacity,
                             'description': description.text.trim(),
+                            'displayLayout': displayLayout,
                             'itemItems': itemValues.values.toList(),
                             'isActive': active,
                           });
