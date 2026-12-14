@@ -41,7 +41,21 @@ public sealed class PaperlessFormPolicyController(IConfiguration configuration) 
         using var cmd = Query(db, null, formId, "SELECT PolicyJson FROM dbo.TDSTFormPolicy WHERE CompanyID=@company AND MenuCode='82002' AND FormID=@form AND PolicyKind=@kind");
         cmd.Parameters.AddWithValue("@kind", kind);
         var json = await cmd.ExecuteScalarAsync(token) as string;
-        return Ok(new { formId, title, canEdit = await Can(db,"EDIT",token), setting = json is null ? new Setting(true,null,null) : JsonSerializer.Deserialize<Setting>(json) });
+        var patterns = new List<object>();
+        if (kind == "approval")
+        {
+            using var catalog = Query(db, null, formId, """
+                SELECT C.PatternCode, C.PatternName FROM dbo.TDSTApprovalPatternCatalog C
+                WHERE C.CompanyID=@company AND C.PatternType<>'SPECIAL'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.TDSTApprovalImmediatePattern I
+                      WHERE I.CompanyID=C.CompanyID AND I.PatternCode=C.PatternCode)
+                ORDER BY C.PatternName,C.PatternCode
+                """);
+            using var rows = await catalog.ExecuteReaderAsync(token);
+            while (await rows.ReadAsync(token))
+                patterns.Add(new { code = rows.GetString(0), name = rows.GetString(1) });
+        }
+        return Ok(new { formId, title, patterns, canEdit = await Can(db,"EDIT",token), setting = json is null ? new Setting(true,null,null) : JsonSerializer.Deserialize<Setting>(json) });
     }
 
     [HttpGet("~/api/company/form-settings/82002/forms")]
