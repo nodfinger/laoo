@@ -12,7 +12,7 @@ abstract final class PaperlessRoutes {
       screenType: 1,
       routeName: 'paperlessFormDesigner',
       routePath: '/company/paperless/form-designer',
-      isImplemented: false,
+      isImplemented: true,
     ),
     FeatureRouteContract(
       projectCode: PaperlessProject.code,

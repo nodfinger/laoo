@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:laoo_shared_core/laoo_shared_core.dart';
 
+import 'form_designer_page.dart';
+
 typedef PaperlessWorkspaceShellBuilder =
     Widget Function({
       required String pageTitle,
@@ -26,6 +28,22 @@ void configurePaperlessFeatureHost(
       (_) => throw StateError('Paperless API client disposer is not configured.');
   resolvePaperlessMenuName = resolveMenuName ?? (code) async => code;
 }
+
+Widget buildFormDesignerWorkspace(String routeName) => FutureBuilder<String>(
+  future: resolvePaperlessMenuName('82001'),
+  builder: (_, snapshot) {
+    final caption = snapshot.data ?? 'ออกแบบแบบฟอร์ม';
+    return buildPaperlessWorkspaceShell(
+      pageTitle: caption,
+      activeMenu: routeName,
+      child: FormDesignerPage(
+        api: createPaperlessApiClient,
+        disposeApi: disposePaperlessApiClient,
+        caption: caption,
+      ),
+    );
+  },
+);
 
 Widget buildPaperlessWorkspaceShell({
   required String pageTitle,
