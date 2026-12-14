@@ -15,6 +15,24 @@ late JsonApiClient Function() createPaperlessApiClient;
 late void Function(JsonApiClient) disposePaperlessApiClient;
 late Future<String> Function(String) resolvePaperlessMenuName;
 
+typedef PaperlessSettingsBuilder = Widget Function(BuildContext context, String caption);
+
+Widget buildPaperlessSettingsWorkspace(String routeName, PaperlessSettingsBuilder? page) =>
+    FutureBuilder<String>(
+      future: resolvePaperlessMenuName('82004'),
+      builder: (context, snapshot) {
+        final caption = snapshot.data;
+        if (caption == null) {
+          return Center(child: Text(snapshot.hasError ? 'โหลดชื่อเมนูไม่สำเร็จ' : 'กำลังโหลด'));
+        }
+        return buildPaperlessWorkspaceShell(
+          pageTitle: caption,
+          activeMenu: routeName,
+          child: page?.call(context, caption) ?? const Center(child: Text('อยู่ระหว่างพัฒนา')),
+        );
+      },
+    );
+
 void configurePaperlessFeatureHost(
   PaperlessWorkspaceShellBuilder builder, {
   JsonApiClient Function()? apiClientFactory,

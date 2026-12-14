@@ -8,6 +8,14 @@ abstract final class PaperlessRoutes {
   static const all = <FeatureRouteContract>[
     FeatureRouteContract(
       projectCode: PaperlessProject.code,
+      menuCode: '82004',
+      screenType: 2,
+      routeName: 'paperlessSystemSettings',
+      routePath: '/company/paperless/system-settings',
+      isImplemented: true,
+    ),
+    FeatureRouteContract(
+      projectCode: PaperlessProject.code,
       menuCode: '82001',
       screenType: 1,
       routeName: 'paperlessFormDesigner',

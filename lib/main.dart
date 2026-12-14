@@ -567,7 +567,7 @@ void main() {
     apiClientFactory: ApiClient.new,
     apiClientDisposer: (client) => (client as ApiClient).dispose(),
     resolveMenuName: (code) => NavigationMenuRepository()
-        .resolveMenuName(menuCode: code, fallback: 'ออกแบบแบบฟอร์ม'),
+        .resolveMenuName(menuCode: code, fallback: code),
   );
   configurePurchasingFeatureHost(
     _buildMeetingWorkspaceShell,
