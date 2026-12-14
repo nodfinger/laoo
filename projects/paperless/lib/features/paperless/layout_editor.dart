@@ -14,6 +14,7 @@ class LayoutEditor extends StatefulWidget {
     this.allowed = ChoiceDataset.values,
     this.sourceColumns = const {},
     this.warn,
+    this.answers,
   });
   final FormNode layout;
   final VoidCallback changed;
@@ -23,6 +24,7 @@ class LayoutEditor extends StatefulWidget {
   final Map<String, List<String>> sourceColumns;
   final LoadChoices? loadChoices;
   final ValueChanged<String>? warn;
+  final Map<String, dynamic>? answers;
   @override
   State<LayoutEditor> createState() => _LayoutEditorState();
 }
@@ -1047,9 +1049,9 @@ class _LayoutEditorState extends State<LayoutEditor> {
           : '${two(now.hour)}:${two(now.minute)}';
       return FormField<String>(
         key: ValueKey(f['id']),
-        initialValue: f['useCurrent'] == true
-            ? current
-            : f['default']?.toString(),
+        initialValue:
+            widget.answers?[f['id']] ??
+            (f['useCurrent'] == true ? current : f['default']?.toString()),
         builder: (state) => InkWell(
           onTap: () async {
             if (type == 'date') {
@@ -1063,6 +1065,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                 state.didChange(
                   '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}',
                 );
+                widget.answers?[f['id']] = state.value;
               }
             } else {
               final time = await showTimePicker(
@@ -1073,6 +1076,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                 state.didChange(
                   '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
                 );
+                widget.answers?[f['id']] = state.value;
               }
             }
           },
@@ -1091,11 +1095,14 @@ class _LayoutEditorState extends State<LayoutEditor> {
     if (type == 'select' || type == 'checklist') return selectControl(f, label);
     if (type == 'checkbox') {
       return FormField<bool>(
-        initialValue: f['default'] == 'true',
+        initialValue: widget.answers?[f['id']] ?? (f['default'] == 'true'),
         builder: (s) => CheckboxListTile(
           title: Text(label),
           value: s.value,
-          onChanged: s.didChange,
+          onChanged: (value) {
+            s.didChange(value);
+            widget.answers?[f['id']] = value;
+          },
         ),
       );
     }
@@ -1112,6 +1119,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
           text: previewNumbers[id] ?? f['default']?.toString() ?? '',
         );
         controller.addListener(() {
+          widget.answers?[id] = controller.text;
           if (previewNumbers[id] != controller.text) {
             setState(() => previewNumbers[id] = controller.text);
           }
@@ -1144,7 +1152,9 @@ class _LayoutEditorState extends State<LayoutEditor> {
     }
     return TextFormField(
       key: ValueKey(f['id']),
-      initialValue: f['default']?.toString(),
+      initialValue:
+          widget.answers?[f['id']]?.toString() ?? f['default']?.toString(),
+      onChanged: (value) => widget.answers?[f['id']] = value,
       maxLines: type == 'textarea' ? 3 : 1,
       decoration: InputDecoration(labelText: label),
     );
@@ -1282,12 +1292,20 @@ class _LayoutEditorState extends State<LayoutEditor> {
             } else {
               selected.remove(id);
             }
+            widget.answers?[f['id']] = selected.toList();
           }),
         );
       }
-      return choiceDropdown(label, labels, f['default'], (v) {
-        if (configureDefault) change(() => f['default'] = v);
-      });
+      return choiceDropdown(
+        label,
+        labels,
+        widget.answers?[f['id']] ?? f['default'],
+        (v) {
+          if (configureDefault) change(() => f['default'] = v);
+          if (widget.answers != null)
+            setState(() => widget.answers![f['id']] = v);
+        },
+      );
     }
 
     if (f['source']?['mode'] != 'lookup') {
