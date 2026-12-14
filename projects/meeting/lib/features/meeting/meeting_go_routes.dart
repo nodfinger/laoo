@@ -15,11 +15,17 @@ import 'pages/meeting_room_page.dart';
 import 'pages/meeting_room_issue_page.dart';
 import 'pages/meeting_equipment_request_page.dart';
 import 'pages/meeting_system_settings_page.dart';
+import 'pages/meeting_room_display_page.dart';
 import 'pages/meeting_room_support_tasks_clean_page.dart';
 import 'pages/meeting_room_usage_pages.dart';
 import 'pages/meeting_feedback_report_page.dart';
 
 List<GoRoute> buildMeetingFeatureRoutes() => [
+  GoRoute(
+    path: MeetingRoutePaths.roomDisplay,
+    name: MeetingRouteNames.roomDisplay,
+    builder: (context, state) => const MeetingRoomDisplayPage(),
+  ),
   GoRoute(
     path: MeetingRoutePaths.bookings,
     name: MeetingRouteNames.bookings,

@@ -26,6 +26,7 @@ abstract final class MeetingRouteNames {
   static const roomIssues = 'roomIssues';
   static const equipmentRequests = 'meetingEquipmentRequests';
   static const systemSettings = 'meetingSystemSettings';
+  static const roomDisplay = 'meetingRoomDisplay';
   static const buildings = 'meetingBuildings';
   static const rooms = 'meetingRooms';
   static const foods = 'meetingFoods';
@@ -48,6 +49,7 @@ abstract final class MeetingMenuCodes {
   static const roomIssues = '22003';
   static const equipmentRequests = '22005';
   static const systemSettings = '22006';
+  static const roomDisplay = '22007';
   static const buildings = '23001';
   static const rooms = '23002';
   static const foods = '23004';
@@ -70,6 +72,7 @@ abstract final class MeetingRoutePaths {
   static const roomIssues = '/company/room-issues';
   static const equipmentRequests = '/company/meeting-equipment-requests';
   static const systemSettings = '/company/meeting-system-settings';
+  static const roomDisplay = '/company/meeting-room-display';
   static const buildings = '/company/meeting-buildings';
   static const rooms = '/company/meeting-rooms';
   static const foods = '/company/meeting-foods';
@@ -79,6 +82,7 @@ abstract final class MeetingRoutePaths {
 }
 
 abstract final class MeetingRoutes {
+  static const roomDisplay = MeetingRouteSpec(menuCode: MeetingMenuCodes.roomDisplay, screenType: 3, name: MeetingRouteNames.roomDisplay, path: MeetingRoutePaths.roomDisplay);
   static const bookings = MeetingRouteSpec(
     menuCode: MeetingMenuCodes.bookings,
     screenType: 1,
@@ -195,6 +199,7 @@ abstract final class MeetingRoutes {
   );
 
   static const all = <MeetingRouteSpec>[
+    roomDisplay,
     bookings,
     calendar,
     invitations,

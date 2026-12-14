@@ -29,20 +29,6 @@ class SourceSettingsPage extends StatefulWidget {
 class _SourceSettingsState extends State<SourceSettingsPage> {
   static const path = '/api/company/paperless/settings/sources';
   late final api = createPaperlessApiClient();
-  Future<dynamic>? forms;
-  bool policyTab = false;
-  Future<dynamic>? formSetting;
-  int? selectedFormId;
-  String settingKind = 'access';
-
-  void selectFormSetting(int formId, String kind) {
-    setState(() {
-      selectedFormId = formId;
-      settingKind = kind;
-      formSetting = api.get('/api/company/form-settings/82002/$formId/$kind');
-    });
-  }
-
   Set<String> enabled = {};
   String query = '', columnQuery = '', message = '';
   ChoiceDataset selected = ChoiceDataset.values.first;
@@ -168,12 +154,17 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        Container(
-          color: highlightTitle
-              ? Theme.of(context).colorScheme.primaryContainer
-              : null,
-          padding: highlightTitle ? const EdgeInsets.all(10) : EdgeInsets.zero,
-          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            color: highlightTitle
+                ? Theme.of(context).colorScheme.primary.withValues(alpha: .12)
+                : null,
+            padding: highlightTitle
+                ? const EdgeInsets.all(10)
+                : EdgeInsets.zero,
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ),
         ),
         TextField(
           controller: controller,
@@ -183,7 +174,11 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
           ),
           onChanged: search,
         ),
-        ...rows,
+        for (var index = 0; index < rows.length; index++) ...[
+          if (index > 0)
+            Divider(height: 1, color: Theme.of(context).dividerColor),
+          rows[index],
+        ],
         if (rows.isEmpty) const Text('ไม่พบข้อมูลที่ตรงกับคำค้น'),
       ],
     ),
@@ -248,7 +243,7 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
               ListTile(
                 leading: const Icon(Icons.settings),
                 title: Text(widget.caption),
-                trailing: edit && !policyTab
+                trailing: edit
                     ? FilledButton.icon(
                         onPressed: busy ? null : save,
                         icon: const Icon(Icons.save),
@@ -258,135 +253,10 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
               ),
             ),
             const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              child: DefaultTabController(
-                length: 2,
-                child: TabBar(
-                  isScrollable: true,
-                  onTap: (index) => setState(() {
-                    policyTab = index == 1;
-                    if (policyTab) {
-                      forms ??= api.get(
-                        '/api/company/form-settings/82002/forms',
-                      );
-                    }
-                  }),
-                  tabs: const [
-                    Tab(text: 'เชื่อมโยงข้อมูล'),
-                    Tab(text: 'สิทธิ์และการอนุมัติรายฟอร์ม'),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (policyTab)
-              card(
-                FutureBuilder<dynamic>(
-                  future: forms,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return TextButton(
-                        onPressed: () => setState(() {
-                          forms = api.get(
-                            '/api/company/form-settings/82002/forms',
-                          );
-                        }),
-                        child: const Text('โหลดรายชื่อแบบฟอร์มอีกครั้ง'),
-                      );
-                    }
-                    if (!snapshot.hasData)
-                      return const LinearProgressIndicator();
-                    final rows = snapshot.data as List;
-                    if (rows.isEmpty) return const Text('ยังไม่มีแบบฟอร์ม');
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        DropdownButtonFormField<int>(
-                          decoration: const InputDecoration(
-                            labelText: 'เลือกแบบฟอร์ม',
-                          ),
-                          isExpanded: true,
-                          initialValue: selectedFormId,
-                          items: [
-                            for (final row in rows)
-                              DropdownMenuItem<int>(
-                                value: row['formId'] as int,
-                                child: Text(
-                                  "${row['title']} (ID ${row['formId']})",
-                                ),
-                              ),
-                          ],
-                          onChanged: (id) {
-                            if (id != null) selectFormSetting(id, settingKind);
-                          },
-                        ),
-                        if (selectedFormId != null) ...[
-                          SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment(
-                                value: 'access',
-                                label: Text('การเข้าถึงข้อมูล'),
-                              ),
-                              ButtonSegment(
-                                value: 'approval',
-                                label: Text('กำหนดการอนุมัติ'),
-                              ),
-                            ],
-                            selected: {settingKind},
-                            onSelectionChanged: (value) => selectFormSetting(
-                              selectedFormId!,
-                              value.single,
-                            ),
-                          ),
-                          FutureBuilder<dynamic>(
-                            future: formSetting,
-                            builder: (_, result) {
-                              if (result.connectionState !=
-                                  ConnectionState.done) {
-                                return const LinearProgressIndicator();
-                              }
-                              if (result.hasError ||
-                                  result.data?['formId'] != selectedFormId) {
-                                return TextButton(
-                                  onPressed: () => selectFormSetting(
-                                    selectedFormId!,
-                                    settingKind,
-                                  ),
-                                  child: const Text(
-                                    'โหลดค่าของแบบฟอร์มอีกครั้ง',
-                                  ),
-                                );
-                              }
-                              final data = result.data;
-                              final builder = widget.policyBuilder;
-                              if (builder != null) {
-                                return KeyedSubtree(
-                                  key: ValueKey((selectedFormId, settingKind)),
-                                  child: builder(
-                                    context,
-                                    formId: selectedFormId!,
-                                    menuCode: '82002',
-                                    kind: settingKind,
-                                    canEdit: data['canEdit'] == true,
-                                  ),
-                                );
-                              }
-                              return Text(
-                                "${data['title']} · ${data['setting']['useMenu'] == true ? 'ใช้ค่าตามเมนู' : 'กำหนดเฉพาะฟอร์ม'}",
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ),
-            if (!policyTab && busy) const LinearProgressIndicator(),
-            if (!policyTab && !loaded && !busy)
+            if (busy) const LinearProgressIndicator(),
+            if (!loaded && !busy)
               TextButton(onPressed: load, child: const Text('ลองอีกครั้ง')),
-            if (!policyTab && loaded)
+            if (loaded)
               LayoutBuilder(
                 builder: (_, box) => box.maxWidth >= 680
                     ? Row(
@@ -409,11 +279,11 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
             child: Align(
               alignment: Alignment.topRight,
               child: Material(
-                color: success
-                    ? colors.primaryContainer
-                    : colors.errorContainer,
-                elevation: 4,
-                borderRadius: BorderRadius.circular(4),
+                color: (success ? colors.primary : colors.error).withValues(
+                  alpha: .5,
+                ),
+                elevation: 8,
+                borderRadius: BorderRadius.circular(12),
                 child: Padding(
                   padding: const EdgeInsets.only(left: 12),
                   child: Row(
@@ -423,12 +293,23 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
                         success
                             ? Icons.check_circle_outline
                             : Icons.error_outline,
+                        color: success ? colors.onPrimary : colors.onError,
                       ),
                       const SizedBox(width: 8),
-                      Flexible(child: Text(message)),
+                      Flexible(
+                        child: Text(
+                          message,
+                          style: TextStyle(
+                            color: success ? colors.onPrimary : colors.onError,
+                          ),
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'ปิด',
-                        icon: const Icon(Icons.close),
+                        icon: Icon(
+                          Icons.close,
+                          color: success ? colors.onPrimary : colors.onError,
+                        ),
                         onPressed: () => setState(() => message = ''),
                       ),
                     ],

@@ -56,9 +56,9 @@ class MeetingEquipmentRequestRepository {
   Future<Map<String, dynamic>> settings() async =>
       Map<String, dynamic>.from(await _api.get('$_path/settings') as Map);
 
-  Future<void> saveSettings(bool requireReview) => _api.put(
+  Future<void> saveSettings(bool requireReview, {bool? showSubject, bool? showRequester, String? displayLayout, String? lightImage, String? navyImage}) => _api.put(
     '$_path/settings',
-    body: {'requireEquipmentRequestReview': requireReview},
+    body: {'requireEquipmentRequestReview': requireReview, if (showSubject != null) 'showSubject': showSubject, if (showRequester != null) 'showRequester': showRequester, if (displayLayout != null) 'displayLayout': displayLayout, if (lightImage != null) 'lightImage': lightImage, if (navyImage != null) 'navyImage': navyImage},
   );
 
   Future<void> savePlan(int bookingId, DateTime cutoff, bool isActive) =>

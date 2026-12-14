@@ -34,11 +34,73 @@ class _LayoutEditorState extends State<LayoutEditor> {
   final collapsedCards = Set<FormNode>.identity();
   final collapsedSections = <String>{};
   final history = <String>[];
+  final rowHistory = Map<FormNode, List<String>>.identity();
   FormNode? target, selected;
   bool get edit => !widget.preview;
+  Iterable<FormNode> allRows(FormNode layout) sync* {
+    for (final row in layoutRows(layout)) {
+      yield row;
+      for (final field in children(row, 'fields')) {
+        if (field['type'] == 'tabs') {
+          for (final tab in children(field, 'tabs')) {
+            yield* allRows(tab);
+          }
+        }
+      }
+    }
+  }
+
   void change(VoidCallback fn) {
+    final before = Map<FormNode, String>.identity();
+    for (final row in allRows(widget.layout)) {
+      before[row] = jsonEncode(row);
+    }
     remember();
     setState(fn);
+    for (final row in allRows(widget.layout)) {
+      final previous = before[row];
+      if (previous != null && previous != jsonEncode(row)) {
+        final changes = rowHistory.putIfAbsent(row, () => []);
+        changes.add(previous);
+        if (changes.length > 50) changes.removeAt(0);
+      }
+    }
+    widget.changed();
+  }
+
+  void undoRow(FormNode row) {
+    final changes = rowHistory[row];
+    if (changes == null || changes.isEmpty) return;
+    final previous = jsonDecode(changes.last) as Map<String, dynamic>;
+    final previousIds = children(
+      previous,
+      'fields',
+    ).map((field) => field['id']).toSet();
+    final usedElsewhere = allRows(widget.layout)
+        .where((other) => !identical(other, row))
+        .any(
+          (other) => children(
+            other,
+            'fields',
+          ).any((field) => previousIds.contains(field['id'])),
+        );
+    if (usedElsewhere) {
+      widget.warn?.call(
+        'ไม่สามารถย้อนกลับได้ เนื่องจากองค์ประกอบถูกย้ายไปแถวอื่น',
+      );
+      return;
+    }
+    changes.removeLast();
+    setState(() {
+      row
+        ..clear()
+        ..addAll(previous);
+      selected = null;
+      target = row;
+      activeTabs.clear();
+      history.clear();
+      rowHistory.removeWhere((key, _) => !identical(key, row));
+    });
     widget.changed();
   }
 
@@ -58,6 +120,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
       target = null;
       activeTabs.clear();
       collapsedCards.clear();
+      rowHistory.clear();
     });
     widget.changed();
   }
@@ -648,6 +711,17 @@ class _LayoutEditorState extends State<LayoutEditor> {
             );
           },
         ),
+        if (edit)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: rowHistory[r]?.isNotEmpty == true
+                  ? () => undoRow(r)
+                  : null,
+              icon: const Icon(Icons.undo),
+              label: const Text('ย้อนกลับ'),
+            ),
+          ),
       ],
     );
   }
@@ -1546,10 +1620,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
           initialValue: f['default'] ?? '',
           decoration: const InputDecoration(labelText: 'ค่าเริ่มต้น'),
           onChanged: (v) {
-            remember();
-            f['default'] = v;
-            setState(() {});
-            widget.changed();
+            change(() => f['default'] = v);
           },
         ),
       if (f['type'] == 'select' || f['type'] == 'checklist') ...[
@@ -1623,11 +1694,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
     return LayoutBuilder(
       builder: (_, b) {
         final theme = Theme.of(context);
-        Widget section(
-          String caption,
-          Widget content, {
-          bool highlightCaption = false,
-        }) => Card(
+        Widget section(String caption, Widget content) => Card(
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1644,13 +1711,7 @@ class _LayoutEditorState extends State<LayoutEditor> {
                       Expanded(
                         child: Text(
                           caption,
-                          style: highlightCaption
-                              ? theme.textTheme.titleMedium?.copyWith(
-                                  backgroundColor:
-                                      theme.colorScheme.primaryContainer,
-                                  color: theme.colorScheme.onPrimaryContainer,
-                                )
-                              : theme.textTheme.titleMedium,
+                          style: theme.textTheme.titleMedium,
                         ),
                       ),
                       Icon(
@@ -1679,7 +1740,6 @@ class _LayoutEditorState extends State<LayoutEditor> {
             section(
               'เชื่อมโยงข้อมูล',
               palette(linkedTools.entries, linked: true),
-              highlightCaption: true,
             ),
             section(
               'เพิ่มองค์ประกอบ',
@@ -1687,7 +1747,6 @@ class _LayoutEditorState extends State<LayoutEditor> {
                 fieldTypes.entries.last,
                 ...fieldTypes.entries.where((entry) => entry.key != 'tabs'),
               ]),
-              highlightCaption: true,
             ),
           ],
         );

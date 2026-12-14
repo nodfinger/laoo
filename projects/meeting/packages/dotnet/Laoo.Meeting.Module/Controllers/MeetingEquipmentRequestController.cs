@@ -26,27 +26,50 @@ public sealed class MeetingEquipmentRequestController(IConfiguration configurati
     {
         if (!Scope(out var company, out var user)) return Forbid();
         await using var db = await Open(token);
-        if (!await CompanyAdmin(db, company, user, token)) return Forbid();
-        return Ok(new { requireEquipmentRequestReview = await RequiresReview(db, company, token) });
+        if (!await AllowedScreen(db, "22006", "VIEW", token)) return Forbid();
+        await using var cmd = new SqlCommand("SELECT RequireEquipmentRequestReview,DisplayShowSubject,DisplayShowRequester,DisplayLayout,LightImage,NavyImage FROM dbo.TDSTCompanySetupSystemMeeting WHERE CompanyID=@company AND ProjectID=@project", db);
+        Add(cmd, "@company", company); Add(cmd, "@project", MeetingProjectId);
+        await using var reader = await cmd.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token))
+        {
+            await reader.DisposeAsync();
+            return Ok(new { requireEquipmentRequestReview=false, showSubject=false, showRequester=false, displayLayout="light", canEdit=await AllowedScreen(db,"22006","EDIT",token) });
+        }
+        var review = reader.GetBoolean(0); var subject = reader.GetBoolean(1); var requester = reader.GetBoolean(2); var layout = reader.GetString(3);
+        var lightImage = reader.IsDBNull(4) ? null : (byte[])reader[4];
+        var navyImage = reader.IsDBNull(5) ? null : (byte[])reader[5];
+        await reader.DisposeAsync();
+        return Ok(new { requireEquipmentRequestReview=review, showSubject=subject, showRequester=requester, displayLayout=layout, lightImage, navyImage, canEdit=await AllowedScreen(db,"22006","EDIT",token) });
     }
 
     [HttpPut("settings")]
+    [RequestSizeLimit(60 * 1024 * 1024)]
     public async Task<IActionResult> SaveSettings(EquipmentRequestSettings request, CancellationToken token)
     {
         if (!Scope(out var company, out var user)) return Forbid();
         await using var db = await Open(token);
-        if (!await CompanyAdmin(db, company, user, token)) return Forbid();
+        if (!await AllowedScreen(db, "22006", "EDIT", token)) return Forbid();
+        if (request.DisplayLayout is not null and not ("light" or "navy")) return BadRequest(new { message="รูปแบบการแสดงไม่ถูกต้อง" });
+        if (!ValidImage(request.LightImage) || !ValidImage(request.NavyImage))
+            return BadRequest(new { message="เลือกรูป PNG หรือ JPG ขนาดไม่เกิน 20 MB" });
         const string sql = """
 IF EXISTS(SELECT 1 FROM dbo.TDSTCompanySetupSystemMeeting WHERE CompanyID=@company AND ProjectID=@project)
- UPDATE dbo.TDSTCompanySetupSystemMeeting SET RequireEquipmentRequestReview=@review,UpdateBy=@user,UpdateDate=SYSUTCDATETIME() WHERE CompanyID=@company AND ProjectID=@project;
+ UPDATE dbo.TDSTCompanySetupSystemMeeting SET RequireEquipmentRequestReview=@review,DisplayShowSubject=COALESCE(@subject,DisplayShowSubject),DisplayShowRequester=COALESCE(@requester,DisplayShowRequester),DisplayLayout=COALESCE(@layout,DisplayLayout),LightImage=COALESCE(@light,LightImage),NavyImage=COALESCE(@navy,NavyImage),ImageRevision=CASE WHEN @light IS NULL AND @navy IS NULL THEN ImageRevision ELSE NEWID() END,UpdateBy=@user,UpdateDate=SYSUTCDATETIME() WHERE CompanyID=@company AND ProjectID=@project;
 ELSE
- INSERT dbo.TDSTCompanySetupSystemMeeting(CompanyID,ProjectID,RequireEquipmentRequestReview,CreateBy) VALUES(@company,@project,@review,@user);
+ INSERT dbo.TDSTCompanySetupSystemMeeting(CompanyID,ProjectID,RequireEquipmentRequestReview,DisplayShowSubject,DisplayShowRequester,DisplayLayout,LightImage,NavyImage,ImageRevision,CreateBy) VALUES(@company,@project,@review,COALESCE(@subject,0),COALESCE(@requester,0),COALESCE(@layout,'light'),@light,@navy,NEWID(),@user);
 """;
         await using var cmd = new SqlCommand(sql, db);
         Add(cmd, "@company", company); Add(cmd, "@project", MeetingProjectId); Add(cmd, "@review", request.RequireEquipmentRequestReview); Add(cmd, "@user", user);
+        Add(cmd, "@subject", request.ShowSubject); Add(cmd, "@requester", request.ShowRequester); Add(cmd, "@layout", request.DisplayLayout);
+        cmd.Parameters.Add("@light",SqlDbType.VarBinary,-1).Value=(object?)request.LightImage ?? DBNull.Value;
+        cmd.Parameters.Add("@navy",SqlDbType.VarBinary,-1).Value=(object?)request.NavyImage ?? DBNull.Value;
         await cmd.ExecuteNonQueryAsync(token);
         return NoContent();
     }
+
+    private static bool ValidImage(byte[]? bytes) => bytes is null ||
+        (bytes.Length <= 20 * 1024 * 1024 && (bytes.AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}) ||
+        bytes.AsSpan().StartsWith(new byte[]{255,216,255})));
 
     [HttpGet("department-tasks")]
     public async Task<IActionResult> DepartmentTasks(
@@ -462,7 +485,7 @@ SELECT CASE WHEN EXISTS(
     private sealed record Access(long BookingId,string BookingNo,string Subject,string RoomCode,string RoomName,DateTime Start,DateTime End,DateTime? Cutoff,bool Active,string Status,string UserName,string RoleCode,bool CanReview,bool InScope);
 }
 
-public sealed record EquipmentRequestSettings(bool RequireEquipmentRequestReview);
+public sealed record EquipmentRequestSettings(bool RequireEquipmentRequestReview, bool? ShowSubject = null, bool? ShowRequester = null, string? DisplayLayout = null, byte[]? LightImage = null, byte[]? NavyImage = null);
 public sealed record EquipmentPlanRequest(DateTime RequestCutoffDateTime,bool IsActive=true);
 public sealed record EquipmentRequestLine(long ItemId,decimal Quantity,string? Remark);
 public sealed record EquipmentRequestCreate(List<EquipmentRequestLine>? Items);
