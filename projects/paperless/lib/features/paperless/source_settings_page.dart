@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import 'choice_source.dart';
 import 'paperless_feature_host.dart';
 
@@ -13,6 +15,19 @@ class SourceSettingsPage extends StatefulWidget {
 class _SourceSettingsState extends State<SourceSettingsPage> {
   static const path = '/api/company/paperless/settings/sources';
   late final api = createPaperlessApiClient();
+  late Future<dynamic> forms;
+  Future<dynamic>? formSetting;
+  int? selectedFormId;
+  String settingKind = 'access';
+
+  void selectFormSetting(int formId, String kind) {
+    setState(() {
+      selectedFormId = formId;
+      settingKind = kind;
+      formSetting = api.get('/api/company/form-settings/82002/$formId/$kind');
+    });
+  }
+
   Set<String> enabled = {};
   String query = '', columnQuery = '', message = '';
   ChoiceDataset selected = ChoiceDataset.values.first;
@@ -38,6 +53,7 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
   @override
   void initState() {
     super.initState();
+    forms = api.get('/api/company/form-settings/82002/forms');
     load();
     loadAlertDuration();
   }
@@ -239,6 +255,90 @@ class _SourceSettingsState extends State<SourceSettingsPage> {
               ),
             ),
             const SizedBox(height: 8),
+            card(
+              FutureBuilder<dynamic>(
+                future: forms,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return TextButton(
+                      onPressed: () => setState(() {
+                        forms = api.get(
+                          '/api/company/form-settings/82002/forms',
+                        );
+                      }),
+                      child: const Text('โหลดรายชื่อแบบฟอร์มอีกครั้ง'),
+                    );
+                  }
+                  if (!snapshot.hasData) return const LinearProgressIndicator();
+                  final rows = snapshot.data as List;
+                  if (rows.isEmpty) return const Text('ยังไม่มีแบบฟอร์ม');
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DropdownButtonFormField<int>(
+                        decoration: const InputDecoration(
+                          labelText: 'เลือกแบบฟอร์ม',
+                        ),
+                        isExpanded: true,
+                        initialValue: selectedFormId,
+                        items: [
+                          for (final row in rows)
+                            DropdownMenuItem<int>(
+                              value: row['formId'] as int,
+                              child: Text(
+                                "${row['title']} (ID ${row['formId']})",
+                              ),
+                            ),
+                        ],
+                        onChanged: (id) {
+                          if (id != null) selectFormSetting(id, settingKind);
+                        },
+                      ),
+                      if (selectedFormId != null) ...[
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'access',
+                              label: Text('การเข้าถึงข้อมูล'),
+                            ),
+                            ButtonSegment(
+                              value: 'approval',
+                              label: Text('กำหนดการอนุมัติ'),
+                            ),
+                          ],
+                          selected: {settingKind},
+                          onSelectionChanged: (value) =>
+                              selectFormSetting(selectedFormId!, value.single),
+                        ),
+                        FutureBuilder<dynamic>(
+                          future: formSetting,
+                          builder: (_, result) {
+                            if (result.connectionState !=
+                                ConnectionState.done) {
+                              return const LinearProgressIndicator();
+                            }
+                            if (result.hasError ||
+                                result.data?['formId'] != selectedFormId) {
+                              return TextButton(
+                                onPressed: () => selectFormSetting(
+                                  selectedFormId!,
+                                  settingKind,
+                                ),
+                                child: const Text('โหลดค่าของแบบฟอร์มอีกครั้ง'),
+                              );
+                            }
+                            final data = result.data;
+                            return Text(
+                              "${data['title']} · ${data['setting']['useMenu'] == true ? 'ใช้ค่าตามเมนู' : 'กำหนดเฉพาะฟอร์ม'}",
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
             if (busy) const LinearProgressIndicator(),
             if (!loaded && !busy)
               TextButton(onPressed: load, child: const Text('ลองอีกครั้ง')),
