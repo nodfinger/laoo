@@ -44,6 +44,23 @@ public sealed class PaperlessFormPolicyController(IConfiguration configuration) 
         return Ok(new { formId, title, canEdit = await Can(db,"EDIT",token), setting = json is null ? new Setting(true,null,null) : JsonSerializer.Deserialize<Setting>(json) });
     }
 
+    [HttpGet("~/api/company/form-settings/82002/forms")]
+    public async Task<IActionResult> Forms(CancellationToken token)
+    {
+        await using var db = await RegistryControllerSupport.Open(configuration, token);
+        if (!await Can(db, "VIEW", token)) return Forbid();
+        using var cmd = new SqlCommand("""
+            SELECT FormID, Title FROM dbo.TDPLForm
+            WHERE CompanyID=@company AND IsDeleted=0 ORDER BY Title, FormID
+            """, db);
+        cmd.Parameters.AddWithValue("@company", Company);
+        using var reader = await cmd.ExecuteReaderAsync(token);
+        var forms = new List<object>();
+        while (await reader.ReadAsync(token))
+            forms.Add(new { formId = reader.GetInt64(0), title = reader.GetString(1) });
+        return Ok(forms);
+    }
+
     [HttpPut("{kind}")]
     public async Task<IActionResult> Save(long formId, string kind, Setting setting, CancellationToken token)
     {
