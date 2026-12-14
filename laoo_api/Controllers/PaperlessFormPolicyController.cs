@@ -58,6 +58,18 @@ public sealed class PaperlessFormPolicyController(IConfiguration configuration) 
         return Ok(new { formId, title, patterns, canEdit = await Can(db,"EDIT",token), setting = json is null ? new Setting(true,null,null) : JsonSerializer.Deserialize<Setting>(json) });
     }
 
+    [HttpGet("effective")]
+    public async Task<IActionResult> Effective(long formId, string action = "VIEW", string menuCode = "82002", CancellationToken token = default)
+    {
+        if (menuCode is not ("82002" or "82003") || action is not ("VIEW" or "EDIT" or "DELETE"))
+            return BadRequest();
+        await using var db = await RegistryControllerSupport.Open(configuration, token);
+        if (!await CompanyMenuAccess.IsAllowedForProjectAsync(db, User, "LAOO_PAPERLESS", menuCode, action, token))
+            return Forbid();
+        var result = await PaperlessFormRules.ReadAsync(db, null, Company, formId, action, token);
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpGet("~/api/company/form-settings/82002/forms")]
     public async Task<IActionResult> Forms(CancellationToken token)
     {
