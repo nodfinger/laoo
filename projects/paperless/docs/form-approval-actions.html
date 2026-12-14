@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ออกแบบแบบฟอร์ม · สิทธิ์และการอนุมัติ</title>
+<style>
+:root{--primary:#087c8a;--tint:#e6f4f5;--border:#d5e1e3;color:#182c30;font:16px/1.5 system-ui,sans-serif;background:#f6f8fa}
+*{box-sizing:border-box}body{margin:0;padding:16px}header,main,article{background:white;border-radius:4px;padding:16px}header{display:flex;align-items:center;gap:12px;margin-bottom:8px}h1,h2,h3,p{margin:0}h1,h2{font-size:20px}h3{font-size:16px}button,select{font:inherit}button{cursor:pointer;background:white;border:1px solid var(--border);border-radius:4px;padding:8px 12px;color:var(--primary);font-weight:600}button:focus-visible,select:focus-visible{outline:3px solid var(--primary)}header button{margin-left:auto}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:14px;border-bottom:1px solid var(--border)}th,.tag{background:var(--tint);color:var(--primary)}.actions,footer{display:flex;flex-wrap:wrap;gap:8px}.primary{background:var(--primary);color:white;border-color:var(--primary)}button:disabled{color:#717c80;background:#eef1f2;cursor:default}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}article{border:1px solid var(--border)}article p{margin:8px 0}.tag{padding:3px 8px;border-radius:4px}dialog{border:0;border-radius:6px;padding:0;width:min(510px,94vw);max-height:90vh;color:inherit}dialog::backdrop{background:#15262c77}dialog header{border-bottom:1px solid var(--border);margin:0}section{padding:20px;display:grid;gap:14px}label{display:grid;gap:5px}select{width:100%;padding:9px;border:1px solid var(--border);border-radius:4px;background:white}footer{justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--border)}#alert{position:fixed;right:16px;top:12px;background:#d4eee6;padding:12px;border-radius:4px;box-shadow:0 3px 12px #0002}small{color:#53676b}
+</style>
+<header><span aria-hidden="true">▦</span><h1>ออกแบบแบบฟอร์ม</h1><button id="toggle"></button></header>
+<main id="list"></main>
+<dialog id="popup" aria-labelledby="title"><header><h2 id="title"></h2><button aria-label="ปิด" onclick="popup.close()">×</button></header><form id="action"><section id="body"></section><footer><button type="button" onclick="popup.close()">ยกเลิก</button><button id="confirm" class="primary"></button></footer></form></dialog>
+<div id="alert" role="status" hidden></div>
+<script>
+const patterns={'qc':['หัวหน้า QC','ผู้จัดการโรงงาน'],'lead':['หัวหน้าแผนก']};
+const names={qc:'ตรวจคุณภาพสองขั้น',lead:'อนุมัติโดยหัวหน้าแผนก'};
+const forms=[
+ {id:1,name:'QC2',scope:'ฝ่ายผลิต',pattern:'qc',docs:[{no:'QC2-001',pending:false},{no:'QC2-002',pending:false}]},
+ {id:2,name:'QC1',scope:'แผนก QC',pattern:'',docs:[{no:'QC1-001',pending:false}]}
+];
+let cards=false,current,mode,timer;
+function buttons(f){return '<div class="actions"><button data-mode="settings" data-id="'+f.id+'">สิทธิ์และการอนุมัติ</button><button data-mode="send" data-id="'+f.id+'">ส่งขออนุมัติ</button></div>'}
+function render(){
+ toggle.textContent=cards?'แสดงตาราง':'แสดงการ์ด';
+ list.innerHTML=cards?'<div class="cards">'+forms.map(f=>'<article><h3>'+f.name+'</h3><p>'+ (names[f.pattern]||'ยังไม่กำหนดรูปแบบอนุมัติ')+'</p>'+buttons(f)+'</article>').join('')+'</div>':
+ '<table><thead><tr><th>ID</th><th>จัดการ</th><th>ชื่อแบบฟอร์ม</th></tr></thead><tbody>'+forms.map(f=>'<tr><td>'+f.id+'</td><td>'+buttons(f)+'</td><td>'+f.name+'</td></tr>').join('')+'</tbody></table>';
+}
+toggle.onclick=()=>{cards=!cards;render()};
+function options(items){return Object.entries(items).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')}
+function route(pattern){return pattern?patterns[pattern].map((name,i)=>(i+1)+'. '+name).join(' → '):'ยังไม่กำหนดรูปแบบอนุมัติ'}
+list.onclick=e=>{
+ const b=e.target.closest('[data-id]');if(!b)return;
+ current=forms.find(f=>f.id===Number(b.dataset.id));mode=b.dataset.mode;
+ title.textContent=b.textContent+' · '+current.name;
+ confirm.disabled=false;
+ if(mode==='settings'){
+  body.innerHTML='<label>ผู้มีสิทธิ์ส่งข้อมูล<select id="scope">'+options({'ฝ่ายผลิต':'ฝ่ายผลิต','แผนก QC':'แผนก QC'})+'</select></label><label>รูปแบบอนุมัติ<select id="pattern">'+options({'':'ยังไม่กำหนด',...names})+'</select></label><div id="steps"></div>';
+  scope.value=current.scope;pattern.value=current.pattern;steps.textContent=route(pattern.value);
+  pattern.onchange=()=>steps.textContent=route(pattern.value);confirm.textContent='บันทึก';
+ }else{
+  const drafts=current.docs.filter(d=>!d.pending);
+  const allowed=current.scope==='ฝ่ายผลิต';
+  const issue=!allowed?'ผู้ใช้ตัวอย่างอยู่ฝ่ายผลิต จึงไม่มีสิทธิ์ส่งฟอร์มนี้':!current.pattern?'กรุณากำหนดรูปแบบอนุมัติก่อนส่ง':!drafts.length?'ส่งคำขอครบทุกฉบับแล้ว':'';
+  body.innerHTML='<label>รายการข้อมูลที่ส่ง<select id="doc">'+current.docs.map(d=>'<option '+(d.pending?'disabled':'')+' value="'+d.no+'">'+d.no+(d.pending?' · รออนุมัติ':' · แบบร่าง')+'</option>').join('')+'</select></label><div><small>รูปแบบอนุมัติ</small><h3>'+(names[current.pattern]||'ยังไม่กำหนด')+'</h3></div><div>'+route(current.pattern)+'</div>'+(issue?'<p>'+issue+'</p>':'');
+  if(drafts.length)doc.value=drafts[0].no;
+  confirm.textContent='ยืนยันส่ง';confirm.disabled=Boolean(issue);
+ }
+ popup.showModal();
+};
+action.onsubmit=e=>{
+ e.preventDefault();if(confirm.disabled)return;
+ let message;
+ if(mode==='settings'){current.scope=scope.value;current.pattern=pattern.value;message='บันทึกสิทธิ์และรูปแบบอนุมัติของ '+current.name+' แล้ว'}
+ else{const item=current.docs.find(d=>d.no===doc.value);if(!item||item.pending)return;item.pending=true;message=item.no+' · รออนุมัติจาก'+patterns[current.pattern][0]}
+ popup.close();render();const toast=document.getElementById('alert');toast.textContent=message;toast.hidden=false;clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,4500);
+};
+const confirm=document.getElementById('confirm'),body=document.getElementById('body'),title=document.getElementById('title');
+render();
+</script>
+</html>

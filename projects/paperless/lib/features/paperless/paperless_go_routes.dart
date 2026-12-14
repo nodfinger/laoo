@@ -7,6 +7,7 @@ import 'paperless_route_contract.dart';
 
 List<GoRoute> buildPaperlessFeatureRoutes({
   PaperlessSettingsBuilder? systemSettingsBuilder,
+  PaperlessFormPolicyBuilder? formPolicyBuilder,
 }) => [
   for (final route in PaperlessRoutes.all)
     GoRoute(
@@ -18,7 +19,10 @@ List<GoRoute> buildPaperlessFeatureRoutes({
           ? buildPaperlessSettingsWorkspace(
               route.routeName,
               systemSettingsBuilder ??
-                  (_, caption) => SourceSettingsPage(caption: caption),
+                  (_, caption) => SourceSettingsPage(
+                    caption: caption,
+                    policyBuilder: formPolicyBuilder,
+                  ),
             )
           : buildPaperlessWorkspaceShell(
               pageTitle: 'Paperless',
