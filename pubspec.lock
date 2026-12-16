@@ -754,6 +754,13 @@ packages:
       relative: true
     source: path
     version: "1.0.0+1"
+  laoo_quality:
+    dependency: "direct main"
+    description:
+      path: "projects/quality"
+      relative: true
+    source: path
+    version: "0.0.0"
   laoo_rental:
     dependency: "direct main"
     description:

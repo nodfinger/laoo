@@ -19,6 +19,7 @@ import '../models/company_setup_constants.dart';
 import '../models/company_setup_model.dart';
 import '../widgets/company_subscription_card.dart';
 import '../widgets/travel_access_settings_card.dart';
+import '../widgets/company_touch_settings_card.dart';
 import '../../presentation/widgets/support_workspace_shell.dart';
 import '../../../company/ocr/business_card_ocr_ui.dart';
 
@@ -36,6 +37,8 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
   final _basicSectionKey = GlobalKey<_CollapsibleSectionState>();
   final _homePageSectionKey = GlobalKey<_CollapsibleSectionState>();
   final _accessSettingsKey = GlobalKey<TravelAccessSettingsCardState>();
+  final _touchSettingsKey = GlobalKey<CompanyTouchSettingsCardState>();
+  final _touchSectionKey = GlobalKey<_CollapsibleSectionState>();
   final _ownerCode = TextEditingController(text: 'C000001');
   final _ownerName = TextEditingController(text: 'Laoo Foods');
   final _titleHeader = TextEditingController(text: 'Laoo Foods');
@@ -436,6 +439,14 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
 
   Future<void> _save() async {
     if (_saving) return;
+    if (_touchSettingsKey.currentState?.isValid == false) {
+      _touchSectionKey.currentState?.expand();
+      setState(() {
+        _messageIsError = true;
+        _message = 'กรุณาระบุความกว้างหน้าจอสำหรับโหมดสัมผัส 1–10000 px';
+      });
+      return;
+    }
     final invalidEmail = [_email, _emailCenter, _emailAdmin].any(
       (controller) =>
           controller.text.trim().isNotEmpty && !_isValidEmail(controller.text),
@@ -511,6 +522,7 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
         WindowTitleService.setTitle(companySetupController.appTitle);
         if (!mounted) return;
         try {
+          await _touchSettingsKey.currentState?.saveIfChanged();
           await _accessSettingsKey.currentState?.saveIfChanged();
           if (_approvalLevelOrderDirty) {
             await _api.saveApprovalLevelOrder(_approvalLevelOrder);
@@ -529,7 +541,7 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
             _saving = false;
             _messageIsError = true;
             _message =
-                'บันทึกข้อมูลระบบแล้ว แต่บันทึกรูปแบบหน้าจอเริ่มต้นหรือเงื่อนไขส่วนกลางไม่สำเร็จ กรุณาตรวจสอบสิทธิ์เขียนไฟล์ appsettings.json และลองบันทึกใหม่';
+                'บันทึกข้อมูลระบบแล้ว แต่บันทึกการตั้งค่าเพิ่มเติมไม่สำเร็จ กรุณาลองบันทึกใหม่';
           });
           return;
         }
@@ -1020,6 +1032,13 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
                           ),
                           const SizedBox(height: 8),
                           if (_ownerType == 'C') ...[
+                            _CollapsibleSection(
+                              key: _touchSectionKey,
+                              title: 'การแสดงผลระบบสัมผัส',
+                              icon: Icons.touch_app_outlined,
+                              child: CompanyTouchSettingsCard(key: _touchSettingsKey, canEdit: _canEdit),
+                            ),
+                            const SizedBox(height: 8),
                             _CollapsibleSection(
                               title: 'การเข้าถึงข้อมูล',
                               icon: Icons.security_outlined,

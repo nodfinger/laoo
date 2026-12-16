@@ -1,0 +1,6 @@
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+UPDATE dbo.TDADMainMenu
+SET ScreenType = 2
+WHERE MenuCode = N'88002';

@@ -39,6 +39,7 @@ import 'package:laoo_service/service_feature.dart';
 import 'package:laoo_time/time_feature.dart';
 import 'package:laoo_training/training_feature.dart';
 import 'package:laoo_gate_pass/gate_pass_feature.dart';
+import 'package:laoo_quality/quality_feature.dart';
 import 'package:laoo_visitor/visitor_feature.dart';
 import 'package:laoo_shared_workspace_ui/laoo_shared_workspace_ui.dart';
 import 'package:printing/printing.dart';
@@ -739,6 +740,7 @@ void main() {
     },
   );
   configureMeetingFeatureHost(_buildMeetingWorkspaceShell);
+  configureQualityFeatureHost(_buildMeetingWorkspaceShell, apiClientFactory: ApiClient.new, apiClientDisposer: (client) => (client as ApiClient).dispose(), showMessage: (context, message, error) => showTimedSnackBar(context, message: message, error: error), pageSize: (card) => card ? (companySetupController.current?.rowCardStd ?? 12) : companySetupController.pageSize, formatDate: (date) => CompanyDateFormatter.formatDateByYearFormat(date, companySetupController.current?.yearFormat ?? 'AD'));
   configureServiceWorkspaceShell(_buildMeetingWorkspaceShell);
   configureServiceAlertPrimary(() => workspaceThemeController.value.primary);
   configureServiceAlertDuration(() => companySetupController.alertDuration);

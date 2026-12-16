@@ -40,6 +40,7 @@ import 'package:laoo_meeting/meeting_feature.dart'
 import 'package:laoo_service/service_feature.dart' show ServiceRoutes;
 import 'package:laoo_time/time_feature.dart' show TimeRoutes;
 import 'package:laoo_training/training_feature.dart' show TrainingRoutes;
+import 'package:laoo_quality/quality_feature.dart' show QualityRoutes;
 import 'package:laoo_visitor/visitor_feature.dart' show VisitorRoutes;
 
 import 'route_names.dart';
@@ -65,6 +66,14 @@ class AppMenuRouteSpec {
 
 abstract final class AppMenuRouteRegistry {
   static final Map<String, AppMenuRouteSpec> _byMenuCode = {
+    for (final route in QualityRoutes.implemented)
+      route.menuCode: AppMenuRouteSpec(
+        menuCode: route.menuCode,
+        databaseRouteName: route.routeName,
+        goRouteName: route.effectiveGoRouteName,
+        path: route.routePath,
+        scope: AppMenuScope.company,
+      ),
     for (final route in PaperlessRoutes.all)
       route.menuCode: AppMenuRouteSpec(
         menuCode: route.menuCode,

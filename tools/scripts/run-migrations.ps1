@@ -29,6 +29,7 @@ $projectCodes = @{
     patrol = 'LAOO_PATROL'
     intranet = 'LAOO_INTRANET'
     purchasing = 'LAOO_PURCHASING'
+    quality = 'LAOO_QUALITY'
     paperless = 'LAOO_PAPERLESS'
     sap_pms = 'LAOO_SAP_PMS'
     vote = 'LAOO_VOTE'

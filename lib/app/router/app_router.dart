@@ -47,6 +47,7 @@ import 'package:laoo_service/service_feature.dart';
 import 'package:laoo_time/time_feature.dart';
 import 'package:laoo_training/training_feature.dart';
 import 'package:laoo_gate_pass/gate_pass_feature.dart';
+import 'package:laoo_quality/quality_feature.dart';
 import 'package:laoo_visitor/visitor_feature.dart';
 
 import '../../core/auth/app_auth_controller.dart';
@@ -249,6 +250,7 @@ final GoRouter appRouter = GoRouter(
     ...buildServiceFeatureRoutes(
       onCreateReceiptVendor: _createReceiptVendor,
     ).where((route) => route.path != RoutePaths.assetLocations),
+    ...buildQualityFeatureRoutes(),
     ...buildVisitorFeatureRoutes(),
     ...buildTimeFeatureRoutes(),
     ...buildTrainingFeatureRoutes(),
